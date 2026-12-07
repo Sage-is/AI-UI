@@ -32,6 +32,7 @@ const BACKEND = [
 	'/ws', // socket.io — needs the websocket flag below
 	'/user.png',
 	'/pages', // the server-rendered no-build surfaces
+	'/embed', // the chat frame and its loader (docs/contracts/embed.md)
 	'/themes', // active.css  — a grafted Theme Sprig™
 	'/ui', // active.html — a grafted ui-Sprig™ fragment
 	// Root paths that main.py GENERATES. They used to sit in FROM_STATIC and be

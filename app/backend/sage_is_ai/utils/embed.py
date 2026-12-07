@@ -1,0 +1,326 @@
+"""The embed contract's rules that need no database (docs/contracts/embed.md, version 1).
+
+Everything here is a plain function of its arguments: the shape of a secret and
+a ticket, what a mint may carry, the four fields a turn may carry, how a host's
+MCP tools become the model's tools, the limits, and the signature on a sink
+event. The router (`routers/embed.py`) and the tables (`models/embed.py`) call
+in; a test needs neither.
+"""
+
+import hashlib
+import hmac
+import ipaddress
+import json
+import re
+import secrets
+import time
+from collections import defaultdict, deque
+from urllib.parse import urlparse
+
+CONTRACT = 1
+CAPABILITIES = {
+    "contract": CONTRACT,
+    "blocks": ["card", "form"],
+    "transports": ["relay"],
+    "transcripts": ["host", "aiui", "none"],
+    "ui": ["navigate", "highlight"],
+}
+
+SITE_PREFIX = "ss_"
+TICKET_PREFIX = "st_"
+TRANSCRIPTS = ("host", "aiui", "none")
+ASK_MODES = ("up_front", "at_intent", "at_reward", "never")
+KINDS = ("team", "client", "public")
+
+MAX_TTL = 600
+MAX_TOOLS = 32
+MAX_TOOLS_BYTES = 64_000
+MAX_TURN_BYTES = 256_000
+MAX_MESSAGES = 200
+MAX_CARD = 1000
+MAX_PRIVACY_VALUES = 200
+
+TURN_FIELDS = ("messages", "tool_choice", "temperature", "conversation")
+MESSAGE_ROLES = ("user", "assistant", "tool")
+
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+ACTOR = re.compile(r"^(user|pass|visitor):[A-Za-z0-9._@+-]{1,128}$")
+CONVERSATION = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+TOOL_NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+# Tools the loader and the frame answer themselves. A host may not name one.
+UI_TOOLS = {
+    "navigate": {
+        "name": "ui_navigate",
+        "description": "Open a page of this site for the person. Give a path on this site, starting with /.",
+        "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
+    },
+    "highlight": {
+        "name": "ui_highlight",
+        "description": "Point at one item on the page the person is looking at, by its reference.",
+        "parameters": {"type": "object", "properties": {"ref": {"type": "string"}}, "required": ["ref"]},
+    },
+}
+RESERVED_TOOLS = {"ui_navigate", "ui_highlight", "show_form"}
+
+
+class Refused(Exception):
+    """A request the contract refuses, with the status the router answers."""
+
+    def __init__(self, status: int, detail: str):
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+# ---- secrets and tickets ----
+
+
+def digest(secret: str) -> str:
+    """What is stored in place of a secret. The secret is random, so one SHA-256 is enough."""
+    return hashlib.sha256(secret.encode("utf-8")).hexdigest()
+
+
+def new_token(prefix: str, ident: str) -> tuple[str, str]:
+    """A fresh `<prefix><ident>.<secret>` and the digest to store. The token is shown once."""
+    secret = secrets.token_urlsafe(32)
+    return f"{prefix}{ident}.{secret}", digest(secret)
+
+
+def split_token(prefix: str, token: str) -> tuple[str, str] | None:
+    """`(ident, secret)` from a well-formed token of this kind, else None."""
+    if not isinstance(token, str) or not token.startswith(prefix):
+        return None
+    ident, dot, secret = token[len(prefix) :].partition(".")
+    if not dot or not ident or not secret:
+        return None
+    return ident, secret
+
+
+def matches(secret: str, stored_digest: str) -> bool:
+    return hmac.compare_digest(digest(secret), stored_digest or "")
+
+
+def sign(secret: str, raw: bytes) -> str:
+    """The `X-Sage-Signature` value for a sink event: HMAC-SHA256 over the raw body."""
+    return "sha256=" + hmac.new(secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+
+
+# ---- origins and the frame ----
+
+
+def origin(value: str) -> str | None:
+    """`scheme://host[:port]` when `value` is exactly an origin, else None."""
+    if not isinstance(value, str):
+        return None
+    parsed = urlparse(value.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return None
+    if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment or "@" in parsed.netloc:
+        return None
+    return f"{parsed.scheme}://{parsed.netloc.lower()}"
+
+
+def origins(values) -> list[str]:
+    """The valid origins in `values`, in order, without repeats. A bad one is refused, not dropped."""
+    kept = []
+    for value in values or []:
+        clean = origin(value)
+        if clean is None:
+            raise Refused(422, f"Not an origin: {value!r}. Write it as https://site.example")
+        if clean not in kept:
+            kept.append(clean)
+    return kept
+
+
+def frame_ancestors(site_origins) -> str:
+    """The frame page's `Content-Security-Policy`: only the site's own pages may frame it."""
+    return (
+        "default-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; "
+        "frame-ancestors " + (" ".join(site_origins) if site_origins else "'none'")
+    )
+
+
+# ---- minting ----
+
+
+def guard_subject(subject) -> dict | None:
+    if not subject:
+        return None
+    if not isinstance(subject, dict):
+        raise Refused(422, "subject must be an object")
+    return {
+        "ref": str(subject.get("ref") or "")[:128],
+        "title": str(subject.get("title") or "")[:200],
+        "card": str(subject.get("card") or "")[:MAX_CARD],
+    }
+
+
+def guard_tools(tools) -> list[dict]:
+    """A host's tools, in MCP's tool shape, cut to what the contract carries."""
+    if not tools:
+        return []
+    if not isinstance(tools, list) or len(tools) > MAX_TOOLS:
+        raise Refused(413, f"A ticket carries at most {MAX_TOOLS} tools")
+    kept, seen = [], set()
+    for tool in tools:
+        if not isinstance(tool, dict):
+            raise Refused(422, "Each tool must be an object")
+        name = tool.get("name")
+        if not isinstance(name, str) or not TOOL_NAME.match(name):
+            raise Refused(422, f"Not a tool name: {name!r}")
+        if name in RESERVED_TOOLS or name in seen:
+            raise Refused(422, f"The tool name {name!r} is taken")
+        seen.add(name)
+        schema = tool.get("inputSchema")
+        if not isinstance(schema, dict):
+            schema = {"type": "object", "properties": {}}
+        annotations = tool.get("annotations") if isinstance(tool.get("annotations"), dict) else {}
+        kept.append(
+            {
+                "name": name,
+                "description": str(tool.get("description") or tool.get("title") or "")[:1024],
+                "inputSchema": schema,
+                "annotations": {"readOnlyHint": annotations.get("readOnlyHint") is True},
+            }
+        )
+    if len(json.dumps(kept)) > MAX_TOOLS_BYTES:
+        raise Refused(413, "The tools are too large for one ticket")
+    return kept
+
+
+def guard_ui(ui) -> list[str]:
+    return [name for name in UI_TOOLS if isinstance(ui, list) and name in ui]
+
+
+def guard_privacy(privacy) -> list[str]:
+    values = privacy.get("values") if isinstance(privacy, dict) else None
+    if not isinstance(values, list):
+        return []
+    return [str(value)[:200] for value in values if isinstance(value, str) and value.strip()][:MAX_PRIVACY_VALUES]
+
+
+def guard_ttl(ttl) -> int:
+    try:
+        return max(30, min(MAX_TTL, int(ttl)))
+    except (TypeError, ValueError):
+        return MAX_TTL
+
+
+def model_tools(tools: list[dict], ui: list[str], forms: dict | None = None) -> list[dict]:
+    """What the model is offered: the host's tools, the loader's, and `show_form` when there is a form."""
+
+    def function(name, description, parameters):
+        return {"type": "function", "function": {"name": name, "description": description, "parameters": parameters}}
+
+    offered = [function(tool["name"], tool["description"], tool["inputSchema"]) for tool in tools]
+    offered += [function(**UI_TOOLS[name]) for name in ui if name in UI_TOOLS]
+    if forms:
+        offered.append(
+            function(
+                "show_form",
+                "Show the person a form to fill in themselves. Never ask for these details in the chat.",
+                {"type": "object", "properties": {"name": {"type": "string", "enum": sorted(forms)}}, "required": ["name"]},
+            )
+        )
+    return offered
+
+
+def subject_message(subject: dict | None) -> dict | None:
+    """The one system message that says what the person is looking at."""
+    if not subject or not (subject.get("title") or subject.get("card")):
+        return None
+    lines = ["The person is looking at: " + (subject.get("title") or subject.get("ref") or "a page")]
+    if subject.get("card"):
+        lines.append(subject["card"])
+    return {"role": "system", "content": "\n".join(lines)}
+
+
+# ---- a turn ----
+
+
+def _message(message) -> dict | None:
+    if not isinstance(message, dict) or message.get("role") not in MESSAGE_ROLES:
+        return None  # a system message from the frame, or a shape we do not know
+    role = message["role"]
+    content = message.get("content")
+    clean = {"role": role, "content": content if isinstance(content, str) else ""}
+    if role == "tool":
+        if not isinstance(message.get("tool_call_id"), str):
+            return None
+        clean["tool_call_id"] = message["tool_call_id"][:128]
+    if role == "assistant" and isinstance(message.get("tool_calls"), list):
+        calls = []
+        for call in message["tool_calls"]:
+            function = call.get("function") if isinstance(call, dict) else None
+            if not isinstance(function, dict) or not isinstance(function.get("name"), str):
+                continue
+            arguments = function.get("arguments")
+            calls.append(
+                {
+                    "id": str(call.get("id") or "")[:128],
+                    "type": "function",
+                    "function": {"name": function["name"][:64], "arguments": arguments if isinstance(arguments, str) else "{}"},
+                }
+            )
+        if calls:
+            clean["tool_calls"] = calls
+    return clean
+
+
+def guard_turn(body) -> dict:
+    """The four fields a turn may carry, cleaned. Every other field is dropped."""
+    if not isinstance(body, dict):
+        raise Refused(422, "A turn is a JSON object")
+    conversation = body.get("conversation")
+    if not isinstance(conversation, str) or not CONVERSATION.match(conversation):
+        raise Refused(422, "conversation must be a short id")
+    raw = body.get("messages")
+    if not isinstance(raw, list) or not raw:
+        raise Refused(422, "messages must be a list with something in it")
+    if len(raw) > MAX_MESSAGES:
+        raise Refused(413, "This conversation is too long. Start a new one.")
+    messages = [clean for clean in map(_message, raw) if clean is not None]
+    if not messages or messages[-1]["role"] not in ("user", "tool"):
+        raise Refused(422, "The last message must come from the person or a tool")
+    turn = {"messages": messages, "conversation": conversation}
+    if body.get("tool_choice") in ("auto", "none"):
+        turn["tool_choice"] = body["tool_choice"]
+    temperature = body.get("temperature")
+    if isinstance(temperature, (int, float)) and not isinstance(temperature, bool) and 0 <= temperature <= 2:
+        turn["temperature"] = temperature
+    if len(json.dumps(turn)) > MAX_TURN_BYTES:
+        raise Refused(413, "That message is too long")
+    return turn
+
+
+# ---- limits ----
+
+
+def bucket(address: str) -> str:
+    """Who an address counts as: an IPv4 /24 or an IPv6 /64, so one network is one caller."""
+    try:
+        ip = ipaddress.ip_address((address or "").strip())
+    except ValueError:
+        return "unknown"
+    prefix = 24 if ip.version == 4 else 64
+    return str(ipaddress.ip_network(f"{ip}/{prefix}", strict=False))
+
+
+class Window:
+    """At most `limit` events per `seconds` for each key, in this process's memory."""
+
+    def __init__(self, limit: int, seconds: int):
+        self.limit = limit
+        self.seconds = seconds
+        self._seen: dict[str, deque] = defaultdict(deque)
+
+    def allow(self, key: str, now: float | None = None) -> bool:
+        now = time.monotonic() if now is None else now
+        seen = self._seen[key]
+        while seen and seen[0] <= now - self.seconds:
+            seen.popleft()
+        if len(seen) >= self.limit:
+            return False
+        seen.append(now)
+        return True

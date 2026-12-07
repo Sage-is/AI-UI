@@ -142,6 +142,9 @@
       {% if a.can_edit %}
       <a class="btn" data-cy="agents-edit" href="{{ a.edit_url }}">{{ edit_label }}</a>
       {% endif %}
+      {% if embed_base %}
+      <a class="btn" data-cy="agents-embed" href="{{ embed_base }}?id={{ a.id | urlencode }}">{{ embed_label }}</a>
+      {% endif %}
 
       <form data-cy="agents-toggle" method="post" action="{{ base }}/toggle/{{ a.id | urlencode }}{{ lang }}" style="--d:inline-flex">
         <button class="btn{% if not a.is_active %} btn-primary{% endif %}" type="submit">{{ a.toggle_label }}</button>

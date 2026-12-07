@@ -10,7 +10,22 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
         merge_security_headers(response.headers, set_security_headers())
+        if "content-security-policy" not in response.headers:
+            response.headers["Content-Security-Policy"] = frame_policy()
         return response
+
+
+def frame_policy() -> str:
+    """Who may show this box's pages in a frame, when nothing else has said.
+
+    Its own pages only, by default: another site cannot lay one of ours under
+    a visitor's click. `FRAME_ANCESTORS` names more (dev mode adds the Vite
+    port). An operator's own `CONTENT_SECURITY_POLICY` replaces this, and the
+    embedded chat names its own framers (routers/embed.py). It is added here,
+    not in `set_security_headers`, so the diagnostics page still says when the
+    operator has set no policy.
+    """
+    return "frame-ancestors " + (os.environ.get("FRAME_ANCESTORS", "").strip() or "'self'")
 
 
 def merge_security_headers(headers, defaults: Dict[str, str]) -> None:
@@ -19,9 +34,15 @@ def merge_security_headers(headers, defaults: Dict[str, str]) -> None:
     A route that must be framed by named sites sends its own
     `Content-Security-Policy`; the instance-wide value must not overwrite it.
     """
+    own_policy = headers.get("content-security-policy", "")
     for name, value in defaults.items():
-        if name not in headers:
-            headers[name] = value
+        if name in headers:
+            continue
+        # A route that names who may frame it has answered the framing question;
+        # a blanket X-Frame-Options would contradict it in older browsers.
+        if name.lower() == "x-frame-options" and "frame-ancestors" in own_policy:
+            continue
+        headers[name] = value
 
 
 def set_security_headers() -> Dict[str, str]:

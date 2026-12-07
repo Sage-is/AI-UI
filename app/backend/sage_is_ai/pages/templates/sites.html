@@ -1,0 +1,63 @@
+{# Sites: the websites that may show this box's chat. Plain HTML on purpose:
+it ships unstyled until the page is reviewed (docs/contracts/embed.md). #}
+<section data-cy="sites-panel">
+  {% if message %}
+  <p role="status" data-cy="sites-message">{{ message }}</p>
+  {% endif %}
+  {% if secret %}
+  <p data-cy="sites-secret-note">The secret for <strong>{{ secret_for }}</strong>. Put it in the site's server settings, never in a page:</p>
+  <pre data-cy="sites-secret">{{ secret }}</pre>
+  {% endif %}
+
+  <h2>Add a site</h2>
+  <form method="post" action="{{ base }}/add" data-cy="sites-add">
+    <p><label>Id, as in the script tag: lowercase letters, digits and dashes<br>
+      <input name="id" required pattern="[a-z0-9][a-z0-9-]{1,62}" data-cy="sites-add-id"></label></p>
+    <p><label>Name<br><input name="name" required data-cy="sites-add-name"></label></p>
+    <p><label>Origins that may show the chat, one per line, such as https://site.example<br>
+      <textarea name="origins" rows="3" data-cy="sites-add-origins"></textarea></label></p>
+    {% include "_sites_choices.html" %}
+    <p><button type="submit" data-cy="sites-add-save">Add the site</button></p>
+  </form>
+
+  <h2>Sites</h2>
+  {% if not rows %}
+  <p data-cy="sites-empty">No sites yet.</p>
+  {% endif %}
+  {% for row in rows %}
+  {% set site = row.site %}
+  <article data-cy="sites-row" data-site-id="{{ site.id }}">
+    <h3>{{ site.name }} <small>({{ site.id }})</small></h3>
+    <p data-cy="sites-spent">Spent in the last day: {{ row.spent }} of {{ site.daily_cap }} credits.</p>
+    <form method="post" action="{{ base }}/{{ site.id }}/save" data-cy="sites-save">
+      <p><label>Name<br><input name="name" value="{{ site.name }}" required></label></p>
+      <p><label>Origins, one per line<br>
+        <textarea name="origins" rows="3">{{ row.origins }}</textarea></label></p>
+      {% include "_sites_choices.html" %}
+      <p><label><input type="checkbox" name="is_active" {% if site.is_active %}checked{% endif %}> Switched on</label></p>
+      <p><button type="submit">Save</button></p>
+    </form>
+    <form method="post" action="{{ base }}/{{ site.id }}/rotate" data-cy="sites-rotate">
+      <p><button type="submit">Make a new secret</button> The old one stops working at once.</p>
+    </form>
+    {% if row.snippet %}
+    <p>Copy this into the site's pages:</p>
+    <pre data-cy="sites-snippet">{{ row.snippet }}</pre>
+    {% endif %}
+    {% if row.receipts %}
+    <details>
+      <summary>Last {{ row.receipts | length }} model calls</summary>
+      <table data-cy="sites-receipts">
+        <thead><tr><th>Agent</th><th>Who</th><th>In</th><th>Out</th><th>Credits</th><th>State</th></tr></thead>
+        <tbody>
+          {% for receipt in row.receipts %}
+          <tr><td>{{ receipt.agent_id }}</td><td>{{ receipt.actor }}</td><td>{{ receipt.prompt_tokens }}</td>
+            <td>{{ receipt.completion_tokens }}</td><td>{{ receipt.credits }}</td><td>{{ receipt.state }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
+    {% endif %}
+  </article>
+  {% endfor %}
+</section>

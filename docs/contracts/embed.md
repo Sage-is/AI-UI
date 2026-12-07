@@ -86,8 +86,10 @@ A site with no server lets the frame mint for itself: `POST /api/embed/v1/public
 | `data-csrf` | A token the loader sends as `X-CSRFToken` on those four |
 | `data-mode` | `chat` or `form` |
 | `data-inline` | A selector to draw into, in place of the floating button |
+| `data-position`, `data-label`, `data-panel-id` | `left` or `right`; the button's words; an id for the panel, so the host can name it |
 
-- The page marks what the person is looking at with one element: `<div hidden data-sage-subject="<signed marker>" data-sage-subject-title="Lead: A. Example">`. The host signs the marker; nobody else can make one. The loader reads it again whenever the page changes it.
+- The page marks what the person is looking at with one element: `<div hidden data-sage-subject="<signed marker>" data-sage-subject-ref="lead:42" data-sage-subject-title="Lead: A. Example">`. The host signs the marker; nobody else can make one. The loader reads it again whenever the page changes it. The marker stays in the host page: the frame gets the `ref` and the `title` only.
+- The loader draws no look of its own. A host styles `[data-sage-chat-button]`, `[data-sage-chat-panel]` and `[data-sage-card]`, and moves the button with `--sage-chat-inset` and `--sage-chat-bottom`. The page hears `sage:chat` when the panel opens or closes, and may call `SageChat.open()`, `close()` and `ask(ref, text)`.
 - A button with `data-sage-ask="<ref>"` opens the chat on that item.
 
 ## The host's four endpoints
@@ -122,10 +124,11 @@ Every message is `{"sage": "chat", "v": 1, "type", "id", "re", "body"}`, at most
 
 | From the loader | Body |
 | --- | --- |
-| `init` | The loader's capabilities, the mode and the subject's `ref` and `title` |
+| `init` | The loader's capabilities, the mode, the subject's `ref` and `title`, and `tickets`: `host` when the page has a ticket endpoint, else `public` |
 | `ticket` | `{"ticket", "expires_at"}` |
 | `subject` | The new `ref` and `title`, after the page changed |
 | `mcp` | The MCP answer, with any `card` reduced to its id and state |
+| `ui.result` | `{"ok"}`, after a `ui.call` |
 | `block.result` | `{"proposal", "state", "summary"}`, after a tap |
 | `ask` | `{"ref", "text"}`, from an "ask about this" button |
 | `shown`, `hidden` | The chat opened or closed |
@@ -145,11 +148,15 @@ Answer: `{"message": {"role": "assistant", "content", "tool_calls"}, "finish_rea
 
 Refusals: 401 for a bad or expired ticket (the frame sends `need.ticket`); 402 when the site's cap is reached; 409 as above; 413 for an oversize request; 429 over the rate.
 
+`GET /api/embed/v1/session`, with the ticket, tells the frame what it is showing: `{"agent": {"id", "name", "greeting"}, "transcript", "ask_mode", "forms", "tools", "ui"}`. It names the tools; it never returns the agent's prompt.
+
 The frame runs at most 6 tool rounds for one message from the person.
 
 ## Tools, in MCP's shapes
 
-- The model's `tool_calls` come back unrun. For each one the frame sends an MCP request: `{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "get_lead", "arguments": {}, "_meta": {"sage.is/subject": "<signed marker>", "sage.is/conversation": "…"}}}`.
+- The model's `tool_calls` come back unrun. For each one the frame sends an MCP request: `{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "get_lead", "arguments": {}}}`.
+- The loader adds `"_meta": {"sage.is/subject": "<signed marker>", "sage.is/conversation": "…"}` to `params` before it posts the request to the host's MCP endpoint. Only `tools/call` crosses the relay.
+- Two tools belong to the loader, offered when the host lists them in `ui`: `ui_navigate` (`path`) and `ui_highlight` (`ref`). The frame sends them as `ui.call`.
 - The answer is MCP's own: `{"content": [{"type": "text", "text": "…"}], "isError": false}`. The frame gives the text to the model as the tool's result.
 - A block rides in `_meta`: `{"_meta": {"sage.is/block": {"type": "card", …}}}`.
 - The same messages will serve the server path, when AI-UI is an MCP client of the host.

@@ -48,7 +48,7 @@ const IMMUTABLE = /^\/_app\/immutable\//;
 const REFRESHABLE = /^\/(?:static|pages\/_assets)\/.+\.(?:css|js|mjs|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf)$/;
 
 /* Never cached; listed here for the reader. */
-const NEVER = /^\/(?:api|ws|socket\.io|themes|manifest\.json|health)\b/;
+const NEVER = /^\/(?:api|ws|socket\.io|themes|manifest\.json|health|embed)\b/;
 
 self.addEventListener('install', (event) => {
 	event.waitUntil(

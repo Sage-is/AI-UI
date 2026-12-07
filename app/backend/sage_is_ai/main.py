@@ -91,6 +91,7 @@ from sage_is_ai.routers import (
     functions,
     magic_links,
     sage_dummy_tools,
+    embed as embed_router,
     sage_runtime,
     tinker_node,
     memories,
@@ -439,6 +440,8 @@ from sage_is_ai.utils.embeddings import generate_embeddings
 from sage_is_ai.utils.middleware import process_chat_payload, process_chat_response
 from sage_is_ai.utils.access_control import has_access, is_restricted
 from sage_is_ai.utils.chat_guards import refuse_foreign_chat
+from sage_is_ai.utils import embed as embed_contract
+from sage_is_ai.env import ENABLE_EMBED
 
 from sage_is_ai.utils.auth import (
     get_license_data,
@@ -1599,6 +1602,10 @@ app.include_router(
 # Web Tinker's node login. Upstream's path, so at the root; it must come before
 # the SPA mount at "/" and answers its own 404 while ENABLE_TINKER_NODE is off.
 app.include_router(tinker_node.router, tags=["tinker-node"])
+# The chat on other sites (docs/contracts/embed.md). Its frame and loader sit at
+# /embed, so it too comes before the SPA mount and answers its own 404 while
+# ENABLE_EMBED is off.
+app.include_router(embed_router.router, tags=["embed"])
 app.include_router(files.router, prefix="/api/v1/files", tags=["files"])
 app.include_router(functions.router, prefix="/api/v1/functions", tags=["functions"])
 app.include_router(
@@ -2157,6 +2164,9 @@ async def update_webhook_url(form_data: UrlForm, user=Depends(get_admin_user)):
 async def get_app_version():
     return {
         "version": VERSION,
+        # The contracts this box speaks, so a sibling can check the fit
+        # (docs/contracts/README.md, decision 4).
+        "contracts": {"embed": embed_contract.CONTRACT} if ENABLE_EMBED else {},
     }
 
 

@@ -1,0 +1,353 @@
+"""AI-UI's chat on another site: tickets, a turn, the frame and the loader
+(docs/contracts/embed.md, version 1).
+
+A site's server mints a ticket with its site secret. The frame holds the ticket
+and asks for one model call at a time. A ticket is not an AI-UI login: only the
+routes here read it, and `get_current_user` refuses it like any unknown token.
+
+A turn runs as the site's own service account, through the same pipeline as
+`/api/chat/completions`, so the agent's prompt, its knowledge and the privacy
+filter apply unchanged. The request chooses nothing but its messages: the
+agent, the tools, the token limit and the subject come from the ticket.
+
+The paths sit at the root, outside the pages router, so the router is always
+registered and answers its own 404 while ENABLE_EMBED is off (the SPA mount
+would answer a 200 shell otherwise).
+"""
+
+import json
+import logging
+import secrets
+import time
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.security import HTTPAuthorizationCredentials
+
+from sage_is_ai.env import (
+    EMBED_PUBLIC_TICKETS_PER_HOUR,
+    EMBED_TURNS_PER_MINUTE,
+    ENABLE_EMBED,
+)
+from sage_is_ai.models.embed import EmbedReceipts, EmbedTickets, TicketModel
+from sage_is_ai.models.models import Models
+from sage_is_ai.models.sites import SiteModel, Sites
+from sage_is_ai.models.users import Users
+from sage_is_ai.pages import ASSETS_DIR
+from sage_is_ai.pages.shell import asset_url
+from sage_is_ai.pages.templates import render
+from sage_is_ai.utils import embed
+from sage_is_ai.utils.auth import bearer_security
+from sage_is_ai.utils.embed import Refused
+
+log = logging.getLogger(__name__)
+router = APIRouter()
+
+DEFAULT_MAX_TOKENS = 1024
+HARD_MAX_TOKENS = 4096
+
+TURNS = embed.Window(EMBED_TURNS_PER_MINUTE, 60)
+SITE_TURNS = embed.Window(EMBED_TURNS_PER_MINUTE * 30, 60)
+PUBLIC_TICKETS = embed.Window(EMBED_PUBLIC_TICKETS_PER_HOUR, 3600)  # per network
+SITE_PUBLIC_TICKETS = embed.Window(EMBED_PUBLIC_TICKETS_PER_HOUR * 50, 3600)  # per site
+
+
+# ---- who is calling ----
+
+
+def _enabled() -> None:
+    """404, not 401: while off, the routes look never installed. Listed first
+    in each handler so it fires before any auth answer."""
+    if not ENABLE_EMBED:
+        raise HTTPException(status_code=404)
+
+
+def _bearer(auth: HTTPAuthorizationCredentials = Depends(bearer_security)) -> str:
+    if auth is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return auth.credentials
+
+
+def _site(_on: None = Depends(_enabled), token: str = Depends(_bearer)) -> SiteModel:
+    site = Sites.verify(token)
+    if site is None:
+        raise HTTPException(status_code=401, detail="That site secret is not known")
+    return site
+
+
+def _ticket(_on: None = Depends(_enabled), token: str = Depends(_bearer)) -> TicketModel:
+    ticket = EmbedTickets.resolve(token)
+    if ticket is None:
+        raise HTTPException(status_code=401, detail="That ticket is not known or has ended")
+    return ticket
+
+
+def _refuse(error: Refused) -> HTTPException:
+    return HTTPException(status_code=error.status, detail=error.detail)
+
+
+def agent_for(site: SiteModel, agent_id: str):
+    """The agent and its embed settings, when this site may use it; else None."""
+    if not agent_id or agent_id not in (site.agents or []):
+        return None
+    agent = Models.get_model_by_id(agent_id)
+    if agent is None or not agent.is_active:
+        return None
+    settings = agent.meta.model_dump().get("embed") or {}
+    if not settings.get("enabled"):
+        return None
+    return agent, settings
+
+
+def _live(ticket: TicketModel):
+    """The ticket's site and agent, as they stand now: either may have been switched off since."""
+    site = Sites.get(ticket.site_id)
+    if site is None or not site.is_active:
+        raise HTTPException(status_code=401, detail="That site is switched off")
+    found = agent_for(site, ticket.agent_id)
+    if found is None:
+        raise HTTPException(status_code=403, detail="That agent is not offered on this site")
+    return site, found[0], found[1]
+
+
+def _client(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    address = forwarded.split(",")[0].strip() or (request.client.host if request.client else "")
+    return embed.bucket(address)
+
+
+# ---- tickets ----
+
+
+def _mint(site: SiteModel, body: dict, *, actor: str, origin: str | None, public: bool) -> dict:
+    found = agent_for(site, str(body.get("agent") or ""))
+    if found is None:
+        raise HTTPException(status_code=403, detail="That agent is not offered on this site")
+    agent, settings = found
+    if public and settings.get("kind") != "public":
+        raise HTTPException(status_code=403, detail="That agent is not public")
+    asked = body.get("transcript") or settings.get("transcript") or "none"
+    if asked not in embed.TRANSCRIPTS or asked not in (site.transcripts or []):
+        if body.get("transcript"):
+            raise HTTPException(status_code=403, detail=f"This site does not allow the {asked} transcript mode")
+        asked = "none" if "none" in (site.transcripts or []) else site.transcripts[0]
+    conversation = body.get("conversation")
+    if conversation is not None and not (isinstance(conversation, str) and embed.CONVERSATION.match(conversation)):
+        raise HTTPException(status_code=422, detail="conversation must be a short id")
+    try:
+        bound = {
+            "origin": origin,
+            "conversation": conversation,
+            # A public ticket carries nothing a host's server did not vouch for.
+            "subject": None if public else embed.guard_subject(body.get("subject")),
+            "tools": [] if public else embed.guard_tools(body.get("tools")),
+            "ui": [] if public else embed.guard_ui(body.get("ui")),
+            "privacy": [] if public else embed.guard_privacy(body.get("privacy")),
+        }
+    except Refused as error:
+        raise _refuse(error)
+    token, ends = EmbedTickets.mint(
+        site_id=site.id, agent_id=agent.id, actor=actor, transcript=asked,
+        ttl=embed.guard_ttl(body.get("ttl")), **bound,
+    )
+    return {
+        "ticket": token,
+        "expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ends)),
+        "transcript": asked,
+        "capabilities": embed.CAPABILITIES,
+    }
+
+
+@router.post("/api/embed/v1/tickets")
+async def mint_ticket(body: dict, site: SiteModel = Depends(_site)):
+    actor = body.get("actor")
+    if not isinstance(actor, str) or not embed.ACTOR.match(actor):
+        raise HTTPException(status_code=422, detail="actor must be user:<name>, pass:<id> or visitor:<id>")
+    origin = embed.origin(body.get("origin"))
+    if origin is None or origin not in (site.origins or []):
+        raise HTTPException(status_code=403, detail="That origin is not one of this site's")
+    return _mint(site, body, actor=actor, origin=origin, public=False)
+
+
+@router.post("/api/embed/v1/public/tickets")
+async def mint_public_ticket(request: Request, body: dict, _on: None = Depends(_enabled)):
+    # Only the frame's own page may ask: a script on another site cannot send this header.
+    if request.headers.get("sec-fetch-site") != "same-origin":
+        raise HTTPException(status_code=403, detail="Only the chat's own page mints a public ticket")
+    site = Sites.get(str(body.get("site") or ""))
+    if site is None or not site.is_active:
+        raise HTTPException(status_code=404, detail="No such site")
+    if not PUBLIC_TICKETS.allow(_client(request)) or not SITE_PUBLIC_TICKETS.allow(site.id):
+        raise HTTPException(status_code=429, detail="Too many chats started. Try again later.")
+    visitor = "visitor:" + secrets.token_hex(8)
+    return _mint(site, body, actor=visitor, origin=None, public=True)
+
+
+# ---- what the frame shows ----
+
+
+@router.get("/api/embed/v1/session")
+async def session(ticket: TicketModel = Depends(_ticket)):
+    _site_now, agent, settings = _live(ticket)
+    forms = settings.get("forms") if isinstance(settings.get("forms"), dict) else {}
+    return {
+        "agent": {"id": agent.id, "name": agent.name, "greeting": str(settings.get("greeting") or "")},
+        "transcript": ticket.transcript,
+        "ask_mode": settings.get("ask_mode") if settings.get("ask_mode") in embed.ASK_MODES else "never",
+        "forms": forms,
+        "tools": [tool["name"] for tool in ticket.tools or []],
+        "ui": ticket.ui or [],
+        "subject": {key: (ticket.subject or {}).get(key, "") for key in ("ref", "title")},
+    }
+
+
+# ---- a turn ----
+
+
+def max_tokens_for(settings: dict) -> int:
+    try:
+        return max(64, min(HARD_MAX_TOKENS, int(settings.get("max_tokens") or DEFAULT_MAX_TOKENS)))
+    except (TypeError, ValueError):
+        return DEFAULT_MAX_TOKENS
+
+
+async def complete(request: Request, form: dict, payer, model: dict) -> dict:
+    """One model call through the chat pipeline, as the site's service account."""
+    from sage_is_ai.utils.chat import generate_chat_completion
+    from sage_is_ai.utils.middleware import process_chat_payload
+
+    metadata = form["metadata"]
+    request.state.metadata = metadata
+    form, metadata, _events = await process_chat_payload(request, form, payer, metadata, model)
+    # The site's own list says which agents it may use; the service account needs no grant of its own.
+    return await generate_chat_completion(request, form, user=payer, bypass_filter=True)
+
+
+@router.post("/api/embed/v1/turn")
+async def turn(request: Request, body: dict, ticket: TicketModel = Depends(_ticket)):
+    from sage_is_ai.privacy import hooks as privacy
+    from sage_is_ai.utils.models import get_all_models
+
+    site, agent, settings = _live(ticket)
+    if not TURNS.allow(ticket.id) or not SITE_TURNS.allow(site.id):
+        raise HTTPException(status_code=429, detail="Too many messages. Wait a moment.")
+    try:
+        clean = embed.guard_turn(body)
+    except Refused as error:
+        raise _refuse(error)
+
+    payer = Users.get_user_by_id(site.user_id)
+    if payer is None:
+        raise HTTPException(status_code=500, detail="This site has no service account")
+    if not getattr(request.app.state, "MODELS", None):
+        await get_all_models(request, user=payer)
+    model = request.app.state.MODELS.get(agent.id)
+    if model is None:
+        # An agent made since the list was last read.
+        await get_all_models(request, user=payer)
+        model = request.app.state.MODELS.get(agent.id)
+    if model is None:
+        raise HTTPException(status_code=503, detail="That agent's model is not available right now")
+    if settings.get("require_filter", True) and not privacy.active_for(request, model):
+        raise HTTPException(status_code=409, detail="This agent needs the privacy filter, and it is off for its model")
+
+    limit = max_tokens_for(settings)
+    receipt = EmbedReceipts.hold(
+        site_id=site.id, agent_id=agent.id, actor=ticket.actor,
+        conversation=clean["conversation"], amount=limit, cap=site.daily_cap,
+    )
+    if receipt is None:
+        raise HTTPException(status_code=402, detail="This site has reached its limit for today")
+
+    about = embed.subject_message(ticket.subject)
+    forms = settings.get("forms") if isinstance(settings.get("forms"), dict) else None
+    tools = embed.model_tools(ticket.tools or [], ticket.ui or [], forms)
+    form = {
+        "model": agent.id,
+        "messages": ([about] if about else []) + clean["messages"],
+        "stream": False,
+        "max_tokens": limit,
+        **({"tools": tools, "tool_choice": clean.get("tool_choice", "auto")} if tools else {}),
+        **({"temperature": clean["temperature"]} if "temperature" in clean else {}),
+        "metadata": {
+            "user_id": payer.id, "chat_id": None, "message_id": None, "session_id": None,
+            "filter_ids": [], "tool_ids": None, "tool_servers": None, "files": None,
+            "features": {}, "variables": {}, "model": model, "direct": False,
+            "privacy": {"known": [{"kind": "name", "value": value} for value in ticket.privacy or []]},
+            "embed": {"site": site.id, "actor": ticket.actor, "conversation": clean["conversation"]},
+        },
+    }
+    # The stand-ins for this call live in memory: no real name goes into the shared table.
+    request.state.privacy_memory = True
+    try:
+        response = await complete(request, form, payer, model)
+        message = response["choices"][0]["message"]
+    except HTTPException as error:
+        EmbedReceipts.void(receipt)
+        log.warning("embed turn refused upstream: %s", error.status_code)
+        raise HTTPException(status_code=502, detail="The model could not answer. Try again.")
+    except Exception as error:
+        EmbedReceipts.void(receipt)
+        # The kind of fault only: a provider's error text can carry the person's words.
+        log.error("embed turn failed: %s", type(error).__name__)
+        raise HTTPException(status_code=502, detail="The model could not answer. Try again.")
+
+    usage = response.get("usage") or {}
+    spent_in, spent_out = int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)
+    try:
+        multiplier = float(settings.get("credit_multiplier") or 1)
+    except (TypeError, ValueError):
+        multiplier = 1.0
+    credits = EmbedReceipts.settle(
+        receipt, model=str(response.get("model") or agent.id),
+        prompt_tokens=spent_in, completion_tokens=spent_out, multiplier=multiplier,
+    )
+    reply = {"role": "assistant", "content": message.get("content") or ""}
+    if message.get("tool_calls"):
+        reply["tool_calls"] = message["tool_calls"]
+    return {
+        "message": reply,
+        "finish_reason": response["choices"][0].get("finish_reason"),
+        "usage": {"prompt_tokens": spent_in, "completion_tokens": spent_out, "credits": credits},
+        "receipt": receipt,
+    }
+
+
+# ---- the frame and the loader ----
+
+
+@router.get("/embed/v1/chat", response_class=HTMLResponse)
+async def frame(site: str = "", agent: str = "", mode: str = "chat", _on: None = Depends(_enabled)):
+    found = Sites.get(site)
+    if found is None or not found.is_active:
+        raise HTTPException(status_code=404)
+    config = {
+        "site": found.id,
+        "agent": agent if agent in (found.agents or []) else ((found.agents or [""])[0]),
+        "mode": "form" if mode == "form" else "chat",
+        "origins": found.origins or [],
+    }
+    page = render(
+        "embed/chat.html",
+        # `</` cannot end the data block early: JSON never needs a raw "<".
+        config=json.dumps(config).replace("<", "\\u003c"),
+        script=asset_url("embed/chat.js"),
+    )
+    return HTMLResponse(
+        page,
+        headers={
+            # Only this site's own pages may frame the chat, and the page loads nothing from elsewhere.
+            "Content-Security-Policy": embed.frame_ancestors(found.origins or []),
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+        },
+    )
+
+
+@router.get("/embed/v1/loader.js")
+async def loader(_on: None = Depends(_enabled)):
+    return FileResponse(
+        ASSETS_DIR / "embed" / "loader.js",
+        media_type="text/javascript",
+        headers={"Cache-Control": "public, max-age=300", "Cross-Origin-Resource-Policy": "cross-origin"},
+    )

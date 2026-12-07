@@ -743,3 +743,17 @@ TRY_SAGE_USER_PASSWORD = os.environ.get("TRY_SAGE_USER_PASSWORD", "")
 ENABLE_TINKER_NODE = os.environ.get("ENABLE_TINKER_NODE", "False").lower() == "true"
 TINKER_NODE_BASE_URL = os.environ.get("TINKER_NODE_BASE_URL", "")
 TINKER_NODE_MODEL = os.environ.get("TINKER_NODE_MODEL", "tinker-build")
+
+####################################
+# EMBED: THE CHAT ON OTHER SITES
+####################################
+
+# AI-UI's chat, shown by another site with one script tag
+# (docs/contracts/embed.md, routers/embed.py). Env-only, like
+# ENABLE_TINKER_NODE: while it is off every embed route answers 404, so an
+# admin cannot switch it on in the UI.
+#   - EMBED_TURNS_PER_MINUTE: turns one ticket may make in a minute.
+#   - EMBED_PUBLIC_TICKETS_PER_HOUR: tickets one network may mint for itself.
+ENABLE_EMBED = os.environ.get("ENABLE_EMBED", "False").lower() == "true"
+EMBED_TURNS_PER_MINUTE = int(os.environ.get("EMBED_TURNS_PER_MINUTE", "20"))
+EMBED_PUBLIC_TICKETS_PER_HOUR = int(os.environ.get("EMBED_PUBLIC_TICKETS_PER_HOUR", "30"))

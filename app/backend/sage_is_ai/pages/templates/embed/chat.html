@@ -1,0 +1,28 @@
+<!doctype html>
+{# The chat frame (docs/contracts/embed.md). Plain HTML on purpose: it ships
+unstyled until the page is reviewed, and its Content-Security-Policy lets it
+load nothing from another origin. The one script holds the ticket in memory. #}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Chat</title>
+</head>
+<body>
+  <main data-cy="embed-chat">
+    <h1 id="agent" data-cy="embed-agent">Chat</h1>
+    <p id="subject" data-cy="embed-subject"></p>
+    <ol id="log" data-cy="embed-log" aria-live="polite"></ol>
+    <p id="working" data-cy="embed-working" role="status"></p>
+    <form id="say" data-cy="embed-say" hidden>
+      <label for="text">Your message</label>
+      <textarea id="text" name="text" rows="3" maxlength="4000" required></textarea>
+      <button name="send" type="submit" data-cy="embed-send">Send</button>
+    </form>
+    <noscript>This chat needs JavaScript.</noscript>
+  </main>
+  <script type="application/json" id="embed-config">{{ config | safe }}</script>
+  <script src="{{ script }}" defer></script>
+</body>
+</html>

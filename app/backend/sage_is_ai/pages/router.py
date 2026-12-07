@@ -35,7 +35,7 @@ from fastapi.responses import (
     StreamingResponse,
 )
 
-from sage_is_ai.env import PAGES_RELOAD_DIRS
+from sage_is_ai.env import ENABLE_EMBED, PAGES_RELOAD_DIRS
 from sage_is_ai.pages import ASSETS_DIR
 from sage_is_ai.pages.auth import (
     require_admin_page,
@@ -60,6 +60,8 @@ from sage_is_ai.pages.privacy_panel import (
     save_privacy,
 )
 from sage_is_ai.pages.features_panel import render_features, save_features
+from sage_is_ai.pages.sites_panel import add_site, render_sites, rotate_site, save_site
+from sage_is_ai.pages.agent_embed_panel import render_agent_embed, save_agent_embed
 from sage_is_ai.pages.calendar_panel import render_calendar
 from sage_is_ai.pages.settings_calendar_panel import (
     render_settings_calendar,
@@ -288,6 +290,8 @@ async def pages_index(
     admin_pages = "".join(
         _index_item(f"/pages/{key}", _(title), _(subtitle), lang)
         for key, (title, subtitle) in _PAGES.items()
+        # An agent's embed page needs an agent; Sites answers 404 while embed is off.
+        if key != "admin/agent-embed" and (ENABLE_EMBED or key != "admin/sites")
     )
     # In wizard order, not dict order — the sequence is the meaning here, and
     # `_SETUP_ORDER` is the one place that knows it.
@@ -425,6 +429,56 @@ async def sprigs_action(
     user=Depends(require_admin_page),
 ) -> HTMLResponse:
     return HTMLResponse(await run_action(request, user, name, verb))
+
+
+def _embed_on() -> None:
+    """404 while ENABLE_EMBED is off, before any auth answer."""
+    if not ENABLE_EMBED:
+        raise HTTPException(status_code=404)
+
+
+@router.get("/admin/sites", response_class=HTMLResponse)
+async def sites_page(
+    request: Request, _on: None = Depends(_embed_on), user=Depends(require_admin_page)
+) -> HTMLResponse:
+    """Sites: the websites that may show this box's chat."""
+    return _whole_page(request, "admin/sites", render_sites(request))
+
+
+@router.post("/admin/sites/add", response_class=HTMLResponse)
+async def sites_add(
+    request: Request, _on: None = Depends(_embed_on), user=Depends(require_admin_page)
+) -> HTMLResponse:
+    return _whole_page(request, "admin/sites", await add_site(request, await request.form()))
+
+
+@router.post("/admin/sites/{site_id}/save", response_class=HTMLResponse)
+async def sites_save(
+    request: Request, site_id: str, _on: None = Depends(_embed_on), user=Depends(require_admin_page)
+) -> HTMLResponse:
+    return _whole_page(request, "admin/sites", await save_site(request, site_id, await request.form()))
+
+
+@router.post("/admin/sites/{site_id}/rotate", response_class=HTMLResponse)
+async def sites_rotate(
+    request: Request, site_id: str, _on: None = Depends(_embed_on), user=Depends(require_admin_page)
+) -> HTMLResponse:
+    return _whole_page(request, "admin/sites", await rotate_site(request, site_id))
+
+
+@router.get("/admin/agent-embed", response_class=HTMLResponse)
+async def agent_embed_page(
+    request: Request, id: str = "", _on: None = Depends(_embed_on), user=Depends(require_admin_page)
+) -> HTMLResponse:
+    """One agent's prompt and its settings for other sites."""
+    return _whole_page(request, "admin/agent-embed", render_agent_embed(request, id))
+
+
+@router.post("/admin/agent-embed/save", response_class=HTMLResponse)
+async def agent_embed_save(
+    request: Request, _on: None = Depends(_embed_on), user=Depends(require_admin_page)
+) -> HTMLResponse:
+    return _whole_page(request, "admin/agent-embed", await save_agent_embed(request, await request.form()))
 
 
 @router.get("/admin/privacy", response_class=HTMLResponse)
@@ -701,6 +755,8 @@ async def prompts_import(
 # copy of a heading is a heading that drifts — so they live here once and both
 # the route and the index read them.
 _PAGES: dict[str, tuple[str, str]] = {
+    "admin/sites": ("Sites", "The websites that may show this box's chat."),
+    "admin/agent-embed": ("Agent on other sites", "An agent's instructions, and how other sites may use it."),
     "admin/sprigs": (
         "Sprigs™",
         "Capabilities grafted onto the Rootstock™ at runtime — "

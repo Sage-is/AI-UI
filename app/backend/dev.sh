@@ -27,6 +27,8 @@ fi
 
 # Set CORS for development mode
 export CORS_ALLOW_ORIGIN=http://localhost:5173
+# The Vite page on 5173 frames file previews served from 8080.
+export FRAME_ANCESTORS="'self' http://localhost:5173"
 export SKIP_STATIC_CLEANUP=true
 
 # Vite's dev server (below) serves from /app/node_modules — the Svelte dev/build

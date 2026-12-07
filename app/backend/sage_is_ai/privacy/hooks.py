@@ -12,7 +12,7 @@ import copy
 import json
 import logging
 
-from sage_is_ai.privacy.engine import StreamReverser, pseudonymize, reverse
+from sage_is_ai.privacy.engine import MemoryMapper, StreamReverser, pseudonymize, reverse
 from sage_is_ai.privacy.mapper import DbMapper
 from sage_is_ai.privacy.rules import rules_from_config
 
@@ -100,6 +100,19 @@ def mapper() -> DbMapper:
     return DbMapper(key())
 
 
+def mapper_for(request):
+    """The store behind this request's stand-ins.
+
+    A request that sets `request.state.privacy_memory` keeps its real values in
+    memory for the length of the call and writes none to the `privacy_map`
+    table. The embed routes set it: a visitor's or a client's name has no
+    business in a table the whole instance shares.
+    """
+    if getattr(request.state, "privacy_memory", False):
+        return MemoryMapper(key())
+    return mapper()
+
+
 class RecordingMapper:
     """The mapper for one request: every stand-in it hands out is remembered, so
     the reply reverses only what this request sent. The instance-wide table let
@@ -138,7 +151,7 @@ def outbound(request, form_data: dict) -> dict:
     """Pseudonymize every text part of every message, in place."""
     cfg = config(request)
     rules = rules_from_config(cfg)
-    db_mapper = RecordingMapper(mapper())
+    db_mapper = RecordingMapper(mapper_for(request))
     hints = ((form_data.get("metadata") or {}).get("privacy") or {}).get("known")
     counts: dict[str, int] = {}
 

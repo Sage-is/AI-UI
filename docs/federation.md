@@ -102,6 +102,8 @@ So limit any `sk-` key you give an outside client:
 
 **Web Tinker's node login.** With `ENABLE_TINKER_NODE=true`, AI-UI answers `GET /v1/model-login` (`routers/tinker_node.py`, 2026-11-17). Web Tinker makes that call once at start to learn its model. The reply names provider `custom`, the caller's own key, the model `TINKER_NODE_MODEL` (default `tinker-build`) and the base URL `TINKER_NODE_BASE_URL`. Tinker then posts every build to `{base URL}/chat/completions`, so the base URL ends in `/api` and the filter sees each call. Never point it at `/openai` or `/ollama`. An empty base URL means the address Tinker called; set it when a proxy sits between them.
 
+**The chat on other sites.** With `ENABLE_EMBED=true`, another site shows AI-UI's chat with one script tag (`routers/embed.py`, 2026-12-07; the contract is [contracts/embed.md](contracts/embed.md)). An admin adds the site at `/pages/admin/sites` and switches an agent on for it from the agent's Embed page. A turn runs through the same pipeline as `/api/chat/completions`, as the site's own service account, so the agent's prompt, its knowledge and the privacy filter apply. The filter's stand-ins for these calls stay in memory; none is written to the shared table. A ticket opens only the embed routes; every other route answers it 401.
+
 - Off, the route answers 404, before any auth. With no bearer, it answers 401, which Tinker reads as refused.
 - The key belongs to a user of its own, `tinker-node`. With endpoint restrictions on, list `/v1/model-login` beside `/api/chat/completions`.
 
