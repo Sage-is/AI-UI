@@ -161,6 +161,7 @@
 					messages.push({ role: 'assistant', content: asking });
 				}
 				held = name;
+				notes.push('The visitor pressed Contact us: they want the team to reply. Help them say what they need. The page offers them the contact form; never ask for their details in the chat.');
 				input.focus();
 				return;
 			}
@@ -385,6 +386,24 @@
 		return node;
 	}
 
+	// "Contact us": once the visitor has said what they need, the page offers the form.
+	// They open it when they are ready; the chat goes on either way.
+	function offer(name) {
+		var spec = session && session.forms ? session.forms[name] : null;
+		if (!spec || sent[name]) return;
+		var item = element('li');
+		item.setAttribute('data-role', 'offer');
+		var button = element('button', 'Leave your details for a reply');
+		button.type = 'button';
+		button.addEventListener('click', function () {
+			item.remove();
+			drawForm(name);
+		});
+		item.appendChild(button);
+		log.appendChild(item);
+		item.scrollIntoView({ block: 'end' });
+	}
+
 	function drawForm(name) {
 		var spec = session && session.forms ? session.forms[name] : null;
 		if (!spec || sent[name]) return false;
@@ -461,10 +480,12 @@
 				});
 			}).then(function (data) {
 				sent[name] = true;
-				box.replaceChildren(element('p', data.thanks || 'Thank you.'));
+				item.setAttribute('data-role', 'note');
+				item.replaceChildren(element('strong', 'Note'), element('p', 'Your details were sent. ' + (data.thanks || 'Thank you.')));
 				// The model hears that the form was sent, and nothing that was in it.
 				notes.push('The visitor sent the ' + name + ' form.');
-				if (gated) { gated = false; form.hidden = false; input.focus(); }
+				if (gated) { gated = false; form.hidden = false; }
+				if (visible) input.focus(); // back to the chat, which goes on
 			}, function (error) {
 				button.disabled = false;
 				said.textContent = REFUSALS[error.status] || 'Not sent: ' + error.message;
@@ -489,7 +510,7 @@
 		setBusy(true);
 		round(MAX_ROUNDS, false).then(function (answer) {
 			line('assistant', answer);
-			if (held) { var name = held; held = null; drawForm(name); }
+			if (held) { var name = held; held = null; offer(name); }
 			if (session.transcript === 'host' && host.tickets === 'host') {
 				tell('transcript', { conversation: conversation, turn: { at: new Date().toISOString(), user: words, assistant: answer, messages: messages.slice(before) } });
 			}

@@ -43,6 +43,7 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [x] [WE] S10 host kit (2026-12-07): `tools/embed-conformance/check.py` and `examples/embed-host/host.py`; the example and Trellis pass 19 of 19, a broken copy fails 5; checked in real Chrome
   - [ ] [MANUALLY] S10 on the live box: set `EMBED_PROXY_HOPS` and `EMBED_PUBLIC_MODELS`; accept the terms and prove each public site's domain on the Sites page
   - [x] [WE] Review 1 (2026-12-07, Alexander): in a chat the contact form drops "What can we help with?"; Contact us opens the chat on that question and draws the form after the answer; the chat travels with the form (`chat`, last 40 lines); form mode keeps the field; 3 new tests, unit gate 143 OK
+  - [x] [WE] Review 2 (2026-12-07, Alexander): Contact us no longer forces the form after a vague first answer: the frame offers a "Leave your details for a reply" button and tells the agent why the visitor came; the thanks is a labelled note and the chat takes focus again; checked in real Chrome over the tailnet
   - [ ] [WE] S7 transcripts and caps: host, aiui or none per site and agent; the aiui mode writes one tagged `Chat` per conversation
   - [ ] [WE] S9 our own sites: the loader on sage.is, web Tinker and AI-UI's no-build pages, each with an agent
   - [ ] [WE] S10 other people's sites: daily caps with alarms, per-IP limits, proof-of-work on minting, a kill switch, a versioned loader with SRI, domain proof, `tools/embed-conformance/`, `examples/embed-host/`
