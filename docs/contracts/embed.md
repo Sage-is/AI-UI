@@ -1,0 +1,221 @@
+# The `embed` contract, version 1
+
+One chat, built in AI-UI, that any site shows with one script tag. This page is the whole promise between AI-UI and a site that hosts the chat. The charter is [README.md](README.md). Decided by Alexander, 2026-12-07. Nothing here runs until the board card "Sage chat" in `TODO.md` says so, phase by phase.
+
+## The parts
+
+| Part | Runs where | Does |
+| --- | --- | --- |
+| Host | The site: its pages and, if it has one, its server | Knows who the person is and what they are looking at. Runs its own tools. Draws and applies tap cards. |
+| Loader | The host page, one script with no dependencies | Adds the talk button, opens the frame, carries messages, draws cards. |
+| Frame | An AI-UI page inside an `iframe` | Shows the conversation and runs the turn loop. Holds the ticket in memory. |
+| AI-UI | The box | Keeps agents and sites, mints tickets, makes the model call through the privacy filter, writes receipts. |
+
+Four rules hold everywhere:
+
+1. The agent acts as the person using it, through that person's own session with the host. No shared key reaches a host's records.
+2. A tool that changes something never runs from the chat. It becomes a card, and the host page applies it on a real click.
+3. The turn loop runs in the browser. AI-UI carries the model calls and nothing else.
+4. The site's admin chooses who keeps the conversation: the host, AI-UI, or nobody.
+
+## Versions and capabilities
+
+- AI-UI lists `contracts: {"embed": 1}` in `/api/version`.
+- A change that adds a field, a message type, a block or a capability stays version 1. A change that breaks a version 1 host gets new paths: `/embed/v2/…` and `/api/embed/v2/…`.
+- Both sides ignore a message type they do not know, and show a block they do not know as its `text`.
+- `ready` and `init` each carry a capability list. Each side uses only what both list.
+
+```json
+{"contract": 1, "blocks": ["card", "form"], "transports": ["relay"], "transcripts": ["host", "aiui", "none"], "ui": ["navigate", "highlight"]}
+```
+
+## Credentials
+
+| Credential | Shape | Held by | Reaches |
+| --- | --- | --- | --- |
+| Site secret | `ss_<site>.<secret>` | The host's server | `POST /api/embed/v1/tickets` only |
+| Ticket | `st_<id>.<secret>`, at most 10 minutes | The frame, in memory | The `/api/embed/v1/` routes below only |
+| Sink secret | The site's own | AI-UI and the sink | Signing sink events |
+
+AI-UI stores the site secret and the ticket hashed. A ticket is never an AI-UI login: every other route refuses it. A ticket never goes in a URL, storage or a cookie.
+
+## Minting a ticket
+
+`POST /api/embed/v1/tickets`, `Authorization: Bearer ss_…`, from the host's server.
+
+```json
+{
+  "agent": "trellis-team",
+  "actor": "user:isa",
+  "origin": "https://trellis.example",
+  "conversation": "c_8f2k…",
+  "subject": {"ref": "lead:42", "title": "Lead: A. Example", "card": "Stage: Diagnose. Owner: isa. 3 open tasks. …"},
+  "tools": [{"name": "get_lead", "description": "…", "inputSchema": {"type": "object", "properties": {}}, "annotations": {"readOnlyHint": true}}],
+  "ui": ["navigate", "highlight"],
+  "transcript": "host",
+  "privacy": {"values": ["A. Example", "a@example.invalid"]},
+  "ttl": 600
+}
+```
+
+- `actor` is `user:<name>`, `pass:<id>` or `visitor:<random>`. It names who the receipts and transcripts belong to.
+- `subject.card` is at most 1,000 characters. AI-UI puts it ahead of the conversation as one system message.
+- `tools` holds at most 32 tools in MCP's tool shape. `annotations.readOnlyHint: true` marks a read.
+- `privacy.values` are names and addresses the privacy filter must replace, besides what it finds itself.
+- `mcp_url` is reserved for the server path, when AI-UI calls the host's MCP server itself.
+
+Answer: `{"ticket": "st_…", "expires_at": "…", "transcript": "host", "capabilities": {…}}`.
+
+Refusals: 401 for a bad site secret; 403 when `origin` is not one of the site's, the agent is not enabled for the site, or the transcript mode is not allowed; 413 for too many or too large tools; 422 for a bad `actor`.
+
+### Public tickets
+
+A site with no server lets the frame mint for itself: `POST /api/embed/v1/public/tickets` with `{"site", "agent", "conversation"}`, from the frame's own origin. The actor is `visitor:<random>`. AI-UI refuses unless the request is same-origin (`Sec-Fetch-Site`), the agent is public and enabled for that site, and the site and the address are under their limits. A public ticket carries no host tools.
+
+## The frame and the loader
+
+- `GET /embed/v1/chat?site=<id>&agent=<id>&mode=chat|form` is the frame. It answers `Content-Security-Policy: frame-ancestors` with the site's origins, so no other site can frame it. An unknown site is a 404.
+- `GET /embed/v1/loader.js` is the loader. A site that pins a version loads the immutable `loader-<version>.js` with an SRI hash, or serves its own copy.
+- The loader reads its settings from its own script tag:
+
+| Attribute | Meaning |
+| --- | --- |
+| `data-site`, `data-agent` | Which site and agent |
+| `data-aiui` | AI-UI's origin; the script's own origin when absent |
+| `data-ticket-url`, `data-mcp-url`, `data-apply-url`, `data-transcript-url` | The host's four endpoints; absent on a site with no server |
+| `data-csrf` | A token the loader sends as `X-CSRFToken` on those four |
+| `data-mode` | `chat` or `form` |
+| `data-inline` | A selector to draw into, in place of the floating button |
+
+- The page marks what the person is looking at with one element: `<div hidden data-sage-subject="<signed marker>" data-sage-subject-title="Lead: A. Example">`. The host signs the marker; nobody else can make one. The loader reads it again whenever the page changes it.
+- A button with `data-sage-ask="<ref>"` opens the chat on that item.
+
+## The host's four endpoints
+
+All four are the host's own routes, called by the loader with the person's own session. Each refuses a cross-site request and a missing CSRF token.
+
+| Endpoint | Request | Answer |
+| --- | --- | --- |
+| Ticket | `{"subject": "<signed marker>", "conversation": "…"}` | `{"ticket", "expires_at"}`. The host's server checks the marker, builds the subject card and the tool list for this person, and mints. |
+| MCP | One MCP `tools/call` message | The MCP answer. A read runs. Any other tool is recorded as a proposal and answered with a `card` block. |
+| Apply | `{"proposal": "<id>", "action": "apply" or "dismiss"}` | `{"state": "applied", "dismissed", "failed" or "expired", "summary"}`. Works once. |
+| Transcript | `{"conversation", "turn"}` | 204. Used only in the `host` mode. |
+
+## Messages between the loader and the frame
+
+1. The frame posts `{"sage": "chat", "v": 1, "type": "hello"}` to its parent.
+2. The loader accepts `hello` only from its own frame's window and from AI-UI's origin. It makes a `MessageChannel` and hands the frame one port.
+3. The frame accepts the port only from its parent, and only from one of the site's origins.
+4. Everything after rides the port.
+
+Every message is `{"sage": "chat", "v": 1, "type", "id", "re", "body"}`, at most 64 kB. `re` names the message it answers.
+
+| From the frame | Body |
+| --- | --- |
+| `ready` | The contract version and the frame's capabilities |
+| `need.ticket` | Why: `start`, `expired` or `subject` |
+| `mcp` | One MCP `tools/call` request |
+| `ui.call` | `{"name": "navigate" or "highlight", "arguments"}` |
+| `transcript` | One finished turn, in the `host` mode |
+| `state` | `{"open", "busy", "unread"}` |
+| `close` | The person closed the chat |
+
+| From the loader | Body |
+| --- | --- |
+| `init` | The loader's capabilities, the mode and the subject's `ref` and `title` |
+| `ticket` | `{"ticket", "expires_at"}` |
+| `subject` | The new `ref` and `title`, after the page changed |
+| `mcp` | The MCP answer, with any `card` reduced to its id and state |
+| `block.result` | `{"proposal", "state", "summary"}`, after a tap |
+| `ask` | `{"ref", "text"}`, from an "ask about this" button |
+| `shown`, `hidden` | The chat opened or closed |
+
+`navigate` takes a path on the host's own origin and nothing else. `highlight` takes a `data-ref` value.
+
+## A turn
+
+`POST /api/embed/v1/turn`, `Authorization: Bearer st_…`, from the frame.
+
+- AI-UI reads four fields and drops every other: `messages`, `tool_choice`, `temperature` and `conversation`.
+- `messages` holds `user`, `assistant` and `tool` messages. A `system` message from the frame is dropped. The agent's prompt and the subject card are AI-UI's to add.
+- The model, the tools, the knowledge and the token limit come from the ticket and the agent, never from the request.
+- The call goes through the privacy filter. When the agent requires the filter and it is off, the answer is 409.
+
+Answer: `{"message": {"role": "assistant", "content", "tool_calls"}, "finish_reason", "usage": {"prompt_tokens", "completion_tokens", "credits"}, "receipt": "<id>"}`. Whole answers first; streaming comes later as a capability.
+
+Refusals: 401 for a bad or expired ticket (the frame sends `need.ticket`); 402 when the site's cap is reached; 409 as above; 413 for an oversize request; 429 over the rate.
+
+The frame runs at most 6 tool rounds for one message from the person.
+
+## Tools, in MCP's shapes
+
+- The model's `tool_calls` come back unrun. For each one the frame sends an MCP request: `{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "get_lead", "arguments": {}, "_meta": {"sage.is/subject": "<signed marker>", "sage.is/conversation": "…"}}}`.
+- The answer is MCP's own: `{"content": [{"type": "text", "text": "…"}], "isError": false}`. The frame gives the text to the model as the tool's result.
+- A block rides in `_meta`: `{"_meta": {"sage.is/block": {"type": "card", …}}}`.
+- The same messages will serve the server path, when AI-UI is an MCP client of the host.
+
+## Blocks
+
+| Block | Drawn by | Fields |
+| --- | --- | --- |
+| `card` | The host page | `id`, `title`, `summary`, `lines` (label and value pairs), `warning`, `expires_at`, `text` |
+| `form` | The frame | `name`, `title`, `fields` (`name`, `label`, `type`, `required`, `max`), `consent` (`text`), `privacy_url`, `submit_label`, `text` |
+| `choice` | The frame | `id`, `prompt`, `options` (`id`, `label`), `text`. Reserved. |
+| `link` | The frame | `href`, `label`, `text`. Reserved. |
+
+- **A card writes as a signed-in person, so only the host page draws it.** The loader draws it from the host's own `summary`, never from the model's words. Apply needs a real click (`event.isTrusted`) and works once. The frame hears only the result. A card that follows text from outside the team, such as an email, says so in `warning`.
+- **A form takes only the person's own answer, so the frame draws it.** Field types are `text`, `email`, `tel`, `textarea` and `checkbox`. A form is a short field list, not a schema language. It always carries a consent line.
+- Every block carries `text`, shown by a frame that does not know the block.
+
+## Forms
+
+- An agent's forms live in its `meta.embed.forms`. `meta.embed.ask_mode` says when the lead form appears: `up_front`, `at_intent`, `at_reward` or `never`.
+- `POST /api/embed/v1/forms/<name>`, `Authorization: Bearer st_…`, with `{"values", "consent": true, "page_url", "started_at"}`.
+- AI-UI checks the fields against the form, refuses a missing consent, a filled trap field, a too-fast answer and a caller over the limits, then sends `form.submitted` to the site's sink.
+- Field values never enter a model message. The agent learns only that the person sent the form.
+
+## Sinks
+
+A sink is one address per site that takes what leaves a chat. AI-UI posts JSON to it:
+
+```json
+{"event": "form.submitted", "id": "ev_…", "at": "2026-12-07T18:00:00Z", "site": "sage-is", "agent": "sage-guide", "actor": "visitor:k3…", "conversation": "c_…", "data": {}}
+```
+
+- The header `X-Sage-Signature: sha256=<hex>` is the HMAC-SHA256 of the raw body under the sink's secret.
+- A sink refuses a bad signature, refuses an `at` more than 5 minutes old, and drops an `id` it has seen.
+- Events: `form.submitted` (`data`: form name, values, the consent text and its SHA-256, the page address, the ask mode), `transcript.turn`, `transcript.final` and `receipt.settled`.
+- `form.submitted` is sent while the person waits; when the sink fails, the form says so and keeps what was typed.
+
+## Transcripts
+
+| Mode | Who keeps the conversation |
+| --- | --- |
+| `host` | The host. The frame sends each finished turn, and the loader posts it to the transcript endpoint. A site with no server takes `transcript.turn` at its sink. |
+| `aiui` | AI-UI, as one chat per conversation, tagged with the site, actor, agent and subject. |
+| `none` | Nobody. Receipts only; the conversation lives in the frame's memory and ends with the page. |
+
+The site lists the modes it allows; the agent names its default; a ticket may ask for any allowed mode.
+
+## Receipts
+
+AI-UI writes one receipt per turn: site, agent, actor, conversation, model, tokens in and out, credits, and its state (`held`, `settled` or `void`). It holds the agent's token limit before the call and settles on the real usage. A site has a cap per day; past it, turns answer 402. The site's own service account pays until people sign in themselves.
+
+## What a conformance check must prove
+
+For a host:
+
+1. The loader takes `hello` only from its own frame and AI-UI's origin, and ignores every other window message.
+2. No ticket appears in a URL, in storage or in a cookie.
+3. Each of the four endpoints refuses a request with no session, with no CSRF token, or from another site.
+4. A forged or altered subject marker is refused.
+5. A tool outside the person's role is refused, and a tool that is not a read never runs from the MCP endpoint: it answers with a card.
+6. Apply works once, only for an open proposal, and never from a script-made click.
+7. A sink refuses a bad signature and an old event, and drops a repeat.
+
+For AI-UI:
+
+1. A ticket is refused on every route outside `/api/embed/v1/`.
+2. The turn route drops every field it does not list, and every `system` message.
+3. The frame cannot be framed by an origin the site does not list.
+4. A form's values never reach a model message or a log.
