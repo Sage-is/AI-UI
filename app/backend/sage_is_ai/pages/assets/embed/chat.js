@@ -194,6 +194,18 @@
 		return (result.content || []).map(function (part) { return part.type === 'text' ? part.text : ''; }).join('\n');
 	}
 
+	/* The values a tool result named as private, sent with every later turn so
+	 * AI-UI's filter replaces them before a model reads the result. */
+	var PRIVATE_MAX = 200;
+	var hidden = [];
+
+	function keep(values) {
+		if (!Array.isArray(values)) return;
+		values.forEach(function (value) {
+			if (typeof value === 'string' && value && hidden.indexOf(value) < 0 && hidden.length < PRIVATE_MAX) hidden.push(value);
+		});
+	}
+
 	function tool(use) {
 		var name = use.function.name;
 		var args = {};
@@ -209,6 +221,7 @@
 			var answer = body.message || {};
 			if (answer.error) return 'The tool failed: ' + answer.error.message;
 			var result = answer.result || {};
+			keep((result._meta || {})['sage.is/private']);
 			var shown = (result._meta || {})['sage.is/block'];
 			if (shown) {
 				block(shown);
@@ -224,7 +237,7 @@
 	function round(left, retried) {
 		status('Thinking…');
 		return fresh().then(function () {
-			return call('/api/embed/v1/turn', { messages: messages, conversation: conversation });
+			return call('/api/embed/v1/turn', { messages: messages, conversation: conversation, private: hidden });
 		}).then(function (data) {
 			var reply = data.message || { role: 'assistant', content: '' };
 			messages.push(reply);

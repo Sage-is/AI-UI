@@ -5,6 +5,7 @@ Runs inside the image or the dev container with a throwaway key and database:
     python3 -B -m unittest sage_is_ai.routers.test_embed
 """
 
+import json
 import types
 import unittest
 import uuid
@@ -236,6 +237,35 @@ class Embed(unittest.TestCase):
         self.assertNotIn(REAL_NAME, str(seen["messages"]))
         self.assertIn(REAL_NAME, reply.json()["message"]["content"])
         self.assertEqual(PrivacyMaps.count(), before)
+
+    def test_a_value_a_tool_result_named_private_is_replaced_too(self):
+        """A host's tool result lists its private values; the frame sends them with the turn."""
+        seen = {}
+
+        async def provider(request, form_data, user, bypass_filter=False):
+            seen["messages"] = [dict(m) for m in form_data["messages"]]
+            return {"choices": [{"message": {"role": "assistant", "content": "Noted."}, "finish_reason": "stop"}], "usage": {}}
+
+        async def no_pipeline(request, form, user, metadata, model):
+            return form, metadata, []
+
+        other = "Quentin Farrowdale"
+        key = self.ticket(privacy={"values": [REAL_NAME]})
+        body = {"conversation": "c_3", "private": [other, 7, ""], "messages": [
+            {"role": "user", "content": "Who is quiet?"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "call-1", "type": "function", "function": {"name": "quiet_leads", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "call-1", "content": json.dumps({"leads": [{"name": other}, {"name": REAL_NAME}]})},
+        ]}
+        self.filter_on.stop()
+        with (mock.patch("sage_is_ai.privacy.hooks.active_for", return_value=True),
+              mock.patch("sage_is_ai.utils.chat.generate_openai_chat_completion", provider),
+              mock.patch("sage_is_ai.utils.middleware.process_chat_payload", no_pipeline),
+              mock.patch("sage_is_ai.utils.chat.is_restricted", return_value=False)):
+            reply = self.client.post("/api/embed/v1/turn", json=body, headers=key)
+        self.filter_on.start()
+        self.assertEqual(reply.status_code, 200, reply.text)
+        self.assertNotIn(other, str(seen["messages"]))
+        self.assertNotIn(REAL_NAME, str(seen["messages"]))
 
     # ---- public tickets, the session, the frame ----
 

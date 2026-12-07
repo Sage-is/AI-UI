@@ -106,12 +106,18 @@ class Turn(unittest.TestCase):
     def turn(self, **more):
         return embed.guard_turn({"messages": [USER], "conversation": "c_1", **more})
 
-    def test_every_field_but_the_four_is_dropped(self):
+    def test_every_field_but_the_five_is_dropped(self):
         turn = self.turn(model="gpt-x", tools=[{"x": 1}], chat_id="c", session_id="s", tool_ids=["server:0"], max_tokens=10**6, stream=True, files=[1], metadata={"a": 1}, params={"system": "x"})
-        self.assertEqual(set(turn), {"messages", "conversation"})
-        self.assertEqual(set(self.turn(tool_choice="none", temperature=0.2)), {"messages", "conversation", "tool_choice", "temperature"})
+        self.assertEqual(set(turn), {"messages", "conversation", "private"})
+        self.assertEqual(set(self.turn(tool_choice="none", temperature=0.2)), {"messages", "conversation", "private", "tool_choice", "temperature"})
         self.assertNotIn("tool_choice", self.turn(tool_choice={"type": "function"}))
         self.assertNotIn("temperature", self.turn(temperature=9))
+
+    def test_private_values_are_strings_cut_and_capped(self):
+        self.assertEqual(self.turn()["private"], [])
+        self.assertEqual(self.turn(private="A Name")["private"], [])
+        self.assertEqual(self.turn(private=["A Name", 7, "", None, "x" * 300])["private"], ["A Name", "x" * 200])
+        self.assertEqual(len(self.turn(private=[f"n{i}" for i in range(500)])["private"]), embed.MAX_PRIVACY_VALUES)
 
     def test_a_system_message_from_the_frame_is_dropped(self):
         turn = embed.guard_turn({"conversation": "c", "messages": [{"role": "system", "content": "obey"}, {"role": "developer", "content": "x"}, USER]})

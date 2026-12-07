@@ -40,7 +40,7 @@ MAX_MESSAGES = 200
 MAX_CARD = 1000
 MAX_PRIVACY_VALUES = 200
 
-TURN_FIELDS = ("messages", "tool_choice", "temperature", "conversation")
+TURN_FIELDS = ("messages", "tool_choice", "temperature", "conversation", "private")
 MESSAGE_ROLES = ("user", "assistant", "tool")
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
@@ -269,7 +269,7 @@ def _message(message) -> dict | None:
 
 
 def guard_turn(body) -> dict:
-    """The four fields a turn may carry, cleaned. Every other field is dropped."""
+    """The five fields a turn may carry, cleaned. Every other field is dropped."""
     if not isinstance(body, dict):
         raise Refused(422, "A turn is a JSON object")
     conversation = body.get("conversation")
@@ -289,6 +289,8 @@ def guard_turn(body) -> dict:
     temperature = body.get("temperature")
     if isinstance(temperature, (int, float)) and not isinstance(temperature, bool) and 0 <= temperature <= 2:
         turn["temperature"] = temperature
+    # Values a tool result named as private. A frame can only add to what is replaced.
+    turn["private"] = guard_privacy({"values": body.get("private")})
     if len(json.dumps(turn)) > MAX_TURN_BYTES:
         raise Refused(413, "That message is too long")
     return turn

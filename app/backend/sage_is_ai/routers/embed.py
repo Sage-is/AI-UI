@@ -260,6 +260,9 @@ async def turn(request: Request, body: dict, ticket: TicketModel = Depends(_tick
         raise HTTPException(status_code=402, detail="This site has reached its limit for today")
 
     about = embed.subject_message(ticket.subject)
+    # What the filter must replace: the values the host vouched for on the ticket,
+    # and the ones its tool results named since.
+    known = list(dict.fromkeys([*(ticket.privacy or []), *clean["private"]]))[: embed.MAX_PRIVACY_VALUES]
     forms = settings.get("forms") if isinstance(settings.get("forms"), dict) else None
     tools = embed.model_tools(ticket.tools or [], ticket.ui or [], forms)
     form = {
@@ -273,7 +276,7 @@ async def turn(request: Request, body: dict, ticket: TicketModel = Depends(_tick
             "user_id": payer.id, "chat_id": None, "message_id": None, "session_id": None,
             "filter_ids": [], "tool_ids": None, "tool_servers": None, "files": None,
             "features": {}, "variables": {}, "model": model, "direct": False,
-            "privacy": {"known": [{"kind": "name", "value": value} for value in ticket.privacy or []]},
+            "privacy": {"known": [{"kind": "name", "value": value} for value in known]},
             "embed": {"site": site.id, "actor": ticket.actor, "conversation": clean["conversation"]},
         },
     }

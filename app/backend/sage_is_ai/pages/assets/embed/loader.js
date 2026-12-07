@@ -303,11 +303,12 @@
 		if (cfg.panelId) panel.id = cfg.panelId;
 		panel.addEventListener('toggle', function (event) { sync(event.newState === 'open'); });
 		// Layout only. A host styles the look through [data-sage-chat-panel] and
-		// [data-sage-chat-button], and moves both with the two custom properties.
+		// [data-sage-chat-button], and moves both with the custom properties. The
+		// button sits above the page's own layers unless the host sets --sage-chat-z.
 		panel.style.cssText =
 			'position:fixed;inset:auto;margin:0;padding:0;flex-direction:column;' + side + ':var(--sage-chat-inset,1rem);' +
 			'bottom:calc(var(--sage-chat-bottom,1rem) + 3.5rem);width:min(24rem,calc(100vw - 2rem));' +
-			'height:min(36rem,calc(100dvh - 6rem));max-height:none;overflow:hidden';
+			'height:min(36rem,calc(100dvh - var(--sage-chat-bottom,1rem) - 5rem));max-height:none;overflow:hidden;z-index:var(--sage-chat-z,2147483000)';
 		var close = element('button', 'Close');
 		close.type = 'button';
 		close.setAttribute('data-sage-chat-close', '');
@@ -318,7 +319,8 @@
 		button.type = 'button';
 		button.setAttribute('data-sage-chat-button', '');
 		button.setAttribute('aria-expanded', 'false');
-		button.style.cssText = 'position:fixed;' + side + ':var(--sage-chat-inset,1rem);bottom:var(--sage-chat-bottom,1rem)';
+		button.style.cssText = 'position:fixed;' + side + ':var(--sage-chat-inset,1rem);bottom:var(--sage-chat-bottom,1rem);' +
+			'z-index:var(--sage-chat-z,2147483000)';
 		button.addEventListener('click', function () { if (shown) hide(); else show(); });
 
 		// The popover's own display rule hides it when closed; flex applies when open.

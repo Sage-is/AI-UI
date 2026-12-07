@@ -89,7 +89,7 @@ A site with no server lets the frame mint for itself: `POST /api/embed/v1/public
 | `data-position`, `data-label`, `data-panel-id` | `left` or `right`; the button's words; an id for the panel, so the host can name it |
 
 - The page marks what the person is looking at with one element: `<div hidden data-sage-subject="<signed marker>" data-sage-subject-ref="lead:42" data-sage-subject-title="Lead: A. Example">`. The host signs the marker; nobody else can make one. The loader reads it again whenever the page changes it. The marker stays in the host page: the frame gets the `ref` and the `title` only.
-- The loader draws no look of its own. A host styles `[data-sage-chat-button]`, `[data-sage-chat-panel]` and `[data-sage-card]`, and moves the button with `--sage-chat-inset` and `--sage-chat-bottom`. The page hears `sage:chat` when the panel opens or closes, and may call `SageChat.open()`, `close()` and `ask(ref, text)`.
+- The loader draws no look of its own. A host styles `[data-sage-chat-button]`, `[data-sage-chat-panel]` and `[data-sage-card]`, and moves the button with `--sage-chat-inset` and `--sage-chat-bottom`. The button sits above the page's own layers; a host with layers that must cover it sets `--sage-chat-z`. The page hears `sage:chat` when the panel opens or closes, and may call `SageChat.open()`, `close()` and `ask(ref, text)`.
 - A button with `data-sage-ask="<ref>"` opens the chat on that item.
 
 ## The host's four endpoints
@@ -139,7 +139,7 @@ Every message is `{"sage": "chat", "v": 1, "type", "id", "re", "body"}`, at most
 
 `POST /api/embed/v1/turn`, `Authorization: Bearer st_…`, from the frame.
 
-- AI-UI reads four fields and drops every other: `messages`, `tool_choice`, `temperature` and `conversation`.
+- AI-UI reads five fields and drops every other: `messages`, `tool_choice`, `temperature`, `conversation` and `private` (the values tool results named as private; see below).
 - `messages` holds `user`, `assistant` and `tool` messages. A `system` message from the frame is dropped. The agent's prompt and the subject card are AI-UI's to add.
 - The model, the tools, the knowledge and the token limit come from the ticket and the agent, never from the request.
 - The call goes through the privacy filter. When the agent requires the filter and it is off, the answer is 409.
@@ -154,6 +154,7 @@ The frame runs at most 6 tool rounds for one message from the person.
 
 ## Tools, in MCP's shapes
 
+- A tool result may name the private values it holds, in `result._meta["sage.is/private"]`: a list of strings such as names and addresses. The frame sends every such value with each later turn, as `private`, and AI-UI's filter replaces them before a model reads the result. A frame can only add to what is replaced, never take away.
 - The model's `tool_calls` come back unrun. For each one the frame sends an MCP request: `{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "get_lead", "arguments": {}}}`.
 - The loader adds `"_meta": {"sage.is/subject": "<signed marker>", "sage.is/conversation": "…"}` to `params` before it posts the request to the host's MCP endpoint. Only `tools/call` crosses the relay.
 - Two tools belong to the loader, offered when the host lists them in `ui`: `ui_navigate` (`path`) and `ui_highlight` (`ref`). The frame sends them as `ui.call`.
