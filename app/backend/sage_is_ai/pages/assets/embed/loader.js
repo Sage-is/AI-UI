@@ -225,6 +225,8 @@
 				post(urls.apply, { proposal: block.id, action: action }).then(function (data) {
 					status.textContent = data.summary || data.state || 'Done.';
 					card.setAttribute('data-state', data.state || '');
+					// A closed card shrinks to its result line, so the chat below stays in reach.
+					card.replaceChildren(status);
 					send('block.result', { proposal: block.id, state: data.state, summary: data.summary || '' });
 				}, function (error) {
 					status.textContent = 'That did not work: ' + String(error.message || error);
@@ -283,6 +285,8 @@
 		frame.style.cssText = 'display:block;border:0;width:100%;flex:1 1 auto;min-height:0';
 		cards.setAttribute('data-sage-chat-cards', '');
 		cards.setAttribute('aria-live', 'polite');
+		// Layout only: the cards scroll on their own, so the chat keeps at least half the panel.
+		cards.style.cssText = 'flex:none;max-height:50%;overflow:auto';
 		panel.setAttribute('data-sage-chat-panel', '');
 		panel.setAttribute('aria-label', frame.title);
 		panel.appendChild(cards);

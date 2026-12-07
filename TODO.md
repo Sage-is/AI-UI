@@ -30,6 +30,7 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [x] [WE] S2 embed core, public mode (2026-12-07): Sites registry, tickets, `/api/embed/v1/turn` with its field guard, receipts with holds and caps, the frame and loader, `/pages/admin/sites` and `/pages/admin/agent-embed` in plain HTML; behind `ENABLE_EMBED`, off = 404; 34 new tests, the unit gate 98 OK
   - [x] [WE] S2 checked in real Chrome on a throwaway box with the mock provider: a turn, a settled receipt, the cap's refusal, and a blocked frame on an origin the site does not list
   - [x] [WE] Found with Trellis as the first host (2026-12-07): a tool result names its private values (`_meta["sage.is/private"]`) and the turn carries them as `private`, so the filter replaces names a tool read; the button takes `--sage-chat-z`; the panel fits a short screen
+  - [x] [WE] Found with tap cards (2026-12-07): the model hears only a card's number and state, never its summary; the frame words a card itself; a tapped card shrinks to its result line so the chat stays in reach on a phone
   - [ ] [MANUALLY] Review the three plain pages (the frame, Sites, an agent's Embed page) before styling; the frame's policy allows no inline styles yet
   - [ ] [WE] S5 simple embeds: inline and form modes, the `form` block, `ask_mode`, a sink per site, `POST /api/embed/v1/forms/<name>`, "copy the snippet", `meta.embed` in the agent export
   - [ ] [WE] S7 transcripts and caps: host, aiui or none per site and agent; the aiui mode writes one tagged `Chat` per conversation

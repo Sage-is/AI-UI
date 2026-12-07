@@ -65,7 +65,8 @@
 	/* A block the frame knows is drawn; any other shows as its text. */
 	function block(data) {
 		if (!data || typeof data !== 'object') return;
-		if (data.type === 'card') return line('note', (data.text || 'A change') + ' is waiting for your tap, above.');
+		// This frame knows cards: its own words, never the host's, which may name a record.
+		if (data.type === 'card') return line('note', 'A proposed change is waiting for your tap, above the chat.');
 		line('note', data.text || 'This chat cannot show "' + String(data.type) + '" yet.');
 	}
 
@@ -115,10 +116,13 @@
 			stale = true;
 		},
 		'block.result': function (body) {
-			var words = { applied: 'Applied', dismissed: 'Dismissed', failed: 'Failed', expired: 'Expired' };
-			var text = (words[body.state] || 'Changed') + (body.summary ? ': ' + body.summary : '.');
-			line('note', text);
-			notes.push('A proposed change was ' + String(body.state) + (body.summary ? ' (' + body.summary + ')' : '') + '.');
+			var words = { applied: 'Applied.', dismissed: 'Dismissed.', failed: 'Not applied.', expired: 'Expired.' };
+			// The person reads the host's summary. The model hears only which card and its state:
+			// the summary is the host's words about a record, and may name people.
+			line('note', body.summary ? String(body.summary) : (words[body.state] || 'Changed.'));
+			var state = /^[a-z]{1,16}$/.test(String(body.state)) ? body.state : 'changed';
+			var card = /^[A-Za-z0-9_-]{1,64}$/.test(String(body.proposal)) ? ' ' + body.proposal : '';
+			notes.push('Proposal' + card + ' is now ' + state + '.');
 		},
 		ask: function (body) {
 			say(body.text || 'Tell me about ' + (body.ref || 'this') + '.');

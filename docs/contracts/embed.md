@@ -129,7 +129,7 @@ Every message is `{"sage": "chat", "v": 1, "type", "id", "re", "body"}`, at most
 | `subject` | The new `ref` and `title`, after the page changed |
 | `mcp` | The MCP answer, with any `card` reduced to its id and state |
 | `ui.result` | `{"ok"}`, after a `ui.call` |
-| `block.result` | `{"proposal", "state", "summary"}`, after a tap |
+| `block.result` | `{"proposal", "state", "summary"}`, after a tap. The frame shows `summary` to the person and never passes it to a model: the model hears only the proposal and its state. |
 | `ask` | `{"ref", "text"}`, from an "ask about this" button |
 | `shown`, `hidden` | The chat opened or closed |
 
