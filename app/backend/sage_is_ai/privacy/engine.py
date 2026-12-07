@@ -117,17 +117,13 @@ def pseudonymize(
     active.sort(key=lambda r: r.order)
     candidates = []
     for rank, rule in enumerate(active):
-        for match in rule.compiled().finditer(text):
-            if match.end() > match.start():
-                candidates.append(
-                    (
-                        match.start(),
-                        -(match.end() - match.start()),
-                        rank,
-                        match.end(),
-                        rule,
-                    )
-                )
+        pattern = rule.compiled()
+        # A rule with a `value` group replaces that group alone: "I am" stays, the name goes.
+        part = "value" if "value" in pattern.groupindex else 0
+        for match in pattern.finditer(text):
+            start, end = match.span(part)
+            if end > start:
+                candidates.append((start, -(end - start), rank, end, rule))
     candidates.sort()
     out, cursor, hits = [], 0, {}
     for start, _, _, end, rule in candidates:
