@@ -34,7 +34,7 @@ from sage_is_ai.env import (
     EMBED_TURNS_PER_MINUTE,
     ENABLE_EMBED,
 )
-from sage_is_ai.models.embed import EmbedReceipts, EmbedTickets, TicketModel
+from sage_is_ai.models.embed import EmbedReceipts, EmbedTickets, EmbedTranscripts, TicketModel
 from sage_is_ai.models.models import Models
 from sage_is_ai.models.sites import SiteModel, Sites
 from sage_is_ai.models.users import Users
@@ -242,6 +242,8 @@ async def turn(request: Request, body: dict, ticket: TicketModel = Depends(_tick
         clean = embed.guard_turn(body)
     except Refused as error:
         raise _refuse(error)
+    if ticket.conversation and clean["conversation"] != ticket.conversation:
+        raise HTTPException(status_code=403, detail="This ticket is for another conversation")
 
     payer = Users.get_user_by_id(site.user_id)
     if payer is None:
@@ -319,6 +321,16 @@ async def turn(request: Request, body: dict, ticket: TicketModel = Depends(_tick
     reply = {"role": "assistant", "content": message.get("content") or ""}
     if message.get("tool_calls"):
         reply["tool_calls"] = message["tool_calls"]
+    if ticket.transcript == "aiui":
+        try:
+            EmbedTranscripts.keep(
+                site_id=site.id, site_name=site.name, agent_id=agent.id, actor=ticket.actor,
+                conversation=clean["conversation"], subject=ticket.subject,
+                messages=clean["messages"] + [reply], user_id=payer.id,
+            )
+        except Exception as error:
+            # The answer still goes back; only its keeping failed. The kind of fault only.
+            log.error("embed transcript not kept: %s", type(error).__name__)
     return {
         "message": reply,
         "finish_reason": response["choices"][0].get("finish_reason"),

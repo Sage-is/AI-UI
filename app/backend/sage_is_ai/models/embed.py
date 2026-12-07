@@ -4,6 +4,9 @@ A ticket is what the frame holds: at most ten minutes long, stored as a digest,
 bound to one site, agent, actor, subject and tool list. It opens the embed
 routes and nothing else.
 
+A transcript, in the "aiui" mode, is one chat per conversation, owned by the
+site's service account and rewritten whole after each turn.
+
 A receipt is one model call. It is written as a hold before the call, for the
 most the call may cost, and settled on what the call did cost. A site's spend
 for the day is its settled credits plus its open holds, so two calls at once
@@ -198,5 +201,53 @@ class ReceiptsTable:
             return [ReceiptModel.model_validate(row) for row in rows]
 
 
+class TranscriptsTable:
+    """The "aiui" mode: AI-UI keeps a conversation as one chat in its own chat table.
+
+    The chat's id comes from the site and the conversation, so each turn finds
+    it again; the frame sends the whole conversation, so each turn replaces it.
+    Only what the person and the agent said is kept: tool calls and their
+    results stay out. ``meta.embed`` says which site, agent and actor it came from.
+    """
+
+    def chat_id(self, site_id: str, conversation: str) -> str:
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, f"sage-embed:{site_id}:{conversation}"))
+
+    def keep(self, *, site_id: str, site_name: str, agent_id: str, actor: str, conversation: str,
+             subject: Optional[dict], messages: list, user_id: str) -> str:
+        from sage_is_ai.models.chats import Chat
+
+        ident = self.chat_id(site_id, conversation)
+        now = int(time.time())
+        said = [m for m in messages if m.get("role") in ("user", "assistant")
+                and isinstance(m.get("content"), str) and m["content"].strip()]
+        history, parent = {}, None
+        for number, message in enumerate(said):
+            mid = f"{ident[:8]}-{number}"
+            history[mid] = {"id": mid, "parentId": parent, "childrenIds": [], "role": message["role"],
+                            "content": message["content"], "timestamp": now,
+                            **({"model": agent_id, "models": [agent_id]} if message["role"] == "assistant" else {})}
+            if parent:
+                history[parent]["childrenIds"].append(mid)
+            parent = mid
+        first = next((m["content"] for m in said if m["role"] == "user"), "")
+        title = f"{site_name}: {' '.join(first.split())[:60]}" if first else site_name
+        body = {"title": title, "models": [agent_id], "messages": list(history.values()),
+                "history": {"messages": history, "currentId": parent}, "timestamp": now * 1000}
+        about = {key: (subject or {}).get(key) for key in ("ref", "title") if (subject or {}).get(key)}
+        meta = {"embed": {"site": site_id, "agent": agent_id, "actor": actor, "conversation": conversation,
+                          "subject": about}}
+        with get_db() as db:
+            row = db.get(Chat, ident)
+            if row is None:
+                db.add(Chat(id=ident, user_id=user_id, title=title, chat=body, meta=meta,
+                            created_at=now, updated_at=now, archived=False, pinned=False))
+            else:
+                row.title, row.chat, row.meta, row.updated_at = title, body, meta, now
+            db.commit()
+        return ident
+
+
 EmbedTickets = TicketsTable()
 EmbedReceipts = ReceiptsTable()
+EmbedTranscripts = TranscriptsTable()

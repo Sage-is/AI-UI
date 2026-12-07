@@ -140,7 +140,8 @@
 			send('ui.result', { ok: done }, id);
 		},
 		transcript: function (body) {
-			if (urls.transcript) post(urls.transcript, body).catch(function () {});
+			// The host files the turn under the page's own marker and its own conversation id.
+			if (urls.transcript) post(urls.transcript, { conversation: conversation, subject: subject().marker, turn: body.turn }).catch(function () {});
 		},
 		state: function (body) {
 			if (!button) return;

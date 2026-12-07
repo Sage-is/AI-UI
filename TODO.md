@@ -36,6 +36,7 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [x] [WE] S5 checked in real Chrome: Contact us, `show_form`, form mode and up front each draw the form; a sent form became a Trellis lead with its consent and a reply task, and no model call carried a detail
   - [ ] [MANUALLY] Write the sage.is consent line and privacy link; set the site's sink to Trellis's `/intake/embed/` with its `INTAKE_SECRET`
   - [x] [WE] S6 (2026-12-07): the Sites page's snippet lists a button per form under the script tag (`data-sage-form`); the deck's "Play the deck" link comes from Trellis's Diagnose page
+  - [x] [WE] S7 transcripts (2026-12-07): `aiui` keeps one chat per site and conversation, owned by the site's account, words only; a turn keeps to its ticket's conversation; the loader sends the page marker with each `host` turn; 6 new tests, unit gate 126 OK; checked in real Chrome
   - [ ] [WE] S7 transcripts and caps: host, aiui or none per site and agent; the aiui mode writes one tagged `Chat` per conversation
   - [ ] [WE] S9 our own sites: the loader on sage.is, web Tinker and AI-UI's no-build pages, each with an agent
   - [ ] [WE] S10 other people's sites: daily caps with alarms, per-IP limits, proof-of-work on minting, a kill switch, a versioned loader with SRI, domain proof, `tools/embed-conformance/`, `examples/embed-host/`

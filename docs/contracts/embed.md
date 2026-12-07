@@ -207,11 +207,15 @@ A sink is one address per site that takes what leaves a chat. AI-UI posts JSON t
 
 | Mode | Who keeps the conversation |
 | --- | --- |
-| `host` | The host. The frame sends each finished turn, and the loader posts it to the transcript endpoint. A site with no server takes `transcript.turn` at its sink. |
-| `aiui` | AI-UI, as one chat per conversation, tagged with the site, actor, agent and subject. |
+| `host` | The host. The frame sends each finished turn, and the loader posts `{"conversation", "subject", "turn"}` to the transcript endpoint: its own conversation id, the page's signed marker, and the turn (`at`, `user`, `assistant`, and that turn's `messages`). A site with no server will take `transcript.turn` at its sink (reserved). |
+| `aiui` | AI-UI, as one chat per site and conversation, owned by the site's service account and tagged `meta.embed` with the site, agent, actor, conversation and subject. Each turn rewrites it whole. Only what the person and the agent said is kept; tool calls and results are not. |
 | `none` | Nobody. Receipts only; the conversation lives in the frame's memory and ends with the page. |
 
 The site lists the modes it allows; the agent names its default; a ticket may ask for any allowed mode.
+
+A ticket minted for a conversation opens turns for that conversation only (403 otherwise), so one visitor's ticket cannot write into another's kept chat.
+
+Trellis, as a host, files each conversation as one JSON artifact on the records it was about (`agent.transcript_filed`), each filing superseding the last. It keeps the words and the names of the tools used, never the tool results.
 
 ## Receipts
 
