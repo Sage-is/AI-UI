@@ -39,6 +39,8 @@
 	var gated = false; // up_front: the chat waits until the form is sent
 	var later = null; // an ask that came before the session
 	var sent = {}; // form name -> true once sent
+	var kept = []; // the words on screen, sent with a form so the chat stands in for its message
+	var held = null; // a form "Contact us" asked for, drawn once the visitor has said what they need
 
 	/* ---- the page ---- */
 
@@ -51,6 +53,7 @@
 		said.textContent = text;
 		item.appendChild(who);
 		item.appendChild(said);
+		if (role === 'user' || role === 'assistant') kept.push({ role: role, text: String(text) });
 		log.appendChild(item);
 		item.scrollIntoView({ block: 'end' });
 		return item;
@@ -138,9 +141,30 @@
 		hidden: function () { visible = false; }
 	};
 
+	// The question a form's message field asks ("What can we help with?"). In a chat the
+	// chat opens with it, and the visitor's answer stands in for the field.
+	function question(name) {
+		var spec = session && session.forms ? session.forms[name] : null;
+		var field = spec ? spec.fields.filter(function (f) { return f.name === 'message'; })[0] : null;
+		return field ? field.label : '';
+	}
+
 	function asked(body) {
 		if (body.form) {
-			if (!drawForm(String(body.form))) line('note', 'This chat has no form by that name.');
+			var name = String(body.form);
+			var asking = mode === 'chat' ? question(name) : '';
+			var answered = kept.some(function (said) { return said.role === 'user'; });
+			if (asking && !answered && !sent[name]) {
+				var last = kept.length ? kept[kept.length - 1] : null;
+				if (!last || last.role !== 'assistant' || last.text !== asking) {
+					line('assistant', asking);
+					messages.push({ role: 'assistant', content: asking });
+				}
+				held = name;
+				input.focus();
+				return;
+			}
+			if (!drawForm(name)) line('note', 'This chat has no form by that name.');
 			return;
 		}
 		say(body.text || 'Tell me about ' + (body.ref || 'this') + '.');
@@ -370,7 +394,9 @@
 		var box = element('form');
 		box.setAttribute('data-form', name);
 		box.appendChild(element('h2', spec.title));
-		spec.fields.forEach(function (field) {
+		// In a chat the visitor already said what they need, and the chat travels with the form.
+		var fields = spec.fields.filter(function (field) { return mode === 'form' || field.name !== 'message'; });
+		fields.forEach(function (field) {
 			var input = field.type === 'textarea' ? element('textarea') : element('input');
 			if (field.type === 'textarea') input.rows = 3; else input.type = field.type;
 			if (field.type !== 'checkbox') input.maxLength = field.max;
@@ -411,6 +437,7 @@
 			link.rel = 'noopener noreferrer';
 			box.appendChild(element('p')).appendChild(link);
 		}
+		if (mode !== 'form') box.appendChild(element('p', 'This chat is sent with your details.'));
 		var button = element('button', spec.submit_label || 'Send');
 		button.type = 'submit';
 		var said = element('p');
@@ -422,15 +449,15 @@
 			if (button.disabled) return;
 			button.disabled = true;
 			said.textContent = 'Sending…';
-			var fields = {};
-			spec.fields.forEach(function (field) {
+			var given = {};
+			fields.forEach(function (field) {
 				var input = box.elements[field.name];
-				fields[field.name] = field.type === 'checkbox' ? input.checked : input.value;
+				given[field.name] = field.type === 'checkbox' ? input.checked : input.value;
 			});
 			fresh().then(function () {
 				return call('/api/embed/v1/forms/' + encodeURIComponent(name), {
-					id: submission, fields: fields, consent: consent ? consent.checked : false,
-					website: trap.value, page: host.page || ''
+					id: submission, fields: given, consent: consent ? consent.checked : false,
+					website: trap.value, page: host.page || '', chat: mode === 'form' ? [] : kept.slice(-40)
 				});
 			}).then(function (data) {
 				sent[name] = true;
@@ -462,6 +489,7 @@
 		setBusy(true);
 		round(MAX_ROUNDS, false).then(function (answer) {
 			line('assistant', answer);
+			if (held) { var name = held; held = null; drawForm(name); }
 			if (session.transcript === 'host' && host.tickets === 'host') {
 				tell('transcript', { conversation: conversation, turn: { at: new Date().toISOString(), user: words, assistant: answer, messages: messages.slice(before) } });
 			}

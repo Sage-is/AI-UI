@@ -197,8 +197,10 @@ The frame runs at most 6 tool rounds for one message from the person.
 - An agent's forms live in its `meta.embed.forms`. `meta.embed.ask_mode` says when the lead form appears: `up_front`, `at_intent`, `at_reward` or `never`.
 - A form is `{"title", "fields", "consent": {"text"}, "privacy_url", "submit_label", "thanks"}`. AI-UI's agent page edits one form, `contact`; others travel as data in the agent's export.
 - The frame draws a form in three ways: the model calls `show_form` (offered only when `ask_mode` is not `never`), `up_front` shows it before the chat and holds the chat until it is sent, and the form mode (`data-mode="form"`) shows the form alone. A page button with `data-sage-form="<name>"`, or `SageChat.form(name)`, opens the chat on that form.
+- In a chat, a form's `message` field is the chat's question. A `data-sage-form` button opens the chat on that field's label ("What can we help with?") and draws the form after the agent answers the visitor; a visitor who has already said something gets the form at once. The form in a chat leaves the `message` field out, says "This chat is sent with your details.", and sends the chat in its place. The form mode keeps the field and sends no chat.
 - The turn tells the agent which forms it has and when to offer them, and never to ask for details in the chat.
-- `POST /api/embed/v1/forms/<name>`, `Authorization: Bearer st_…`, with `{"id", "fields", "consent": true, "website": "", "page"}`. `id` names this submission, so a retry is the same one; `website` is a trap field people never see.
+- `POST /api/embed/v1/forms/<name>`, `Authorization: Bearer st_…`, with `{"id", "fields", "consent": true, "website": "", "page", "chat"}`. `id` names this submission, so a retry is the same one; `website` is a trap field people never see. `chat` is the words on screen, `[{"role": "user" or "assistant", "text"}]`.
+- AI-UI keeps the chat's last 40 lines, each cut to 2,000 characters, as `[{"role": "visitor" or "agent", "text"}]`. It comes from the visitor's browser, so a sink reads it as the visitor's account of the chat. A required `message` field is met by any line of the visitor's own.
 - AI-UI keeps only the form's own fields and checks each one, refuses a missing consent (422) and a caller over the limits (429), and answers a filled trap field or a form sent within 2 seconds of its ticket with thanks while sending nothing. A site with no sink answers 409; a sink that fails answers 502, and the form keeps what was typed.
 - Field values never enter a model message, and the form route calls no model. The agent hears only "The visitor sent the contact form."
 
@@ -210,7 +212,8 @@ A sink is one address per site that takes what leaves a chat. AI-UI posts JSON t
 {"id": "a3f…", "at": "2026-12-07T18:00:00Z", "type": "form.submitted", "site": "sage-is", "agent": "sage-guide",
  "form": "contact", "actor": "visitor:k3…", "conversation": "c_…", "page": "https://sage.example/pricing",
  "ask_mode": "at_intent", "fields": {"name": "…", "email": "…"},
- "consent": {"text": "…", "sha256": "…", "given": true}}
+ "consent": {"text": "…", "sha256": "…", "given": true},
+ "chat": [{"role": "agent", "text": "What can we help with?"}, {"role": "visitor", "text": "…"}]}
 ```
 
 - The header `X-Sage-Signature: sha256=<hex>` is the HMAC-SHA256 of the raw body under the sink's secret.

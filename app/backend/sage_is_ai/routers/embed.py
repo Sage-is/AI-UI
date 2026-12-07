@@ -440,8 +440,9 @@ async def submit_form(name: str, request: Request, body: dict, ticket: TicketMod
         raise HTTPException(status_code=404, detail="This chat has no such form")
     if not FORMS.allow(_client(request)) or not SITE_FORMS.allow(site.id):
         raise HTTPException(status_code=429, detail="Too many forms sent. Try again later.")
+    chat = embed.guard_chat(body.get("chat") if isinstance(body, dict) else None)
     try:
-        fields = embed.guard_submission(definition, body)
+        fields = embed.guard_submission(definition, body, chat)
     except Refused as error:
         raise _refuse(error)
     thanks = {"ok": True, "thanks": definition["thanks"]}
@@ -462,6 +463,7 @@ async def submit_form(name: str, request: Request, body: dict, ticket: TicketMod
         ask_mode=embed.ask_mode(settings),
         fields=fields,
         consent={"text": consent, "sha256": hashlib.sha256(consent.encode("utf-8")).hexdigest(), "given": bool(consent)},
+        chat=chat,
     )
     status = await run_in_threadpool(_post_sink, site.sink_url, site.sink_secret, event)
     if not 200 <= status < 300:

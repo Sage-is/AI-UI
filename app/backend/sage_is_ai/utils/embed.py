@@ -300,13 +300,37 @@ def ask_mode(settings: dict) -> str:
     return settings.get("ask_mode") if settings.get("ask_mode") in ASK_MODES else "never"
 
 
-def guard_submission(definition: dict, body) -> dict:
-    """The fields a form defines, checked. Every other key is dropped."""
+CHAT_LINES = 40
+CHAT_LINE_MAX = 2000
+
+
+def guard_chat(raw) -> list[dict]:
+    """The chat a form carries, as the visitor's browser sent it: the last 40 lines,
+    each the visitor's or the agent's words. A chat stands in for a form's message."""
+    if not isinstance(raw, list):
+        return []
+    kept = []
+    for item in raw[-CHAT_LINES:]:
+        if not isinstance(item, dict) or item.get("role") not in ("user", "assistant"):
+            continue
+        text = str(item.get("text") or "").strip()[:CHAT_LINE_MAX]
+        if text:
+            kept.append({"role": "visitor" if item["role"] == "user" else "agent", "text": text})
+    return kept
+
+
+def guard_submission(definition: dict, body, chat: list | None = None) -> dict:
+    """The fields a form defines, checked. Every other key is dropped. In a chat, the
+    visitor's own lines stand in for the message field the frame leaves out."""
     if not isinstance(body, dict):
         raise Refused(422, "A form is a JSON object")
     given = body.get("fields") if isinstance(body.get("fields"), dict) else {}
+    said = any(line["role"] == "visitor" for line in chat or [])
     fields = {}
     for field in definition["fields"]:
+        if field["name"] == "message" and said and not given.get("message"):
+            fields["message"] = ""
+            continue
         value = given.get(field["name"])
         if field["type"] == "checkbox":
             fields[field["name"]] = value is True
