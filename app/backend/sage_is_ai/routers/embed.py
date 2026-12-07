@@ -15,6 +15,7 @@ registered and answers its own 404 while ENABLE_EMBED is off (the SPA mount
 would answer a 200 shell otherwise).
 """
 
+import base64
 import hashlib
 import json
 import logging
@@ -32,13 +33,15 @@ from fastapi.security import HTTPAuthorizationCredentials
 from sage_is_ai.env import (
     EMBED_FORMS_PER_HOUR,
     EMBED_SELF_SITE,
+    EMBED_PROXY_HOPS,
+    EMBED_PUBLIC_MODELS,
     EMBED_PUBLIC_TICKETS_PER_HOUR,
     EMBED_TURNS_PER_MINUTE,
     ENABLE_EMBED,
 )
 from sage_is_ai.models.embed import EmbedReceipts, EmbedTickets, EmbedTranscripts, TicketModel
 from sage_is_ai.models.models import Models
-from sage_is_ai.models.sites import SiteModel, Sites
+from sage_is_ai.models.sites import SiteModel, Sites, public_refusal
 from sage_is_ai.models.users import Users
 from sage_is_ai.pages import ASSETS_DIR
 from sage_is_ai.pages.shell import asset_url
@@ -58,6 +61,7 @@ SITE_TURNS = embed.Window(EMBED_TURNS_PER_MINUTE * 30, 60)
 PUBLIC_TICKETS = embed.Window(EMBED_PUBLIC_TICKETS_PER_HOUR, 3600)  # per network
 SITE_PUBLIC_TICKETS = embed.Window(EMBED_PUBLIC_TICKETS_PER_HOUR * 50, 3600)  # per site
 FORMS = embed.Window(EMBED_FORMS_PER_HOUR, 3600)  # per network
+POW_AFTER = max(1, EMBED_PUBLIC_TICKETS_PER_HOUR // 3)  # public tickets a network gets in an hour before the work
 SITE_FORMS = embed.Window(EMBED_FORMS_PER_HOUR * 20, 3600)  # per site
 SINK_TIMEOUT = 8
 
@@ -121,9 +125,33 @@ def _live(ticket: TicketModel):
 
 
 def _client(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    address = forwarded.split(",")[0].strip() or (request.client.host if request.client else "")
+    """The caller's network for the limits. Never the left end of X-Forwarded-For:
+    a caller writes that. The entry EMBED_PROXY_HOPS from the right is the one
+    our nearest proxy saw."""
+    chain = [part.strip() for part in request.headers.get("x-forwarded-for", "").split(",") if part.strip()]
+    if EMBED_PROXY_HOPS and chain:
+        address = chain[-EMBED_PROXY_HOPS] if len(chain) >= EMBED_PROXY_HOPS else chain[0]
+    else:
+        address = request.client.host if request.client else ""
     return embed.bucket(address)
+
+
+# ---- a site's day: alarms at half and four fifths of its cap ----
+
+ALARMS = (50, 80)
+_alarmed: set = set()
+
+
+def _alarm(site: SiteModel) -> None:
+    """Log once a day when a site's spend passes each alarm; the Sites page shows it too."""
+    if not site.daily_cap:
+        return
+    share = 100 * EmbedReceipts.spent(site.id) // site.daily_cap
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    for level in ALARMS:
+        if share >= level and (site.id, day, level) not in _alarmed:
+            _alarmed.add((site.id, day, level))
+            log.warning("embed site %s passed %s%% of its daily cap", site.id, level)
 
 
 # ---- tickets ----
@@ -136,6 +164,8 @@ def _mint(site: SiteModel, body: dict, *, actor: str, origin: str | None, public
     agent, settings = found
     if public and settings.get("kind") != "public":
         raise HTTPException(status_code=403, detail="That agent is not public")
+    if public and EMBED_PUBLIC_MODELS and (agent.base_model_id or agent.id) not in EMBED_PUBLIC_MODELS:
+        raise HTTPException(status_code=403, detail="That agent's model is not one public chats may use")
     asked = body.get("transcript") or settings.get("transcript") or "none"
     if asked not in embed.TRANSCRIPTS or asked not in (site.transcripts or []):
         if body.get("transcript"):
@@ -213,7 +243,14 @@ async def mint_public_ticket(request: Request, body: dict, _on: None = Depends(_
     site = Sites.get(str(body.get("site") or ""))
     if site is None or not site.is_active:
         raise HTTPException(status_code=404, detail="No such site")
-    if not PUBLIC_TICKETS.allow(_client(request)) or not SITE_PUBLIC_TICKETS.allow(site.id):
+    refusal = public_refusal(site)
+    if refusal:
+        raise HTTPException(status_code=403, detail=refusal)
+    network = _client(request)
+    if PUBLIC_TICKETS.count(network) >= POW_AFTER and not embed.pow_ok(body.get("pow"), network):
+        # A busy network proves it is worth the next chat: the frame hashes for about a second.
+        raise HTTPException(status_code=428, detail={"challenge": embed.pow_challenge(network), "bits": embed.POW_BITS})
+    if not PUBLIC_TICKETS.allow(network) or not SITE_PUBLIC_TICKETS.allow(site.id):
         raise HTTPException(status_code=429, detail="Too many chats started. Try again later.")
     visitor = "visitor:" + secrets.token_hex(8)
     return _mint(site, body, actor=visitor, origin=None, public=True)
@@ -224,9 +261,15 @@ async def mint_public_ticket(request: Request, body: dict, _on: None = Depends(_
 
 @router.get("/api/embed/v1/session")
 async def session(ticket: TicketModel = Depends(_ticket)):
-    _site_now, agent, settings = _live(ticket)
+    site, agent, settings = _live(ticket)
+    notice = ""
+    if ticket.actor.startswith("visitor:"):
+        # A visitor meets the chat with no host to explain it: say who runs it and what answers.
+        notice = (f"{site.name} runs this chat with Sage.is AI. Answers come from the "
+                  f"{getattr(agent, 'base_model_id', None) or agent.id} model. Please keep private details out of it.")
     return {
         "agent": {"id": agent.id, "name": agent.name, "greeting": str(settings.get("greeting") or "")},
+        "notice": notice,
         "transcript": ticket.transcript,
         "ask_mode": embed.ask_mode(settings),
         "forms": embed.forms_of(settings),
@@ -346,6 +389,7 @@ async def turn(request: Request, body: dict, ticket: TicketModel = Depends(_tick
         receipt, model=str(response.get("model") or agent.id),
         prompt_tokens=spent_in, completion_tokens=spent_out, multiplier=multiplier,
     )
+    _alarm(site)
     reply = {"role": "assistant", "content": message.get("content") or ""}
     if message.get("tool_calls"):
         reply["tool_calls"] = message["tool_calls"]
@@ -454,6 +498,27 @@ async def frame(site: str = "", agent: str = "", mode: str = "chat", _on: None =
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
         },
+    )
+
+
+def loader_version() -> tuple[str, str]:
+    """The loader's version (its SHA-384, cut short, for the name) and its SRI value."""
+    raw = (ASSETS_DIR / "embed" / "loader.js").read_bytes()
+    digest = hashlib.sha384(raw)
+    return digest.hexdigest()[:16], "sha384-" + base64.b64encode(digest.digest()).decode()
+
+
+@router.get("/embed/v1/loader-{version}.js")
+async def loader_pinned(version: str, _on: None = Depends(_enabled)):
+    """The loader under a name that changes with its bytes, for other people's sites:
+    cached for good, and readable cross-origin so the page's integrity check can run."""
+    if version != loader_version()[0]:
+        raise HTTPException(status_code=404, detail="No loader by that version")
+    return FileResponse(
+        ASSETS_DIR / "embed" / "loader.js",
+        media_type="text/javascript",
+        headers={"Cache-Control": "public, max-age=31536000, immutable", "Cross-Origin-Resource-Policy": "cross-origin",
+                 "Access-Control-Allow-Origin": "*"},
     )
 
 

@@ -167,18 +167,59 @@
 		});
 	}
 
+	// A public ticket. A busy network is asked to hash first (428): the answer is a
+	// nonce whose SHA-256 with the challenge starts with the asked-for zero bits.
+	function publicTicket(work) {
+		return fetch('/api/embed/v1/public/tickets', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ site: config.site, agent: config.agent, conversation: conversation, pow: work })
+		}).then(function (response) {
+			return response.json().then(function (data) {
+				if (response.status === 428 && !work && data.detail && data.detail.challenge) {
+					status('Getting ready…');
+					return solve(data.detail.challenge, data.detail.bits).then(function (nonce) {
+						return publicTicket({ challenge: data.detail.challenge, nonce: nonce });
+					});
+				}
+				return response.ok ? data : { error: (data.detail && data.detail.challenge ? 'Too busy. Try again soon.' : data.detail) || 'HTTP ' + response.status };
+			});
+		});
+	}
+
+	function zeroBits(bytes) {
+		var bits = 0;
+		for (var i = 0; i < bytes.length; i++) {
+			if (bytes[i] === 0) { bits += 8; continue; }
+			return bits + Math.clz32(bytes[i]) - 24;
+		}
+		return bits;
+	}
+
+	function solve(challenge, bits) {
+		var encoder = new TextEncoder();
+		var nonce = 0;
+		function batch() {
+			var tries = [];
+			for (var i = 0; i < 256; i++, nonce++) {
+				tries.push((function (n) {
+					return crypto.subtle.digest('SHA-256', encoder.encode(challenge + ':' + n)).then(function (sum) {
+						return zeroBits(new Uint8Array(sum)) >= bits ? String(n) : null;
+					});
+				})(nonce));
+			}
+			return Promise.all(tries).then(function (found) {
+				var hit = found.filter(function (n) { return n !== null; })[0];
+				return hit !== undefined ? hit : (nonce < 50000000 ? batch() : Promise.reject(new Error('No answer.')));
+			});
+		}
+		return batch();
+	}
+
 	function mint(reason) {
 		var asked = host.tickets === 'host'
 			? ask('need.ticket', { reason: reason, conversation: conversation })
-			: fetch('/api/embed/v1/public/tickets', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ site: config.site, agent: config.agent, conversation: conversation })
-			}).then(function (response) {
-				return response.json().then(function (data) {
-					return response.ok ? data : { error: data.detail || 'HTTP ' + response.status };
-				});
-			});
+			: publicTicket(null);
 		return asked.then(function (data) {
 			if (!data.ticket) throw new Error(data.error || 'No ticket.');
 			ticket = { ticket: data.ticket, expires_at: Date.parse(data.expires_at) };
@@ -206,6 +247,7 @@
 				if (!drawForm(first)) status('This site has no form yet.');
 				return;
 			}
+			if (data.notice) line('note', data.notice);
 			if (data.agent.greeting) line('assistant', data.agent.greeting);
 			if (data.ask_mode === 'up_front' && first) {
 				gated = true;

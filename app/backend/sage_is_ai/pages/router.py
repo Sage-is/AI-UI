@@ -60,7 +60,7 @@ from sage_is_ai.pages.privacy_panel import (
     save_privacy,
 )
 from sage_is_ai.pages.features_panel import render_features, save_features
-from sage_is_ai.pages.sites_panel import add_site, render_sites, rotate_site, save_site
+from sage_is_ai.pages.sites_panel import add_site, prove_site, render_receipts, render_sites, rotate_site, save_site
 from sage_is_ai.pages.agent_embed_panel import render_agent_embed, save_agent_embed
 from sage_is_ai.pages.calendar_panel import render_calendar
 from sage_is_ai.pages.settings_calendar_panel import (
@@ -464,6 +464,21 @@ async def sites_rotate(
     request: Request, site_id: str, _on: None = Depends(_embed_on), user=Depends(require_admin_page)
 ) -> HTMLResponse:
     return _whole_page(request, "admin/sites", await rotate_site(request, site_id))
+
+
+@router.get("/admin/sites/{site_id}/receipts", response_class=HTMLResponse)
+async def sites_receipts(
+    request: Request, site_id: str, _on: None = Depends(_embed_on), user=Depends(require_admin_page)
+) -> HTMLResponse:
+    """One site's model calls and its credits per day."""
+    return _whole_page(request, "admin/sites", render_receipts(site_id))
+
+
+@router.post("/admin/sites/{site_id}/prove", response_class=HTMLResponse)
+async def sites_prove(
+    request: Request, site_id: str, _on: None = Depends(_embed_on), user=Depends(require_admin_page)
+) -> HTMLResponse:
+    return _whole_page(request, "admin/sites", await prove_site(request, site_id))
 
 
 @router.get("/admin/agent-embed", response_class=HTMLResponse)

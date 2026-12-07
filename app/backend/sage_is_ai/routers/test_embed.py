@@ -55,8 +55,10 @@ class EmbedCase(unittest.TestCase):
         self.team, self.public, self.other = agent(), agent("public"), agent()
         self.site_id = "site-" + uuid.uuid4().hex[:8]
         self.site, self.secret = Sites.create(
-            self.site_id, {"name": "Host", "origins": [ORIGIN], "agents": [self.team, self.public], "transcripts": ["host", "none"]}
+            self.site_id, {"name": "Host", "origins": [ORIGIN], "agents": [self.team, self.public], "transcripts": ["host", "none"],
+                           "terms": True}
         )
+        Sites.proven(self.site_id)  # its owner holds the domain: the guards' own tests start without
         app = FastAPI()
         app.include_router(embed_router.router)
 

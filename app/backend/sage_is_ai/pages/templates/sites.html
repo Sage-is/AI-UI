@@ -17,6 +17,7 @@ it ships unstyled until the page is reviewed (docs/contracts/embed.md). #}
     <p><label>Origins that may show the chat, one per line, such as https://site.example<br>
       <textarea name="origins" rows="3" data-cy="sites-add-origins"></textarea></label></p>
     {% include "_sites_choices.html" %}
+    <p><label><input type="checkbox" name="terms"> The site's owner accepts the terms of use</label></p>
     <p><button type="submit" data-cy="sites-add-save">Add the site</button></p>
   </form>
 
@@ -28,7 +29,8 @@ it ships unstyled until the page is reviewed (docs/contracts/embed.md). #}
   {% set site = row.site %}
   <article data-cy="sites-row" data-site-id="{{ site.id }}">
     <h3>{{ site.name }} <small>({{ site.id }})</small></h3>
-    <p data-cy="sites-spent">Spent in the last day: {{ row.spent }} of {{ site.daily_cap }} credits.</p>
+    <p data-cy="sites-spent">Spent in the last day: {{ row.spent }} of {{ site.daily_cap }} credits.{% if row.share >= 80 %} <strong role="alert">At {{ row.share }}% of the day's cap.</strong>{% elif row.share >= 50 %} <strong>Past half of the day's cap.</strong>{% endif %}</p>
+    {% if row.public_refusal %}<p role="alert" data-cy="sites-public-off">Public chats are off here: {{ row.public_refusal }}.</p>{% endif %}
     <form method="post" action="{{ base }}/{{ site.id }}/save" data-cy="sites-save">
       <p><label>Name<br><input name="name" value="{{ site.name }}" required></label></p>
       <p><label>Origins, one per line<br>
@@ -39,9 +41,17 @@ it ships unstyled until the page is reviewed (docs/contracts/embed.md). #}
         <p><label>Sink address, such as a CRM's intake door<br><input name="sink_url" type="url" value="{{ site.sink_url or '' }}" size="50" data-cy="sites-sink-url"></label></p>
         <p><label>Sink secret, shared with that door; it signs every event<br><input name="sink_secret" type="password" autocomplete="new-password" size="40" placeholder="{% if site.sink_secret %}Set. Type a new one to change it{% else %}Not set{% endif %}"></label></p>
       </fieldset>
+      <p><label><input type="checkbox" name="terms" {% if site.terms_at %}checked{% endif %}> The site's owner accepts the terms of use{% if site.terms_at %} (accepted){% endif %}</label></p>
       <p><label><input type="checkbox" name="is_active" {% if site.is_active %}checked{% endif %}> Switched on</label></p>
       <p><button type="submit">Save</button></p>
     </form>
+    {% if row.to_prove %}
+    <form method="post" action="{{ base }}/{{ site.id }}/prove" data-cy="sites-prove">
+      <p>{% if site.proven_at %}Proven.{% else %}Not proven yet.{% endif %} To prove the site holds {{ row.to_prove|join(", ") }}, serve a file at {{ row.proof_path }} on each, holding only:</p>
+      <pre>{{ row.proof }}</pre>
+      <p><button type="submit">Check now</button></p>
+    </form>
+    {% endif %}
     <form method="post" action="{{ base }}/{{ site.id }}/rotate" data-cy="sites-rotate">
       <p><button type="submit">Make a new secret</button> The old one stops working at once.</p>
     </form>
@@ -49,6 +59,7 @@ it ships unstyled until the page is reviewed (docs/contracts/embed.md). #}
     <p>Copy this into the site's pages:</p>
     <pre data-cy="sites-snippet">{{ row.snippet }}</pre>
     {% endif %}
+    <p><a href="{{ base }}/{{ site.id }}/receipts" data-cy="sites-receipts-link">Every model call and the credits per day</a></p>
     {% if row.receipts %}
     <details>
       <summary>Last {{ row.receipts | length }} model calls</summary>

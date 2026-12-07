@@ -70,12 +70,21 @@ Refusals: 401 for a bad site secret; 403 when `origin` is not one of the site's,
 
 ### Public tickets
 
-A site with no server lets the frame mint for itself: `POST /api/embed/v1/public/tickets` with `{"site", "agent", "conversation"}`, from the frame's own origin. The actor is `visitor:<random>`. AI-UI refuses unless the request is same-origin (`Sec-Fetch-Site`), the agent is public and enabled for that site, and the site and the address are under their limits. A public ticket carries no host tools.
+A site with no server lets the frame mint for itself: `POST /api/embed/v1/public/tickets` with `{"site", "agent", "conversation"}`, from the frame's own origin. The actor is `visitor:<random>`. A public ticket carries no host tools and no `ui` tools. AI-UI refuses (403) unless:
+
+- the request is same-origin (`Sec-Fetch-Site`), and the agent is public and enabled for that site;
+- the site's owner has accepted the terms;
+- the site has proven each origin that is not a development host (`localhost`, a loopback address, `.localhost`, `.test`). Proof is a file at `/.well-known/sage-embed.txt` holding only the words the Sites page shows; a new origin is proven afresh;
+- the agent's model is one of `EMBED_PUBLIC_MODELS`, when the box names any.
+
+Limits count by network (an IPv4 /24 or IPv6 /64), read from `X-Forwarded-For` `EMBED_PROXY_HOPS` places from the right, never its left end. Past a third of a network's hourly tickets, the answer is 428 with `{"challenge", "bits"}`. The frame finds a nonce whose SHA-256 over `<challenge>:<nonce>` starts with that many zero bits and asks again with `"pow": {"challenge", "nonce"}`. A challenge is bound to its network, lasts two minutes and works once.
+
+A public visitor's session carries a `notice`: who runs the chat, the model that answers, and a line asking them to keep private details out. The frame shows it first.
 
 ## The frame and the loader
 
 - `GET /embed/v1/chat?site=<id>&agent=<id>&mode=chat|form` is the frame. It answers `Content-Security-Policy: frame-ancestors` with the site's origins, so no other site can frame it. An unknown site is a 404.
-- `GET /embed/v1/loader.js` is the loader. A site that pins a version loads the immutable `loader-<version>.js` with an SRI hash, or serves its own copy.
+- `GET /embed/v1/loader.js` is the loader. Another site loads `GET /embed/v1/loader-<version>.js` with `integrity` and `crossorigin="anonymous"`: the version is the first 16 hex digits of the loader's SHA-384, the file is cached for good, and any other version is a 404. The Sites page's snippet carries both. A host may also serve its own copy.
 - The loader reads its settings from its own script tag:
 
 | Attribute | Meaning |
@@ -174,7 +183,7 @@ The frame runs at most 6 tool rounds for one message from the person.
 
 | Block | Drawn by | Fields |
 | --- | --- | --- |
-| `card` | The host page | `id`, `title`, `summary`, `lines` (label and value pairs), `warning`, `expires_at`, `text` |
+| `card` | The host page | `id`, `title`, `summary`, `lines` (each `{"label", "value"}`), `warning`, `expires_at`, `text` |
 | `form` | The frame | `name`, `title`, `fields` (`name`, `label`, `type`, `required`, `max`), `consent` (`text`), `privacy_url`, `submit_label`, `text` |
 | `choice` | The frame | `id`, `prompt`, `options` (`id`, `label`), `text`. Reserved. |
 | `link` | The frame | `href`, `label`, `text`. Reserved. |
@@ -227,7 +236,7 @@ Trellis, as a host, files each conversation as one JSON artifact on the records 
 
 ## Receipts
 
-AI-UI writes one receipt per turn: site, agent, actor, conversation, model, tokens in and out, credits, and its state (`held`, `settled` or `void`). It holds the agent's token limit before the call and settles on the real usage. A site has a cap per day; past it, turns answer 402. The site's own service account pays until people sign in themselves.
+AI-UI writes one receipt per turn: site, agent, actor, conversation, model, tokens in and out, credits, and its state (`held`, `settled` or `void`). It holds the agent's token limit before the call and settles on the real usage. A site has a cap per day; past it, turns answer 402. The box logs a warning once a day as a site passes half and four fifths of its cap, and the Sites page shows the same. Each site's receipts page lists its credits per day for two weeks and its last hundred calls. The site's own service account pays until people sign in themselves.
 
 ## What a conformance check must prove
 
@@ -239,7 +248,7 @@ For a host:
 4. A forged or altered subject marker is refused.
 5. A tool outside the person's role is refused, and a tool that is not a read never runs from the MCP endpoint: it answers with a card.
 6. Apply works once, only for an open proposal, and never from a script-made click.
-7. A sink refuses a bad signature and an old event, and drops a repeat.
+7. A sink refuses a bad signature and drops a repeat by its `id`. A sink that forgets ids also refuses an old `at`.
 
 For AI-UI:
 
@@ -247,3 +256,8 @@ For AI-UI:
 2. The turn route drops every field it does not list, and every `system` message.
 3. The frame cannot be framed by an origin the site does not list.
 4. A form's values never reach a model message or a log.
+
+## The host kit
+
+- `tools/embed-conformance/check.py` runs the checks above that a script can make against a host, signed in as a test person. It needs no packages. Each check prints PASS, FAIL or SKIP; any FAIL exits 1. The loader's hello and real-click rules hold for the stock loader; a host with a changed loader tests them in a browser.
+- `examples/embed-host/host.py` is one small host in one file: a page, a signed marker, one read tool, one card and the four endpoints. It passes the check.

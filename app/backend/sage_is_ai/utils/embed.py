@@ -14,6 +14,7 @@ import json
 import re
 import secrets
 import time
+from urllib.parse import urlsplit
 from collections import defaultdict, deque
 from urllib.parse import urlparse
 
@@ -417,6 +418,16 @@ def guard_turn(body) -> dict:
 # ---- limits ----
 
 
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+
+
+def local_origin(origin: str) -> bool:
+    """A development origin: localhost, a loopback address, or a .localhost or .test name."""
+    host = urlsplit(str(origin or "")).hostname or ""
+    host = f"[{host}]" if ":" in host else host
+    return host in LOCAL_HOSTS or host.endswith((".localhost", ".test"))
+
+
 def bucket(address: str) -> str:
     """Who an address counts as: an IPv4 /24 or an IPv6 /64, so one network is one caller."""
     try:
@@ -444,3 +455,60 @@ class Window:
             return False
         seen.append(now)
         return True
+
+    def count(self, key: str, now: float | None = None) -> int:
+        """How many events this key has in the window now."""
+        now = time.monotonic() if now is None else now
+        return sum(1 for at in self._seen.get(key, ()) if at > now - self.seconds)
+
+
+# ---- proof of work: a busy network's next public chat costs it a second of hashing ----
+
+POW_BITS = 16
+POW_SECONDS = 120
+_spent_work: dict[str, float] = {}
+
+
+def _work_key() -> bytes:
+    from sage_is_ai.env import WEBUI_SECRET_KEY
+
+    return ("sage-embed-pow:" + str(WEBUI_SECRET_KEY)).encode("utf-8")
+
+
+def pow_challenge(network: str, now: float | None = None) -> str:
+    """A challenge bound to one network, good for two minutes, kept nowhere."""
+    ends = int((now or time.time()) + POW_SECONDS)
+    sign = hmac.new(_work_key(), f"{network}.{ends}".encode(), hashlib.sha256).hexdigest()[:32]
+    return f"{ends}.{sign}"
+
+
+def zero_bits(digest: bytes) -> int:
+    bits = 0
+    for byte in digest:
+        if byte == 0:
+            bits += 8
+            continue
+        return bits + 8 - byte.bit_length()
+    return bits
+
+
+def pow_ok(work, network: str, now: float | None = None) -> bool:
+    """A solved challenge for this network, not yet used and not yet ended."""
+    now = now or time.time()
+    if not isinstance(work, dict):
+        return False
+    challenge, nonce = str(work.get("challenge") or ""), str(work.get("nonce") or "")[:32]
+    ends, _, sign = challenge.partition(".")
+    if not ends.isdigit() or int(ends) < now or not nonce:
+        return False
+    if not hmac.compare_digest(sign, pow_challenge(network, int(ends) - POW_SECONDS).partition(".")[2]):
+        return False
+    if zero_bits(hashlib.sha256(f"{challenge}:{nonce}".encode()).digest()) < POW_BITS:
+        return False
+    for used, until in list(_spent_work.items()):
+        if until < now:
+            _spent_work.pop(used, None)
+    if challenge in _spent_work:
+        return False
+    _spent_work[challenge] = int(ends)
+    return True

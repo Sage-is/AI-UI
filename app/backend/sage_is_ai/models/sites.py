@@ -8,6 +8,7 @@ until people sign in themselves.
 """
 
 import logging
+import secrets
 import time
 import uuid
 from typing import Optional
@@ -39,6 +40,9 @@ class Site(Base):
     sink_url = Column(Text, nullable=True)
     sink_secret = Column(Text, nullable=True)  # signs sink events, so kept whole
     user_id = Column(Text, nullable=False)  # the service account that pays
+    proof_token = Column(Text, nullable=True)  # the words its /.well-known/sage-embed.txt must hold
+    proven_at = Column(BigInteger, nullable=True)
+    terms_at = Column(BigInteger, nullable=True)  # when its owner accepted the terms
     is_active = Column(Boolean, default=True)
     created_at = Column(BigInteger)
     updated_at = Column(BigInteger)
@@ -58,6 +62,9 @@ class SiteModel(BaseModel):
     sink_url: Optional[str] = None
     sink_secret: Optional[str] = None
     user_id: str
+    proof_token: Optional[str] = None
+    proven_at: Optional[int] = None
+    terms_at: Optional[int] = None
     is_active: bool = True
     created_at: int
     updated_at: int
@@ -89,6 +96,20 @@ def _clean(fields: dict) -> dict:
     return clean
 
 
+def needs_proof(site: "SiteModel") -> list[str]:
+    """The origins a site must prove it holds: every one but a development host's."""
+    return [origin for origin in site.origins or [] if not embed.local_origin(origin)]
+
+
+def public_refusal(site: "SiteModel") -> Optional[str]:
+    """Why a site may not run a public chat yet, or None when it may."""
+    if not site.terms_at:
+        return "This site's owner has not accepted the terms"
+    if needs_proof(site) and not site.proven_at:
+        return "This site has not proven it holds its domain"
+    return None
+
+
 class SitesTable:
     def create(self, site_id: str, fields: dict) -> tuple[SiteModel, str]:
         """A new site and its secret. The secret is returned once and never again."""
@@ -97,6 +118,8 @@ class SitesTable:
         if self.get(site_id) is not None:
             raise embed.Refused(409, f"A site called {site_id} already exists")
         clean = _clean({"name": site_id, "origins": [], "agents": [], "transcripts": [], **fields})
+        if fields.get("terms"):
+            clean["terms_at"] = int(time.time())
         payer = Users.insert_new_user(
             id=str(uuid.uuid4()),
             name=f"Site: {clean['name']}",
@@ -116,6 +139,7 @@ class SitesTable:
                     "secret_digest": stored,
                     "redirect_uris": [],
                     "user_id": payer.id,
+                    "proof_token": secrets.token_urlsafe(24),
                     "is_active": True,
                     "created_at": now,
                     "updated_at": now,
@@ -137,10 +161,35 @@ class SitesTable:
 
     def update(self, site_id: str, fields: dict) -> Optional[SiteModel]:
         clean = _clean(fields)
+        if "terms" in fields:
+            current = self.get(site_id)
+            clean["terms_at"] = (current.terms_at or int(time.time())) if fields["terms"] and current else None
+        if "origins" in clean:
+            current = self.get(site_id)
+            if current and set(clean["origins"]) != set(current.origins or []):
+                clean["proven_at"] = None  # a new origin is proven afresh
         with get_db() as db:
             db.query(Site).filter_by(id=site_id).update({**clean, "updated_at": int(time.time())})
             db.commit()
         return self.get(site_id)
+
+    def proof_for(self, site_id: str) -> Optional[str]:
+        """The site's proof words, made the first time they are asked for."""
+        site = self.get(site_id)
+        if site is None:
+            return None
+        if site.proof_token:
+            return site.proof_token
+        token = secrets.token_urlsafe(24)
+        with get_db() as db:
+            db.query(Site).filter_by(id=site_id).update({"proof_token": token})
+            db.commit()
+        return token
+
+    def proven(self, site_id: str) -> None:
+        with get_db() as db:
+            db.query(Site).filter_by(id=site_id).update({"proven_at": int(time.time())})
+            db.commit()
 
     def rotate(self, site_id: str) -> Optional[str]:
         """A new secret for the site; the old one stops working at once."""

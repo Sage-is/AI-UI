@@ -763,3 +763,14 @@ EMBED_FORMS_PER_HOUR = int(os.environ.get("EMBED_FORMS_PER_HOUR", "5"))
 # "AI-UI's own pages"): a site on the Sites page whose origin is this box. Unset,
 # the pages carry no chat.
 EMBED_SELF_SITE = os.environ.get("EMBED_SELF_SITE", "").strip()
+# How many proxies in front of this box append to X-Forwarded-For. The embed's
+# per-network limits read the address that many places from the right, the
+# one the nearest trusted proxy saw; the left end is whatever a caller typed.
+# Behind CapRover's nginx, 1; behind Cloudflare and then CapRover, 2.
+# The models a public agent may answer with, comma-separated: pin the low-cost
+# ones before other people's sites carry the chat. Empty allows any.
+EMBED_PUBLIC_MODELS = [m.strip() for m in os.environ.get("EMBED_PUBLIC_MODELS", "").split(",") if m.strip()]
+try:
+    EMBED_PROXY_HOPS = max(0, int(os.environ.get("EMBED_PROXY_HOPS", "1")))
+except ValueError:
+    EMBED_PROXY_HOPS = 1

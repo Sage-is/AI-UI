@@ -192,6 +192,21 @@ class ReceiptsTable:
             db.query(EmbedReceipt).filter_by(id=receipt_id).update({"state": "void", "held": 0})
             db.commit()
 
+    def by_day(self, site_id: str, days: int = 14) -> list[tuple[str, int, int]]:
+        """Each of the last ``days`` days with spend: its date, calls settled and credits."""
+        since = int(time.time()) - days * DAY
+        totals: dict[str, list[int]] = {}
+        with get_db() as db:
+            rows = (db.query(EmbedReceipt.created_at, EmbedReceipt.credits)
+                    .filter(EmbedReceipt.site_id == site_id, EmbedReceipt.state == "settled", EmbedReceipt.created_at >= since)
+                    .all())
+        for at, credits in rows:
+            day = time.strftime("%Y-%m-%d", time.gmtime(at or 0))
+            total = totals.setdefault(day, [0, 0])
+            total[0] += 1
+            total[1] += int(credits or 0)
+        return [(day, calls, credits) for day, (calls, credits) in sorted(totals.items(), reverse=True)]
+
     def recent(self, site_id: str, limit: int = 20) -> list[ReceiptModel]:
         with get_db() as db:
             rows = (

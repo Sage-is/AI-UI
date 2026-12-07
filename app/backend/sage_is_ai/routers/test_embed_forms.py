@@ -153,6 +153,8 @@ class Snippet(unittest.TestCase):
 
         snippet = sites_panel._snippet("https://box.example", "sage-is", {"id": "guide", "forms": ["contact"]})
         self.assertIn('data-site="sage-is" data-agent="guide"', snippet)
+        version, integrity = embed_router.loader_version()
+        self.assertIn(f'src="https://box.example/embed/v1/loader-{version}.js" integrity="{integrity}" crossorigin="anonymous"', snippet)
         self.assertIn('<button type="button" data-sage-form="contact">Contact us</button>', snippet)
         self.assertNotIn("data-sage-form", sites_panel._snippet("https://box.example", "s", {"id": "g", "forms": []}))
 
