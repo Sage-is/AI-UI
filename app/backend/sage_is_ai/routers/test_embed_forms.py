@@ -147,6 +147,16 @@ class Forms(EmbedCase):
         self.assertFalse(any("form" in str(m.get("content")) for m in form["messages"] if m["role"] == "system"))
 
 
+class Snippet(unittest.TestCase):
+    def test_the_snippet_offers_a_button_per_form(self):
+        from sage_is_ai.pages import sites_panel
+
+        snippet = sites_panel._snippet("https://box.example", "sage-is", {"id": "guide", "forms": ["contact"]})
+        self.assertIn('data-site="sage-is" data-agent="guide"', snippet)
+        self.assertIn('<button type="button" data-sage-form="contact">Contact us</button>', snippet)
+        self.assertNotIn("data-sage-form", sites_panel._snippet("https://box.example", "s", {"id": "g", "forms": []}))
+
+
 class SinkSender(unittest.TestCase):
     def test_the_sender_opens_only_web_addresses(self):
         with mock.patch("urllib.request.urlopen") as opened:

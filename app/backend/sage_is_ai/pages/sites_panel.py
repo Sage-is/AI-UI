@@ -26,7 +26,8 @@ def embed_agents() -> list[dict]:
     for agent in Models.get_all_models():
         settings = agent.meta.model_dump().get("embed") or {}
         if settings.get("enabled"):
-            found.append({"id": agent.id, "name": agent.name, "kind": settings.get("kind") or "team"})
+            found.append({"id": agent.id, "name": agent.name, "kind": settings.get("kind") or "team",
+                          "forms": sorted(embed.forms_of(settings))})
     return sorted(found, key=lambda row: row["name"].lower())
 
 
@@ -47,6 +48,15 @@ def _fields(form) -> dict:
     }
 
 
+def _snippet(box: str, site_id: str, agent: dict) -> str:
+    """The script tag, then one button per form the agent has: a site copies what it wants."""
+    lines = [f'<script src="{box}/embed/v1/loader.js" data-site="{site_id}" data-agent="{agent["id"]}" defer></script>']
+    for name in agent["forms"]:
+        label = "Contact us" if name == "contact" else name.replace("_", " ").capitalize()
+        lines.append(f'<button type="button" data-sage-form="{name}">{label}</button>')
+    return "\n".join(lines)
+
+
 def render_sites(request: Request, *, message: str = "", secret: str = "", secret_for: str = "") -> str:
     box = str(request.base_url).rstrip("/")
     rows = []
@@ -59,12 +69,7 @@ def render_sites(request: Request, *, message: str = "", secret: str = "", secre
                 "spent": EmbedReceipts.spent(site.id),
                 "receipts": EmbedReceipts.recent(site.id, 5),
                 # The snippet is only useful for an agent a visitor may start by themselves.
-                "snippet": (
-                    f'<script src="{box}/embed/v1/loader.js" data-site="{site.id}" '
-                    f'data-agent="{public[0]["id"]}" defer></script>'
-                )
-                if public
-                else "",
+                "snippet": _snippet(box, site.id, public[0]) if public else "",
             }
         )
     return render(
