@@ -9,8 +9,19 @@ from typing import Dict
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
-        response.headers.update(set_security_headers())
+        merge_security_headers(response.headers, set_security_headers())
         return response
+
+
+def merge_security_headers(headers, defaults: Dict[str, str]) -> None:
+    """Fill in the instance's headers without replacing one a route set itself.
+
+    A route that must be framed by named sites sends its own
+    `Content-Security-Policy`; the instance-wide value must not overwrite it.
+    """
+    for name, value in defaults.items():
+        if name not in headers:
+            headers[name] = value
 
 
 def set_security_headers() -> Dict[str, str]:

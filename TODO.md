@@ -24,6 +24,19 @@ This file tracks active work only.
 
 _Items currently in progress. Move items here and or use tag source with `# FIXME:` when work begins._
 
+- [ ] **Sage chat: one embeddable chat built in AI-UI, with Trellis as its first host** #embed #security (Alexander, 2026-12-07): plan at SilverBullet `Plans/sage-chat`; branch `feature/sage-chat`; phases S0 to S10 run in one session, S11 to S13 wait
+  - [x] [WE] S0 hardening (2026-12-07): a chat request names only its own chat, sockets and tools (`utils/chat_guards.py`); no other origin calls the API with a login unless `CORS_ALLOW_ORIGIN` names it (`utils/cors.py`, audit H6); a route's own security header stays; 17 new tests, the unit gate 51 OK
+  - [ ] [WE] S1 contract: `docs/contracts/embed.md` version 1 (MCP shapes, four blocks, sink events, the handshake, a host's four endpoints, the conformance list); the charter's `embed` row and the transcripts amendment of 2026-12-07
+  - [ ] [WE] S2 embed core, public mode: Sites registry, tickets, `/api/embed/v1/turn` with its field guard, receipts with holds and caps, the frame and loader, `/pages/admin/sites` and the agent embed page in plain HTML; behind `ENABLE_EMBED`, off = 404
+  - [ ] [WE] S5 simple embeds: inline and form modes, the `form` block, `ask_mode`, a sink per site, `POST /api/embed/v1/forms/<name>`, "copy the snippet", `meta.embed` in the agent export
+  - [ ] [WE] S7 transcripts and caps: host, aiui or none per site and agent; the aiui mode writes one tagged `Chat` per conversation
+  - [ ] [WE] S9 our own sites: the loader on sage.is, web Tinker and AI-UI's no-build pages, each with an agent
+  - [ ] [WE] S10 other people's sites: daily caps with alarms, per-IP limits, proof-of-work on minting, a kill switch, a versioned loader with SRI, domain proof, `tools/embed-conformance/`, `examples/embed-host/`
+  - [ ] [WE] S11 to S13, waiting: AI-UI as an MCP client with OAuth (needs Trellis's code flow); the OAuth provider and `routers/mcp.py` (needs the team's sign-in decision); the gateway transport and streaming (needs Rootstock F2/F3)
+  - [ ] [MANUALLY] Push `feature/sage-chat`: held, because the repo is public and S0 fixes defects still live on deployed boxes; release or deploy first, or say push
+  - [ ] [MANUALLY] Review each plain page before styling; create the Trellis agents; decide the sign-in shape with the team (explainer at SilverBullet `Plans/sign-in-plain-words`)
+  - [ ] [MANUALLY] After the merge: regenerate `KANBAN.canvas`; the branch leaves it untouched
+
 - [ ] **An ELI5 guide to AI-UI as an API server, checked against the code** #docs (Alexander, 2026-11-25): `docs/api-server.md` replaces the stale `docs/API-examples.md`
   - [x] [WE] Fact sheet from the routers: API keys, `/api/chat/completions`, `/api/models`, files and knowledge, the raw proxies and the privacy filter
   - [x] [WE] Write the guide; point `docs/README.md` at it; move `API-examples.md` to `docs/archive/`; re-point `routers/openai.py`, `test_raw_proxy.py` and two research notes

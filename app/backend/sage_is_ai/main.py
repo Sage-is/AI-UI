@@ -357,6 +357,7 @@ from sage_is_ai.config import (
     CACHE_DIR,
     STATIC_DIR,
     FRONTEND_BUILD_DIR,
+    CORS_ALLOW_CREDENTIALS,
     CORS_ALLOW_ORIGIN,
     DEFAULT_LOCALE,
     OAUTH_PROVIDERS,
@@ -437,6 +438,7 @@ from sage_is_ai.utils.chat import (
 from sage_is_ai.utils.embeddings import generate_embeddings
 from sage_is_ai.utils.middleware import process_chat_payload, process_chat_response
 from sage_is_ai.utils.access_control import has_access, is_restricted
+from sage_is_ai.utils.chat_guards import refuse_foreign_chat
 
 from sage_is_ai.utils.auth import (
     get_license_data,
@@ -1517,7 +1519,7 @@ async def inspect_websocket(request: Request, call_next):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ALLOW_ORIGIN,
-    allow_credentials=True,
+    allow_credentials=CORS_ALLOW_CREDENTIALS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -1767,6 +1769,9 @@ async def chat_completion(
     model_item = pop_model_item(request, form_data)
     tasks = form_data.pop("background_tasks", None)
 
+    # Before anything is written: the error path below writes into the chat too.
+    refuse_foreign_chat(form_data.get("chat_id"), user)
+
     metadata = {}
     try:
         if not model_item.get("direct", False):
@@ -1880,6 +1885,7 @@ async def chat_completed(
     request: Request, form_data: dict, user=Depends(get_verified_user)
 ):
     model_item = pop_model_item(request, form_data)
+    refuse_foreign_chat(form_data.get("chat_id"), user)
     try:
         if model_item.get("direct", False):
             request.state.direct = True
@@ -1898,6 +1904,7 @@ async def chat_action(
     request: Request, action_id: str, form_data: dict, user=Depends(get_verified_user)
 ):
     model_item = pop_model_item(request, form_data)
+    refuse_foreign_chat(form_data.get("chat_id"), user)
     try:
         if model_item.get("direct", False):
             request.state.direct = True
