@@ -28,6 +28,25 @@ it ships unstyled until the page is reviewed (docs/contracts/embed.md). #}
     <p><label>Most tokens in one answer<br><input name="max_tokens" type="number" min="64" max="4096" value="{{ settings.max_tokens }}"></label></p>
     <p><label>Credits per token<br><input name="credit_multiplier" type="number" min="0" max="100" step="0.1" value="{{ settings.credit_multiplier }}"></label></p>
     <p><label><input type="checkbox" name="require_filter" {% if settings.require_filter %}checked{% endif %}> Refuse to answer when the privacy filter is off for its model</label></p>
+    <fieldset data-cy="agent-embed-contact">
+      <legend>Contact form</legend>
+      <p>The visitor types their details into a form. They go to the site's sink, never to the model.</p>
+      <p><label><input type="checkbox" name="contact" {% if contact %}checked{% endif %}> This agent has a contact form</label></p>
+      <p><label>Heading<br><input name="contact_title" value="{{ (contact or {}).get('title', 'Contact us') }}" maxlength="120"></label></p>
+      <p>Fields. Email is always asked.</p>
+      {% for field in contact_fields %}
+      <p><label><input type="checkbox" name="contact_fields" value="{{ field.name }}" {% if field.name in asked %}checked{% endif %} {% if field.name == "email" %}disabled{% endif %}> {{ field.label }}</label></p>
+      {% endfor %}
+      <p><label>Consent line, shown beside a box the visitor ticks<br><textarea name="consent" rows="3" cols="60" maxlength="1000">{{ (contact or {}).get('consent', {}).get('text', '') }}</textarea></label></p>
+      <p><label>Privacy notice address<br><input name="privacy_url" type="url" value="{{ (contact or {}).get('privacy_url', '') }}" size="50"></label></p>
+      <p><label>Thanks, shown after the form is sent<br><input name="thanks" value="{{ (contact or {}).get('thanks', '') }}" maxlength="500" size="60"></label></p>
+      <p><label>When the chat offers the form<br>
+        <select name="ask_mode">
+          {% for mode in ask_modes %}
+          <option value="{{ mode }}" {% if settings.ask_mode == mode %}selected{% endif %}>{% if mode == "up_front" %}Before the chat starts{% elif mode == "at_intent" %}When the visitor wants a reply, a call or a quote{% elif mode == "at_reward" %}After the agent has helped{% else %}Never in the chat; only a "Contact us" button{% endif %}</option>
+          {% endfor %}
+        </select></label></p>
+    </fieldset>
     <p><button type="submit" data-cy="agent-embed-save">Save</button></p>
   </form>
   {% endif %}

@@ -43,7 +43,9 @@ def agent(kind="team", **settings):
     return ident
 
 
-class Embed(unittest.TestCase):
+class EmbedCase(unittest.TestCase):
+    """The app, a site, three agents and the helpers; no tests of its own."""
+
     def setUp(self):
         for name, value in (("ENABLE_EMBED", True), ("TURNS", embed.Window(100, 60)),
                             ("SITE_TURNS", embed.Window(1000, 60)), ("PUBLIC_TICKETS", embed.Window(100, 60))):
@@ -92,6 +94,9 @@ class Embed(unittest.TestCase):
             reply = self.client.post("/api/embed/v1/turn", json=body, headers=key)
         return reply, completed
 
+
+
+class Embed(EmbedCase):
     # ---- the gate ----
 
     def test_off_every_route_answers_404_not_the_spa_shell(self):

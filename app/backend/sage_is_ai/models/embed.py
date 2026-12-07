@@ -77,6 +77,7 @@ class TicketModel(BaseModel):
     transcript: str
     privacy: Optional[list] = None
     expires_at: int
+    created_at: int = 0
 
 
 class ReceiptModel(BaseModel):

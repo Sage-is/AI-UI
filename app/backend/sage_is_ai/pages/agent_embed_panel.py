@@ -32,13 +32,16 @@ def render_agent_embed(request: Request, agent_id: str, *, message: str = "") ->
         return render("agent-embed.html", base=BASE, agent=None, message="No such agent.")
     settings = {
         "enabled": False, "kind": "team", "greeting": "", "transcript": "host",
-        "max_tokens": 1024, "credit_multiplier": 1, "require_filter": True,
+        "max_tokens": 1024, "credit_multiplier": 1, "require_filter": True, "ask_mode": "never",
         **(agent.meta.model_dump().get("embed") or {}),
     }
+    contact = embed.forms_of(settings).get("contact")
     return render(
         "agent-embed.html", base=BASE, agent=agent, settings=settings,
         system=agent.params.model_dump().get("system") or "",
-        kinds=embed.KINDS, modes=embed.TRANSCRIPTS,
+        kinds=embed.KINDS, modes=embed.TRANSCRIPTS, ask_modes=embed.ASK_MODES,
+        contact=contact, contact_fields=embed.CONTACT_FIELDS,
+        asked={field["name"] for field in (contact or {}).get("fields", [])} or {"name", "email", "message"},
         sites=[site.id for site in Sites.all() if agent.id in site.agents],
         message=message,
     )
@@ -51,8 +54,22 @@ async def save_agent_embed(request: Request, form) -> str:
         return render_agent_embed(request, agent_id)
     meta = agent.meta.model_dump()
     kept = meta.get("embed") or {}
+    forms = {name: form for name, form in (kept.get("forms") or {}).items() if name != "contact"}
+    if form.get("contact") == "on":
+        # The page's one form. Any other form an import brought in stays as it was.
+        chosen = set(form.getlist("contact_fields")) | {"email"}
+        forms["contact"] = {
+            "title": str(form.get("contact_title") or "Contact us").strip()[:120],
+            "fields": [field for field in embed.CONTACT_FIELDS if field["name"] in chosen],
+            "consent": {"text": str(form.get("consent") or "").strip()[:1000]},
+            "privacy_url": str(form.get("privacy_url") or "").strip()[:500],
+            "submit_label": "Send",
+            "thanks": str(form.get("thanks") or "").strip()[:500] or "Thank you. We will be in touch.",
+        }
     meta["embed"] = {
-        **kept,  # forms and other keys this page does not draw stay as they are
+        **kept,  # other keys this page does not draw stay as they are
+        "forms": forms,
+        "ask_mode": form.get("ask_mode") if form.get("ask_mode") in embed.ASK_MODES else "never",
         "enabled": form.get("enabled") == "on",
         "kind": form.get("kind") if form.get("kind") in embed.KINDS else "team",
         "greeting": str(form.get("greeting") or "").strip()[:500],

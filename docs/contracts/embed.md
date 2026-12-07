@@ -90,7 +90,7 @@ A site with no server lets the frame mint for itself: `POST /api/embed/v1/public
 
 - The page marks what the person is looking at with one element: `<div hidden data-sage-subject="<signed marker>" data-sage-subject-ref="lead:42" data-sage-subject-title="Lead: A. Example">`. The host signs the marker; nobody else can make one. The loader reads it again whenever the page changes it. The marker stays in the host page: the frame gets the `ref` and the `title` only.
 - The loader draws no look of its own. A host styles `[data-sage-chat-button]`, `[data-sage-chat-panel]` and `[data-sage-card]`, and moves the button with `--sage-chat-inset` and `--sage-chat-bottom`. The button sits above the page's own layers; a host with layers that must cover it sets `--sage-chat-z`. The page hears `sage:chat` when the panel opens or closes, and may call `SageChat.open()`, `close()` and `ask(ref, text)`.
-- A button with `data-sage-ask="<ref>"` opens the chat on that item.
+- A button with `data-sage-ask="<ref>"` opens the chat on that item. A button with `data-sage-form="<name>"` opens it on that form.
 
 ## The host's four endpoints
 
@@ -124,13 +124,13 @@ Every message is `{"sage": "chat", "v": 1, "type", "id", "re", "body"}`, at most
 
 | From the loader | Body |
 | --- | --- |
-| `init` | The loader's capabilities, the mode, the subject's `ref` and `title`, and `tickets`: `host` when the page has a ticket endpoint, else `public` |
+| `init` | The loader's capabilities, the mode, the subject's `ref` and `title`, `tickets` (`host` when the page has a ticket endpoint, else `public`), and `page`, the page's address without its query |
 | `ticket` | `{"ticket", "expires_at"}` |
 | `subject` | The new `ref` and `title`, after the page changed |
 | `mcp` | The MCP answer, with any `card` reduced to its id and state |
 | `ui.result` | `{"ok"}`, after a `ui.call` |
 | `block.result` | `{"proposal", "state", "summary"}`, after a tap. The frame shows `summary` to the person and never passes it to a model: the model hears only the proposal and its state. |
-| `ask` | `{"ref", "text"}`, from an "ask about this" button |
+| `ask` | `{"ref", "text"}`, from an "ask about this" button, or `{"form"}` from a "Contact us" button. The loader holds an ask made before the frame connects. |
 | `shown`, `hidden` | The chat opened or closed |
 
 `navigate` takes a path on the host's own origin and nothing else. `highlight` takes a `data-ref` value.
@@ -178,21 +178,29 @@ The frame runs at most 6 tool rounds for one message from the person.
 ## Forms
 
 - An agent's forms live in its `meta.embed.forms`. `meta.embed.ask_mode` says when the lead form appears: `up_front`, `at_intent`, `at_reward` or `never`.
-- `POST /api/embed/v1/forms/<name>`, `Authorization: Bearer st_…`, with `{"values", "consent": true, "page_url", "started_at"}`.
-- AI-UI checks the fields against the form, refuses a missing consent, a filled trap field, a too-fast answer and a caller over the limits, then sends `form.submitted` to the site's sink.
-- Field values never enter a model message. The agent learns only that the person sent the form.
+- A form is `{"title", "fields", "consent": {"text"}, "privacy_url", "submit_label", "thanks"}`. AI-UI's agent page edits one form, `contact`; others travel as data in the agent's export.
+- The frame draws a form in three ways: the model calls `show_form` (offered only when `ask_mode` is not `never`), `up_front` shows it before the chat and holds the chat until it is sent, and the form mode (`data-mode="form"`) shows the form alone. A page button with `data-sage-form="<name>"`, or `SageChat.form(name)`, opens the chat on that form.
+- The turn tells the agent which forms it has and when to offer them, and never to ask for details in the chat.
+- `POST /api/embed/v1/forms/<name>`, `Authorization: Bearer st_…`, with `{"id", "fields", "consent": true, "website": "", "page"}`. `id` names this submission, so a retry is the same one; `website` is a trap field people never see.
+- AI-UI keeps only the form's own fields and checks each one, refuses a missing consent (422) and a caller over the limits (429), and answers a filled trap field or a form sent within 2 seconds of its ticket with thanks while sending nothing. A site with no sink answers 409; a sink that fails answers 502, and the form keeps what was typed.
+- Field values never enter a model message, and the form route calls no model. The agent hears only "The visitor sent the contact form."
 
 ## Sinks
 
 A sink is one address per site that takes what leaves a chat. AI-UI posts JSON to it:
 
 ```json
-{"event": "form.submitted", "id": "ev_…", "at": "2026-12-07T18:00:00Z", "site": "sage-is", "agent": "sage-guide", "actor": "visitor:k3…", "conversation": "c_…", "data": {}}
+{"id": "a3f…", "at": "2026-12-07T18:00:00Z", "type": "form.submitted", "site": "sage-is", "agent": "sage-guide",
+ "form": "contact", "actor": "visitor:k3…", "conversation": "c_…", "page": "https://sage.example/pricing",
+ "ask_mode": "at_intent", "fields": {"name": "…", "email": "…"},
+ "consent": {"text": "…", "sha256": "…", "given": true}}
 ```
 
 - The header `X-Sage-Signature: sha256=<hex>` is the HMAC-SHA256 of the raw body under the sink's secret.
-- A sink refuses a bad signature, refuses an `at` more than 5 minutes old, and drops an `id` it has seen.
-- Events: `form.submitted` (`data`: form name, values, the consent text and its SHA-256, the page address, the ask mode), `transcript.turn`, `transcript.final` and `receipt.settled`.
+- A sink refuses a bad signature and drops an `id` it has seen. It may refuse an `at` far in the past.
+- `page` is kept only when it is on one of the site's origins.
+- Events: `form.submitted` now; `transcript.turn`, `transcript.final` and `receipt.settled` are reserved.
+- Trellis's sink is `POST /intake/embed/`, signed under its `INTAKE_SECRET`; it writes the lead through its one intake writer and owes the team a reply task.
 - `form.submitted` is sent while the person waits; when the sink fails, the form says so and keeps what was typed.
 
 ## Transcripts

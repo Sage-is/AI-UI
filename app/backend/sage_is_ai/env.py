@@ -757,3 +757,5 @@ TINKER_NODE_MODEL = os.environ.get("TINKER_NODE_MODEL", "tinker-build")
 ENABLE_EMBED = os.environ.get("ENABLE_EMBED", "False").lower() == "true"
 EMBED_TURNS_PER_MINUTE = int(os.environ.get("EMBED_TURNS_PER_MINUTE", "20"))
 EMBED_PUBLIC_TICKETS_PER_HOUR = int(os.environ.get("EMBED_PUBLIC_TICKETS_PER_HOUR", "30"))
+# Forms one network may send through the chat in an hour; a site takes twenty times that.
+EMBED_FORMS_PER_HOUR = int(os.environ.get("EMBED_FORMS_PER_HOUR", "5"))

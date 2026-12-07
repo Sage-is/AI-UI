@@ -41,6 +41,9 @@ def _fields(form) -> dict:
         "agents": form.getlist("agents"),
         "transcripts": form.getlist("transcripts"),
         "daily_cap": int(form.get("daily_cap") or 0) if str(form.get("daily_cap") or "0").isdigit() else 0,
+        "sink_url": form.get("sink_url") or "",
+        # Blank keeps the secret already set: the page never shows it back.
+        "sink_secret": form.get("sink_secret") or "",
     }
 
 

@@ -72,8 +72,13 @@
 
 	/* ---- messages ---- */
 
+	var held = []; // asks made before the frame connected, sent once it does
+
 	function send(type, body, re) {
-		if (!port) return;
+		if (!port) {
+			if (type === 'ask') held.push(body);
+			return;
+		}
 		port.postMessage({ sage: 'chat', v: 1, type: type, id: 'h' + ++seq, re: re || null, body: body || {} });
 	}
 
@@ -93,6 +98,7 @@
 				capabilities: CAPABILITIES,
 				mode: mode,
 				tickets: urls.ticket ? 'host' : 'public',
+				page: location.origin + location.pathname,
 				subject: { ref: now.ref, title: now.title }
 			});
 			if (shown) send('shown');
@@ -155,6 +161,8 @@
 		port = channel.port1;
 		port.onmessage = fromFrame;
 		frame.contentWindow.postMessage({ sage: 'chat', v: 1, type: 'port' }, aiui, [channel.port2]);
+		// A port holds what is posted to it until the frame listens.
+		held.splice(0).forEach(function (body) { send('ask', body); });
 	});
 
 	/* ---- ui tools: this page only ---- */
@@ -337,6 +345,14 @@
 	/* ---- the page's hooks ---- */
 
 	document.addEventListener('click', function (event) {
+		// A "Contact us" button: data-sage-form names the agent's form.
+		var wanted = event.target.closest && event.target.closest('[data-sage-form]');
+		if (wanted) {
+			event.preventDefault();
+			show();
+			send('ask', { form: wanted.dataset.sageForm || 'contact' });
+			return;
+		}
 		var ask = event.target.closest && event.target.closest('[data-sage-ask]');
 		if (!ask) return;
 		event.preventDefault();
@@ -354,7 +370,8 @@
 	window.SageChat = {
 		open: show,
 		close: hide,
-		ask: function (ref, text) { show(); send('ask', { ref: ref || '', text: text || '' }); }
+		ask: function (ref, text) { show(); send('ask', { ref: ref || '', text: text || '' }); },
+		form: function (name) { show(); send('ask', { form: name || 'contact' }); }
 	};
 
 	if (document.body) build(); else document.addEventListener('DOMContentLoaded', build);

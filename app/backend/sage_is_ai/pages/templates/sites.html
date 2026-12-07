@@ -34,6 +34,11 @@ it ships unstyled until the page is reviewed (docs/contracts/embed.md). #}
       <p><label>Origins, one per line<br>
         <textarea name="origins" rows="3">{{ row.origins }}</textarea></label></p>
       {% include "_sites_choices.html" %}
+      <fieldset>
+        <legend>Where a form goes</legend>
+        <p><label>Sink address, such as a CRM's intake door<br><input name="sink_url" type="url" value="{{ site.sink_url or '' }}" size="50" data-cy="sites-sink-url"></label></p>
+        <p><label>Sink secret, shared with that door; it signs every event<br><input name="sink_secret" type="password" autocomplete="new-password" size="40" placeholder="{% if site.sink_secret %}Set. Type a new one to change it{% else %}Not set{% endif %}"></label></p>
+      </fieldset>
       <p><label><input type="checkbox" name="is_active" {% if site.is_active %}checked{% endif %}> Switched on</label></p>
       <p><button type="submit">Save</button></p>
     </form>

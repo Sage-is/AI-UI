@@ -35,6 +35,10 @@
 	var seq = 0;
 	var busy = false;
 	var visible = !host.framed;
+	var mode = config.mode === 'form' ? 'form' : 'chat';
+	var gated = false; // up_front: the chat waits until the form is sent
+	var later = null; // an ask that came before the session
+	var sent = {}; // form name -> true once sent
 
 	/* ---- the page ---- */
 
@@ -108,6 +112,8 @@
 		init: function (body) {
 			host.capabilities = body.capabilities || {};
 			host.tickets = body.tickets === 'host' ? 'host' : 'public';
+			host.page = typeof body.page === 'string' ? body.page.slice(0, 500) : '';
+			if (body.mode === 'form') mode = 'form';
 			show(body.subject);
 			start();
 		},
@@ -125,11 +131,20 @@
 			notes.push('Proposal' + card + ' is now ' + state + '.');
 		},
 		ask: function (body) {
-			say(body.text || 'Tell me about ' + (body.ref || 'this') + '.');
+			if (!session) { later = body; return; }
+			asked(body);
 		},
 		shown: function () { visible = true; input.focus(); tell('state', { open: true, busy: busy, unread: false }); },
 		hidden: function () { visible = false; }
 	};
+
+	function asked(body) {
+		if (body.form) {
+			if (!drawForm(String(body.form))) line('note', 'This chat has no form by that name.');
+			return;
+		}
+		say(body.text || 'Tell me about ' + (body.ref || 'this') + '.');
+	}
 
 	function show(subject) {
 		about.textContent = subject && subject.title ? 'About: ' + subject.title : '';
@@ -184,9 +199,21 @@
 			session = data;
 			heading.textContent = data.agent.name;
 			document.title = data.agent.name;
-			if (data.agent.greeting) line('assistant', data.agent.greeting);
 			status('');
-			form.hidden = false;
+			var first = Object.keys(data.forms || {})[0];
+			if (mode === 'form') {
+				// Form mode: the form alone, and no chat.
+				if (!drawForm(first)) status('This site has no form yet.');
+				return;
+			}
+			if (data.agent.greeting) line('assistant', data.agent.greeting);
+			if (data.ask_mode === 'up_front' && first) {
+				gated = true;
+				drawForm(first);
+			} else {
+				form.hidden = false;
+			}
+			if (later) { asked(later); later = null; }
 		}).catch(function (error) {
 			status('This chat cannot start: ' + error.message);
 		});
@@ -214,6 +241,13 @@
 		var name = use.function.name;
 		var args = {};
 		try { args = JSON.parse(use.function.arguments || '{}'); } catch (error) { return Promise.resolve('The arguments were not JSON.'); }
+		if (name === 'show_form') {
+			var wanted = String(args.name || '');
+			if (sent[wanted]) return Promise.resolve('The visitor already sent the ' + wanted + ' form. Do not ask again.');
+			return Promise.resolve(drawForm(wanted)
+				? 'The form is on the screen. Wait for the visitor to send it. Never ask for these details in the chat.'
+				: 'There is no form by that name.');
+		}
 		if (name === 'ui_navigate' || name === 'ui_highlight') {
 			status(name === 'ui_navigate' ? 'Opening a page…' : 'Pointing at it…');
 			return ask('ui.call', { name: name.slice(3), arguments: args }).then(function (done) {
@@ -271,9 +305,113 @@
 		429: 'Too many messages. Wait a moment, then try again.'
 	};
 
+	/* ---- forms: the visitor's own details, sent to the site, never to the model ---- */
+
+	function id() {
+		return Array.from(crypto.getRandomValues(new Uint8Array(12)), function (b) {
+			return b.toString(16).padStart(2, '0');
+		}).join('');
+	}
+
+	function element(tag, text) {
+		var node = document.createElement(tag);
+		if (text) node.textContent = text;
+		return node;
+	}
+
+	function drawForm(name) {
+		var spec = session && session.forms ? session.forms[name] : null;
+		if (!spec || sent[name]) return false;
+		var submission = id(); // one per form drawn, so a retry is the same submission
+		var item = element('li');
+		item.setAttribute('data-role', 'form');
+		var box = element('form');
+		box.setAttribute('data-form', name);
+		box.appendChild(element('h2', spec.title));
+		spec.fields.forEach(function (field) {
+			var input = field.type === 'textarea' ? element('textarea') : element('input');
+			if (field.type === 'textarea') input.rows = 3; else input.type = field.type;
+			if (field.type !== 'checkbox') input.maxLength = field.max;
+			input.name = field.name;
+			input.required = !!field.required;
+			if (field.type === 'email') input.autocomplete = 'email';
+			if (field.type === 'tel') input.autocomplete = 'tel';
+			if (field.name === 'name') input.autocomplete = 'name';
+			var label = element('label', field.label + (field.required ? ' (required)' : ''));
+			label.appendChild(element('br'));
+			label.appendChild(input);
+			box.appendChild(element('p')).appendChild(label);
+		});
+		// A field people never see. A robot fills it in, and its form goes nowhere.
+		var trap = element('input');
+		trap.name = 'website';
+		trap.tabIndex = -1;
+		trap.autocomplete = 'off';
+		var hole = element('p');
+		hole.hidden = true;
+		hole.appendChild(element('label', 'Leave this empty')).appendChild(trap);
+		box.appendChild(hole);
+		var consent = null;
+		if (spec.consent && spec.consent.text) {
+			consent = element('input');
+			consent.type = 'checkbox';
+			consent.name = 'consent';
+			consent.required = true;
+			var agree = element('label');
+			agree.appendChild(consent);
+			agree.appendChild(document.createTextNode(' ' + spec.consent.text));
+			box.appendChild(element('p')).appendChild(agree);
+		}
+		if (/^https?:\/\//.test(spec.privacy_url || '')) {
+			var link = element('a', 'Privacy notice (' + new URL(spec.privacy_url).host + ')');
+			link.href = spec.privacy_url;
+			link.target = '_blank';
+			link.rel = 'noopener noreferrer';
+			box.appendChild(element('p')).appendChild(link);
+		}
+		var button = element('button', spec.submit_label || 'Send');
+		button.type = 'submit';
+		var said = element('p');
+		said.setAttribute('role', 'status');
+		box.appendChild(element('p')).appendChild(button);
+		box.appendChild(said);
+		box.addEventListener('submit', function (event) {
+			event.preventDefault();
+			if (button.disabled) return;
+			button.disabled = true;
+			said.textContent = 'Sending…';
+			var fields = {};
+			spec.fields.forEach(function (field) {
+				var input = box.elements[field.name];
+				fields[field.name] = field.type === 'checkbox' ? input.checked : input.value;
+			});
+			fresh().then(function () {
+				return call('/api/embed/v1/forms/' + encodeURIComponent(name), {
+					id: submission, fields: fields, consent: consent ? consent.checked : false,
+					website: trap.value, page: host.page || ''
+				});
+			}).then(function (data) {
+				sent[name] = true;
+				box.replaceChildren(element('p', data.thanks || 'Thank you.'));
+				// The model hears that the form was sent, and nothing that was in it.
+				notes.push('The visitor sent the ' + name + ' form.');
+				if (gated) { gated = false; form.hidden = false; input.focus(); }
+			}, function (error) {
+				button.disabled = false;
+				said.textContent = REFUSALS[error.status] || 'Not sent: ' + error.message;
+			});
+		});
+		item.appendChild(box);
+		log.appendChild(item);
+		item.scrollIntoView({ block: 'end' });
+		var focus = box.querySelector('input, textarea');
+		if (focus && visible) focus.focus();
+		return true;
+	}
+
 	function say(words) {
 		words = String(words || '').trim();
-		if (!words || busy || !session) return;
+		if (!words || busy || !session || gated || mode === 'form') return;
 		line('user', words);
 		var content = notes.length ? '[' + notes.join(' ') + ']\n' + words : words;
 		notes = [];

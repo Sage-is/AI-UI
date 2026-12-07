@@ -80,7 +80,10 @@ def _clean(fields: dict) -> dict:
     if "is_active" in fields:
         clean["is_active"] = bool(fields["is_active"])
     if "sink_url" in fields:
-        clean["sink_url"] = str(fields["sink_url"] or "").strip() or None
+        url = str(fields["sink_url"] or "").strip()
+        if url and not embed.page_origin(url):
+            raise embed.Refused(422, "A sink address starts with https:// or http://")
+        clean["sink_url"] = url[:500] or None
     if "sink_secret" in fields and fields["sink_secret"]:
         clean["sink_secret"] = str(fields["sink_secret"])
     return clean

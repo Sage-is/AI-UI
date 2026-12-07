@@ -32,7 +32,9 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [x] [WE] Found with Trellis as the first host (2026-12-07): a tool result names its private values (`_meta["sage.is/private"]`) and the turn carries them as `private`, so the filter replaces names a tool read; the button takes `--sage-chat-z`; the panel fits a short screen
   - [x] [WE] Found with tap cards (2026-12-07): the model hears only a card's number and state, never its summary; the frame words a card itself; a tapped card shrinks to its result line so the chat stays in reach on a phone
   - [ ] [MANUALLY] Review the three plain pages (the frame, Sites, an agent's Embed page) before styling; the frame's policy allows no inline styles yet
-  - [ ] [WE] S5 simple embeds: inline and form modes, the `form` block, `ask_mode`, a sink per site, `POST /api/embed/v1/forms/<name>`, "copy the snippet", `meta.embed` in the agent export
+  - [x] [WE] S5 simple embeds (2026-12-07): form mode, the `form` block (`show_form`, up front, `data-sage-form` buttons), `ask_mode`, a signed sink per site, `POST /api/embed/v1/forms/<name>` with a trap field, a 2 s floor and limits; `meta.embed` already rides whole in the agent export; 18 new tests, unit gate 118 OK
+  - [x] [WE] S5 checked in real Chrome: Contact us, `show_form`, form mode and up front each draw the form; a sent form became a Trellis lead with its consent and a reply task, and no model call carried a detail
+  - [ ] [MANUALLY] Write the sage.is consent line and privacy link; set the site's sink to Trellis's `/intake/embed/` with its `INTAKE_SECRET`
   - [ ] [WE] S7 transcripts and caps: host, aiui or none per site and agent; the aiui mode writes one tagged `Chat` per conversation
   - [ ] [WE] S9 our own sites: the loader on sage.is, web Tinker and AI-UI's no-build pages, each with an agent
   - [ ] [WE] S10 other people's sites: daily caps with alarms, per-IP limits, proof-of-work on minting, a kill switch, a versioned loader with SRI, domain proof, `tools/embed-conformance/`, `examples/embed-host/`

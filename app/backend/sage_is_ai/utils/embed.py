@@ -121,6 +121,16 @@ def origin(value: str) -> str | None:
     return f"{parsed.scheme}://{parsed.netloc.lower()}"
 
 
+def page_origin(url) -> str | None:
+    """The origin a page's address is on, for checking it against a site's list."""
+    if not isinstance(url, str):
+        return None
+    parsed = urlparse(url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc or "@" in parsed.netloc:
+        return None
+    return f"{parsed.scheme}://{parsed.netloc.lower()}"
+
+
 def origins(values) -> list[str]:
     """The valid origins in `values`, in order, without repeats. A bad one is refused, not dropped."""
     kept = []
@@ -224,6 +234,114 @@ def model_tools(tools: list[dict], ui: list[str], forms: dict | None = None) -> 
             )
         )
     return offered
+
+
+# ---- forms: the visitor's own details, never through a model ----
+
+FIELD_TYPES = ("text", "email", "tel", "textarea", "checkbox")
+FIELD_MAX = {"text": 200, "email": 254, "tel": 40, "textarea": 4000, "checkbox": 5}
+EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,63}$")
+TEL = re.compile(r"^[0-9+()./ -]{3,40}$")
+SUBMISSION_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+FORM_NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+HONEYPOT = "website"
+MIN_FORM_SECONDS = 2  # a person takes longer than this to read a form and fill it in
+# The one form the agent page draws today. Others ride in meta.embed.forms as data.
+CONTACT_FIELDS = (
+    {"name": "name", "label": "Name", "type": "text"},
+    {"name": "email", "label": "Email", "type": "email", "required": True},
+    {"name": "phone", "label": "Phone", "type": "tel"},
+    {"name": "message", "label": "What can we help with?", "type": "textarea"},
+)
+ASK_LINES = {
+    "up_front": "The visitor was shown the {forms} form before the chat began.",
+    "at_intent": "Offer the {forms} form with show_form when the visitor wants a reply, a call, a quote or a visit.",
+    "at_reward": "Offer the {forms} form with show_form after you have helped, when the visitor wants more.",
+}
+
+
+def form_definition(raw) -> dict | None:
+    """A stored form, cut to what the frame draws. None for a shape that is not a form."""
+    if not isinstance(raw, dict):
+        return None
+    fields = []
+    for field in raw.get("fields") or []:
+        if not isinstance(field, dict) or field.get("type") not in FIELD_TYPES:
+            continue
+        name = str(field.get("name") or "")
+        if not FORM_NAME.match(name) or name == HONEYPOT:
+            continue
+        fields.append({
+            "name": name, "label": str(field.get("label") or name)[:120], "type": field["type"],
+            "required": bool(field.get("required")), "max": FIELD_MAX[field["type"]],
+        })
+    if not fields:
+        return None
+    consent = raw.get("consent") if isinstance(raw.get("consent"), dict) else {}
+    return {
+        "title": str(raw.get("title") or "Your details")[:120],
+        "fields": fields,
+        "consent": {"text": str(consent.get("text") or "")[:1000]},
+        "privacy_url": str(raw.get("privacy_url") or "")[:500],
+        "submit_label": str(raw.get("submit_label") or "Send")[:40],
+        "thanks": str(raw.get("thanks") or "Thank you. We will be in touch.")[:500],
+    }
+
+
+def forms_of(settings: dict) -> dict:
+    """An agent's forms, each cut to its drawable shape."""
+    raw = settings.get("forms") if isinstance(settings.get("forms"), dict) else {}
+    kept = {name: form_definition(form) for name, form in raw.items() if FORM_NAME.match(str(name))}
+    return {name: form for name, form in kept.items() if form}
+
+
+def ask_mode(settings: dict) -> str:
+    return settings.get("ask_mode") if settings.get("ask_mode") in ASK_MODES else "never"
+
+
+def guard_submission(definition: dict, body) -> dict:
+    """The fields a form defines, checked. Every other key is dropped."""
+    if not isinstance(body, dict):
+        raise Refused(422, "A form is a JSON object")
+    given = body.get("fields") if isinstance(body.get("fields"), dict) else {}
+    fields = {}
+    for field in definition["fields"]:
+        value = given.get(field["name"])
+        if field["type"] == "checkbox":
+            fields[field["name"]] = value is True
+            if field["required"] and value is not True:
+                raise Refused(422, f"{field['label']} is required")
+            continue
+        value = "" if value is None else str(value).strip()
+        if field["required"] and not value:
+            raise Refused(422, f"{field['label']} is required")
+        if len(value) > field["max"]:
+            raise Refused(422, f"{field['label']} is too long")
+        if value and field["type"] == "email" and not EMAIL.match(value):
+            raise Refused(422, f"{field['label']} is not an email address")
+        if value and field["type"] == "tel" and not TEL.match(value):
+            raise Refused(422, f"{field['label']} is not a phone number")
+        fields[field["name"]] = value
+    if definition["consent"]["text"] and body.get("consent") is not True:
+        raise Refused(422, "Please tick the consent box")
+    return fields
+
+
+def sink_event(kind: str, **body) -> dict:
+    """One event for a site's sink: `id` and `at` let the sink drop a replay and judge age."""
+    submission = body.pop("id", None)
+    ident = submission if isinstance(submission, str) and SUBMISSION_ID.match(submission) else secrets.token_hex(16)
+    return {"id": ident, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "type": kind, **body}
+
+
+def forms_message(settings: dict) -> str:
+    """The line that tells the agent which forms it has and when to offer them."""
+    forms, mode = forms_of(settings), ask_mode(settings)
+    if not forms or mode == "never":
+        return ""
+    names = " or ".join(sorted(forms))
+    return (ASK_LINES[mode].format(forms=names)
+            + " Never ask for names, emails or phone numbers in the chat: the form collects them, and you never see them.")
 
 
 def subject_message(subject: dict | None) -> dict | None:

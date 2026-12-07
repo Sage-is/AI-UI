@@ -161,3 +161,42 @@ class Limits(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FormsHelpers(unittest.TestCase):
+    FORM = {"fields": [{"name": "email", "label": "Email", "type": "email", "required": True},
+                       {"name": "website", "label": "x", "type": "text"}, {"name": "Bad Name", "type": "text"},
+                       {"name": "ok", "type": "checkbox", "required": True}, {"name": "x", "type": "file"}],
+            "consent": {"text": "Yes"}}
+
+    def test_a_definition_keeps_only_drawable_fields(self):
+        form = embed.form_definition(self.FORM)
+        self.assertEqual([f["name"] for f in form["fields"]], ["email", "ok"])
+        self.assertIsNone(embed.form_definition({"fields": []}))
+        self.assertEqual(set(embed.forms_of({"forms": {"contact": self.FORM, "Bad": self.FORM, "none": {}}})), {"contact"})
+
+    def test_a_submission_is_checked_against_its_definition(self):
+        form = embed.form_definition(self.FORM)
+        self.assertEqual(embed.guard_submission(form, {"fields": {"email": " a@b.example ", "ok": True}, "consent": True}),
+                         {"email": "a@b.example", "ok": True})
+        for body in ({"fields": {"email": "a@b.example", "ok": "yes"}, "consent": True},
+                     {"fields": {"email": "a@b.example", "ok": True}},
+                     {"fields": {"ok": True}, "consent": True}, []):
+            with self.assertRaises(embed.Refused):
+                embed.guard_submission(form, body)
+
+    def test_the_ask_line_names_the_mode_and_never_asks_in_the_chat(self):
+        settings = {"forms": {"contact": self.FORM}, "ask_mode": "at_intent"}
+        self.assertIn("Never ask for names", embed.forms_message(settings))
+        self.assertEqual(embed.forms_message({**settings, "ask_mode": "never"}), "")
+        self.assertEqual(embed.forms_message({**settings, "ask_mode": "sometimes"}), "")
+        self.assertEqual(embed.forms_message({"ask_mode": "up_front"}), "")
+
+    def test_a_sink_event_keeps_a_good_id_and_makes_one_otherwise(self):
+        self.assertEqual(embed.sink_event("form.submitted", id="sub_12345678")["id"], "sub_12345678")
+        self.assertEqual(len(embed.sink_event("form.submitted", id="../x")["id"]), 32)
+
+    def test_a_page_origin_is_its_scheme_and_host(self):
+        self.assertEqual(embed.page_origin("https://Host.example/a?b=1"), "https://host.example")
+        self.assertIsNone(embed.page_origin("javascript:alert(1)"))
+        self.assertIsNone(embed.page_origin("https://user@host.example/"))

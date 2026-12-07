@@ -15,16 +15,21 @@ registered and answers its own 404 while ENABLE_EMBED is off (the SPA mount
 would answer a 200 shell otherwise).
 """
 
+import hashlib
 import json
 import logging
 import secrets
 import time
+import urllib.error
+import urllib.request
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPAuthorizationCredentials
 
 from sage_is_ai.env import (
+    EMBED_FORMS_PER_HOUR,
     EMBED_PUBLIC_TICKETS_PER_HOUR,
     EMBED_TURNS_PER_MINUTE,
     ENABLE_EMBED,
@@ -50,6 +55,9 @@ TURNS = embed.Window(EMBED_TURNS_PER_MINUTE, 60)
 SITE_TURNS = embed.Window(EMBED_TURNS_PER_MINUTE * 30, 60)
 PUBLIC_TICKETS = embed.Window(EMBED_PUBLIC_TICKETS_PER_HOUR, 3600)  # per network
 SITE_PUBLIC_TICKETS = embed.Window(EMBED_PUBLIC_TICKETS_PER_HOUR * 50, 3600)  # per site
+FORMS = embed.Window(EMBED_FORMS_PER_HOUR, 3600)  # per network
+SITE_FORMS = embed.Window(EMBED_FORMS_PER_HOUR * 20, 3600)  # per site
+SINK_TIMEOUT = 8
 
 
 # ---- who is calling ----
@@ -189,12 +197,11 @@ async def mint_public_ticket(request: Request, body: dict, _on: None = Depends(_
 @router.get("/api/embed/v1/session")
 async def session(ticket: TicketModel = Depends(_ticket)):
     _site_now, agent, settings = _live(ticket)
-    forms = settings.get("forms") if isinstance(settings.get("forms"), dict) else {}
     return {
         "agent": {"id": agent.id, "name": agent.name, "greeting": str(settings.get("greeting") or "")},
         "transcript": ticket.transcript,
-        "ask_mode": settings.get("ask_mode") if settings.get("ask_mode") in embed.ASK_MODES else "never",
-        "forms": forms,
+        "ask_mode": embed.ask_mode(settings),
+        "forms": embed.forms_of(settings),
         "tools": [tool["name"] for tool in ticket.tools or []],
         "ui": ticket.ui or [],
         "subject": {key: (ticket.subject or {}).get(key, "") for key in ("ref", "title")},
@@ -263,7 +270,11 @@ async def turn(request: Request, body: dict, ticket: TicketModel = Depends(_tick
     # What the filter must replace: the values the host vouched for on the ticket,
     # and the ones its tool results named since.
     known = list(dict.fromkeys([*(ticket.privacy or []), *clean["private"]]))[: embed.MAX_PRIVACY_VALUES]
-    forms = settings.get("forms") if isinstance(settings.get("forms"), dict) else None
+    offer = embed.forms_message(settings)
+    if offer:
+        # One system message: what the person looks at, then which forms the agent may show.
+        about = {"role": "system", "content": ((about or {}).get("content", "") + "\n" + offer).strip()}
+    forms = embed.forms_of(settings) if offer else None
     tools = embed.model_tools(ticket.tools or [], ticket.ui or [], forms)
     form = {
         "model": agent.id,
@@ -314,6 +325,65 @@ async def turn(request: Request, body: dict, ticket: TicketModel = Depends(_tick
         "usage": {"prompt_tokens": spent_in, "completion_tokens": spent_out, "credits": credits},
         "receipt": receipt,
     }
+
+
+# ---- forms: the visitor's details go to the site's sink, never to a model ----
+
+
+def _post_sink(url: str, secret: str, event: dict) -> int:
+    if not embed.page_origin(url):
+        return 0  # only http and https: Sites refuses any other address, and so does this
+    raw = json.dumps(event, separators=(",", ":")).encode("utf-8")
+    sent = urllib.request.Request(
+        url, data=raw, method="POST",
+        headers={"Content-Type": "application/json", "X-Sage-Signature": embed.sign(secret, raw),
+                 "User-Agent": "Sage.is-AI-UI-embed/1"},
+    )
+    try:
+        with urllib.request.urlopen(sent, timeout=SINK_TIMEOUT) as answer:  # nosec B310 — http(s) only, checked above
+            return answer.status
+    except urllib.error.HTTPError as error:
+        return error.code
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return 0
+
+
+@router.post("/api/embed/v1/forms/{name}")
+async def submit_form(name: str, request: Request, body: dict, ticket: TicketModel = Depends(_ticket)):
+    site, agent, settings = _live(ticket)
+    definition = embed.forms_of(settings).get(name)
+    if definition is None:
+        raise HTTPException(status_code=404, detail="This chat has no such form")
+    if not FORMS.allow(_client(request)) or not SITE_FORMS.allow(site.id):
+        raise HTTPException(status_code=429, detail="Too many forms sent. Try again later.")
+    try:
+        fields = embed.guard_submission(definition, body)
+    except Refused as error:
+        raise _refuse(error)
+    thanks = {"ok": True, "thanks": definition["thanks"]}
+    too_fast = ticket.created_at and time.time() - ticket.created_at < embed.MIN_FORM_SECONDS
+    if str(body.get(embed.HONEYPOT) or "") or too_fast:
+        # A robot: thanked like anyone, and nothing is sent.
+        log.info("embed form dropped as automated on site %s", site.id)
+        return thanks
+    if not site.sink_url or not site.sink_secret:
+        raise HTTPException(status_code=409, detail="This site has nowhere to send a form yet")
+    page = str(body.get("page") or "")[:500]
+    consent = definition["consent"]["text"]
+    event = embed.sink_event(
+        "form.submitted",
+        id=body.get("id"),
+        site=site.id, agent=agent.id, form=name, actor=ticket.actor, conversation=ticket.conversation,
+        page=page if embed.page_origin(page) in (site.origins or []) else "",
+        ask_mode=embed.ask_mode(settings),
+        fields=fields,
+        consent={"text": consent, "sha256": hashlib.sha256(consent.encode("utf-8")).hexdigest(), "given": bool(consent)},
+    )
+    status = await run_in_threadpool(_post_sink, site.sink_url, site.sink_secret, event)
+    if not 200 <= status < 300:
+        log.warning("embed form sink for site %s answered %s", site.id, status)
+        raise HTTPException(status_code=502, detail="Your details could not be sent. Try again.")
+    return thanks
 
 
 # ---- the frame and the loader ----
