@@ -37,6 +37,8 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [ ] [MANUALLY] Write the sage.is consent line and privacy link; set the site's sink to Trellis's `/intake/embed/` with its `INTAKE_SECRET`
   - [x] [WE] S6 (2026-12-07): the Sites page's snippet lists a button per form under the script tag (`data-sage-form`); the deck's "Play the deck" link comes from Trellis's Diagnose page
   - [x] [WE] S7 transcripts (2026-12-07): `aiui` keeps one chat per site and conversation, owned by the site's account, words only; a turn keeps to its ticket's conversation; the loader sends the page marker with each `host` turn; 6 new tests, unit gate 126 OK; checked in real Chrome
+  - [x] [WE] S9 AI-UI's own pages (2026-12-07): `EMBED_SELF_SITE` puts the chat on every no-build page behind sign-in; `POST /api/embed/v1/self/tickets` mints for the person (`aiui:<id>`) on the page's path; 4 new tests, unit gate 130 OK; checked in real Chrome
+  - [ ] [MANUALLY] S9 sage.is and web Tinker: after AI-UI's embed ships, add each as a site on the live box, then paste the Sites page's snippet into each site; waits on the push and a release
   - [ ] [WE] S7 transcripts and caps: host, aiui or none per site and agent; the aiui mode writes one tagged `Chat` per conversation
   - [ ] [WE] S9 our own sites: the loader on sage.is, web Tinker and AI-UI's no-build pages, each with an agent
   - [ ] [WE] S10 other people's sites: daily caps with alarms, per-IP limits, proof-of-work on minting, a kill switch, a versioned loader with SRI, domain proof, `tools/embed-conformance/`, `examples/embed-host/`

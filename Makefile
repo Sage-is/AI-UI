@@ -897,7 +897,7 @@ image_unit_tests: it_build  ## Gate: the 3.2.1 cuts' unit tests, inside the buil
 		sage_is_ai.utils.test_hidden_connections sage_is_ai.sprigs.test_prune_and_evict \
 		sage_is_ai.routers.test_vector_db_status sage_is_ai.routers.test_tinker_node \
 		sage_is_ai.utils.test_chat_guards sage_is_ai.utils.test_cors sage_is_ai.utils.test_security_headers \
-		sage_is_ai.utils.test_embed sage_is_ai.routers.test_embed sage_is_ai.routers.test_embed_forms sage_is_ai.routers.test_embed_transcripts
+		sage_is_ai.utils.test_embed sage_is_ai.routers.test_embed sage_is_ai.routers.test_embed_forms sage_is_ai.routers.test_embed_transcripts sage_is_ai.routers.test_embed_self
 
 # tags_annotated — refuse to publish a lightweight v* tag.
 #

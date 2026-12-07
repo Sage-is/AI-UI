@@ -759,3 +759,7 @@ EMBED_TURNS_PER_MINUTE = int(os.environ.get("EMBED_TURNS_PER_MINUTE", "20"))
 EMBED_PUBLIC_TICKETS_PER_HOUR = int(os.environ.get("EMBED_PUBLIC_TICKETS_PER_HOUR", "30"))
 # Forms one network may send through the chat in an hour; a site takes twenty times that.
 EMBED_FORMS_PER_HOUR = int(os.environ.get("EMBED_FORMS_PER_HOUR", "5"))
+# The site AI-UI's own no-build pages use for the chat (docs/contracts/embed.md,
+# "AI-UI's own pages"): a site on the Sites page whose origin is this box. Unset,
+# the pages carry no chat.
+EMBED_SELF_SITE = os.environ.get("EMBED_SELF_SITE", "").strip()

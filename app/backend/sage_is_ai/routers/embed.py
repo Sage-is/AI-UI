@@ -18,6 +18,7 @@ would answer a 200 shell otherwise).
 import hashlib
 import json
 import logging
+import re
 import secrets
 import time
 import urllib.error
@@ -30,6 +31,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from sage_is_ai.env import (
     EMBED_FORMS_PER_HOUR,
+    EMBED_SELF_SITE,
     EMBED_PUBLIC_TICKETS_PER_HOUR,
     EMBED_TURNS_PER_MINUTE,
     ENABLE_EMBED,
@@ -42,7 +44,7 @@ from sage_is_ai.pages import ASSETS_DIR
 from sage_is_ai.pages.shell import asset_url
 from sage_is_ai.pages.templates import render
 from sage_is_ai.utils import embed
-from sage_is_ai.utils.auth import bearer_security
+from sage_is_ai.utils.auth import bearer_security, get_verified_user
 from sage_is_ai.utils.embed import Refused
 
 log = logging.getLogger(__name__)
@@ -164,6 +166,32 @@ def _mint(site: SiteModel, body: dict, *, actor: str, origin: str | None, public
         "transcript": asked,
         "capabilities": embed.CAPABILITIES,
     }
+
+
+SELF_PAGE = re.compile(r"^page:/pages/[A-Za-z0-9/_.-]{0,160}$")
+
+
+@router.post("/api/embed/v1/self/tickets")
+async def mint_self_ticket(request: Request, body: dict, _on: None = Depends(_enabled),
+                           user=Depends(get_verified_user)):
+    """A ticket for the chat on AI-UI's own pages, for the person signed in here.
+
+    The site is EMBED_SELF_SITE, its first agent answers, and the subject is
+    the page's own path. The site's service account pays until each person
+    pays as themselves (plan S12).
+    """
+    if request.headers.get("sec-fetch-site") != "same-origin":
+        raise HTTPException(status_code=403, detail="Only AI-UI's own pages mint this ticket")
+    site = Sites.get(EMBED_SELF_SITE) if EMBED_SELF_SITE else None
+    if site is None or not site.is_active or not site.agents:
+        raise HTTPException(status_code=404, detail="AI-UI's own pages have no chat")
+    marker = str(body.get("subject") or "")
+    page = marker[len("page:"):] if SELF_PAGE.match(marker) else "/pages/"
+    return _mint(site, {
+        "agent": site.agents[0], "conversation": body.get("conversation"),
+        "subject": {"ref": "page:" + page, "title": "AI-UI page " + page},
+        "ui": ["navigate", "highlight"],
+    }, actor=f"aiui:{user.id}", origin=(site.origins or [None])[0], public=False)
 
 
 @router.post("/api/embed/v1/tickets")

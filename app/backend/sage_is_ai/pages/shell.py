@@ -169,6 +169,32 @@ def _css_color(value) -> str:
     return v if v and _CSS_COLOR.match(v) else ""
 
 
+def _self_chat(request: Request) -> tuple[str, str]:
+    """The Sage chat on AI-UI's own pages: the page's marker and the loader.
+
+    Only behind sign-in, only while the embed is on and EMBED_SELF_SITE names
+    an active site. The marker sits inside <main>, so a swap carries the new
+    page; the loader sits outside it, so a swap keeps the conversation.
+    """
+    from sage_is_ai import env
+
+    if not (env.ENABLE_EMBED and env.EMBED_SELF_SITE and getattr(request.state, "page_user", None)):
+        return "", ""
+    from sage_is_ai.models.sites import Sites
+
+    site = Sites.get(env.EMBED_SELF_SITE)
+    if site is None or not site.is_active or not site.agents:
+        return "", ""
+    ref = escape("page:" + request.url.path, quote=True)
+    box = escape(str(request.base_url).rstrip("/"), quote=True)
+    marker = f'\n    <div hidden data-sage-subject="{ref}" data-sage-subject-ref="{ref}"></div>'
+    chat = (f'\n  <script defer src="/embed/v1/loader.js" data-site="{escape(site.id, quote=True)}" '
+            f'data-agent="{escape(site.agents[0], quote=True)}" data-aiui="{box}" '
+            f'data-ticket-url="/api/embed/v1/self/tickets" data-position="right" '
+            f'data-label="Ask Sage" data-title="Sage"></script>')
+    return marker, chat
+
+
 def render_page(
     *,
     request: Request,
@@ -244,6 +270,7 @@ def render_page(
         if subheading
         else ""
     )
+    marker, chat = _self_chat(request)
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -275,12 +302,12 @@ def render_page(
       {sub}
     </header>
     {body}
-    {_ui_sprig_slot(request)}
+    {_ui_sprig_slot(request)}{marker}
   </main>
   <!-- Islands report failures here rather than into the console, so an
        operator sees what went wrong without opening devtools. -->
   <div id="toasts" role="status" aria-live="polite"></div>
-  {script_tags}
+  {script_tags}{chat}
 </body>
 </html>
 """

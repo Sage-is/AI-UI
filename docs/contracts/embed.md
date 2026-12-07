@@ -92,6 +92,14 @@ A site with no server lets the frame mint for itself: `POST /api/embed/v1/public
 - The loader draws no look of its own. A host styles `[data-sage-chat-button]`, `[data-sage-chat-panel]` and `[data-sage-card]`, and moves the button with `--sage-chat-inset` and `--sage-chat-bottom`. The button sits above the page's own layers; a host with layers that must cover it sets `--sage-chat-z`. The page hears `sage:chat` when the panel opens or closes, and may call `SageChat.open()`, `close()` and `ask(ref, text)`.
 - A button with `data-sage-ask="<ref>"` opens the chat on that item. A button with `data-sage-form="<name>"` opens it on that form.
 
+## AI-UI's own pages
+
+AI-UI is a host of its own chat. An admin adds a site on the Sites page whose origin is the box itself, then sets `EMBED_SELF_SITE` to its id. Every no-build page behind sign-in then carries the loader and a `page:<path>` marker.
+
+- `POST /api/embed/v1/self/tickets` mints the ticket. It needs the person's own sign-in and `Sec-Fetch-Site: same-origin`, and answers 404 while the embed is off or no site is set.
+- The actor is `aiui:<user id>`; the agent is the site's first; the subject is the page's path. The ticket carries no host tools, only `navigate` and `highlight`.
+- The site's service account pays until each person pays as themselves.
+
 ## The host's four endpoints
 
 All four are the host's own routes, called by the loader with the person's own session. Each refuses a cross-site request and a missing CSRF token.
