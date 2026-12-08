@@ -34,7 +34,8 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [ ] [MANUALLY] Review the three plain pages (the frame, Sites, an agent's Embed page) before styling; the frame's policy allows no inline styles yet
   - [x] [WE] S5 simple embeds (2026-12-07): form mode, the `form` block (`show_form`, up front, `data-sage-form` buttons), `ask_mode`, a signed sink per site, `POST /api/embed/v1/forms/<name>` with a trap field, a 2 s floor and limits; `meta.embed` already rides whole in the agent export; 18 new tests, unit gate 118 OK
   - [x] [WE] S5 checked in real Chrome: Contact us, `show_form`, form mode and up front each draw the form; a sent form became a Trellis lead with its consent and a reply task, and no model call carried a detail
-  - [ ] [MANUALLY] Write the sage.is consent line and privacy link; set the site's sink to Trellis's `/intake/embed/` with its `INTAKE_SECRET`
+  - [x] [MANUALLY] Consent line approved by legal (2026-12-08) for the details-first form, words above "Start the chat" and no box: "By starting the chat, you agree that Sage.is may reply to you about your question."
+  - [ ] [MANUALLY] Write the sage.is privacy link; set the site's sink to Trellis's `/intake/embed/` with its `INTAKE_SECRET`
   - [x] [WE] S6 (2026-12-07): the Sites page's snippet lists a button per form under the script tag (`data-sage-form`); the deck's "Play the deck" link comes from Trellis's Diagnose page
   - [x] [WE] S7 transcripts (2026-12-07): `aiui` keeps one chat per site and conversation, owned by the site's account, words only; a turn keeps to its ticket's conversation; the loader sends the page marker with each `host` turn; 6 new tests, unit gate 126 OK; checked in real Chrome
   - [x] [WE] S9 AI-UI's own pages (2026-12-07): `EMBED_SELF_SITE` puts the chat on every no-build page behind sign-in; `POST /api/embed/v1/self/tickets` mints for the person (`aiui:<id>`) on the page's path; 4 new tests, unit gate 130 OK; checked in real Chrome
@@ -51,7 +52,7 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [x] [WE] Review 6 (2026-12-08, Alexander): the chat's public name is "Sage.is guide", never bare "Sage" (another firm's mark); an optional name on the Embed page overrides the Workshop name; buttons read "Ask Sage.is AI"; internal `sage-chat` names stay; gate 194 OK
   - [ ] [MANUALLY] On the live box, set "Sage.is guide" as the shown name on each embed agent (Embed page, optional field)
   - [x] [WE] Review 7 (2026-12-08, Alexander): website visitors give name and email before the chat; the first message is the lead's topic; each turn after is filed on the lead (`transcript.turn`); fixed: kept chats held the filter's stand-ins, and a caught name came back real in history; gate 244 OK
-  - [ ] [MANUALLY] Have the details-first consent checked (words above "Start the chat", no box); on the live box set the guide to "Before the chat", its transcript to `host`, and its site's sink
+  - [ ] [MANUALLY] On the live box set the guide to "Before the chat" with the approved consent line, its transcript to `host`, and its site's sink
   - [x] [WE] Review 8 (2026-12-08, Alexander): the form before the chat is headed "Before we chat", not "Contact us"; an optional heading per agent on the Embed page; the consent field's label covers both ways it shows; gate 246 OK
   - [x] [WE] Review 9 (2026-12-08, Alexander): a details-first agent's opening note drops "Please keep private details out of it", which read as a contradiction above the form; other public agents keep it; gate 247 OK
   - [ ] [WE] S7 transcripts and caps: host, aiui or none per site and agent; the aiui mode writes one tagged `Chat` per conversation
