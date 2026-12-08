@@ -261,7 +261,8 @@ CONTACT_FIELDS = (
     {"name": "message", "label": "What can we help with?", "type": "textarea"},
 )
 ASK_LINES = {
-    "up_front": "The visitor was shown the {forms} form before the chat began.",
+    "up_front": ("The visitor gave their name and email in the {forms} form before the chat began, and the team "
+                 "will reply to them. Never ask for their details, and never point them to a form."),
     "at_intent": "Offer the {forms} form with show_form when the visitor wants a reply, a call, a quote or a visit.",
     "at_reward": "Offer the {forms} form with show_form after you have helped, when the visitor wants more.",
 }
@@ -365,6 +366,16 @@ def guard_submission(definition: dict, body, chat: list | None = None) -> dict:
     if definition["consent"]["text"] and body.get("consent") is not True:
         raise Refused(422, "Please tick the consent box")
     return fields
+
+
+CONSENT_BY = ("checkbox", "notice")
+# The note the frame puts ahead of a visitor's words for the model ("[The visitor sent the form.]\n").
+FRAME_NOTE = re.compile(r"\A\[[^\]\n]{0,2000}\]\n")
+
+
+def visitor_words(content) -> str:
+    """What the visitor typed, without the frame's note to the model."""
+    return FRAME_NOTE.sub("", content if isinstance(content, str) else "", count=1).strip()
 
 
 def sink_event(kind: str, **body) -> dict:

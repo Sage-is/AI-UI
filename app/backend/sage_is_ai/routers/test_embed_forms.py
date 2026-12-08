@@ -9,7 +9,8 @@ import unittest
 import uuid
 from unittest import mock
 
-from sage_is_ai.models.embed import EmbedTickets
+from sage_is_ai.internal.db import get_db
+from sage_is_ai.models.embed import EmbedTicket, EmbedTickets
 from sage_is_ai.models.sites import Sites
 from sage_is_ai.routers import embed as embed_router
 from sage_is_ai.routers.test_embed import ORIGIN, EmbedCase, agent
@@ -70,7 +71,8 @@ class Forms(EmbedCase):
         self.assertEqual(event["type"], "form.submitted")
         self.assertEqual((event["site"], event["agent"], event["form"], event["ask_mode"]), (self.site_id, self.guide, "contact", "at_intent"))
         self.assertEqual(event["fields"], {**FILLED})
-        self.assertEqual(event["consent"], {"text": CONSENT, "sha256": hashlib.sha256(CONSENT.encode()).hexdigest(), "given": True})
+        self.assertEqual(event["consent"], {"text": CONSENT, "sha256": hashlib.sha256(CONSENT.encode()).hexdigest(), "given": True,
+                                            "by": "checkbox"})
         self.assertEqual(event["page"], ORIGIN + "/pricing")
         self.assertTrue(event["id"].startswith("sub_"))
         self.assertTrue(event["at"].endswith("Z"))
@@ -180,6 +182,76 @@ class Forms(EmbedCase):
         form = completed.call_args.args[1]
         self.assertNotIn("show_form", [tool["function"]["name"] for tool in form.get("tools") or []])
         self.assertFalse(any("form" in str(m.get("content")) for m in form["messages"] if m["role"] == "system"))
+
+    # ---- details first, and the chat kept at the sink ----
+
+    def test_details_given_before_the_chat_record_the_notice_as_the_consent(self):
+        self.submit(self.key(), consent_by="notice")
+        self.submit(self.key(), consent_by="smoke signal")
+        self.assertEqual([event["consent"]["by"] for _, _, event in self.sent], ["notice", "checkbox"])
+
+    def test_up_front_tells_the_agent_the_details_are_in_and_offers_no_form(self):
+        first = agent("public", forms={"contact": CONTACT}, ask_mode="up_front")
+        self.app.state.MODELS[first] = {"id": first, "name": "Guide", "owned_by": "openai", "urlIdx": 0}
+        Sites.update(self.site_id, {"agents": [self.guide, first]})
+        reply, completed = self.turn(self.ticket(agent=first))
+        form = completed.call_args.args[1]
+        self.assertIn("Never ask for their details", form["messages"][0]["content"])
+        self.assertNotIn("show_form", [tool["function"]["name"] for tool in form.get("tools") or []])
+
+    def test_a_form_s_age_counts_from_the_conversation_s_first_ticket(self):
+        for conversation, age in (("c_back", 600), ("c_new", 0)):
+            self.ticket(agent=self.guide, conversation=conversation)
+            with get_db() as db:
+                db.query(EmbedTicket).filter_by(conversation=conversation).update({"created_at": int(time.time()) - age})
+                db.commit()
+            # A fresh ticket, as a visitor who comes back after a while gets.
+            self.submit(self.ticket(agent=self.guide, conversation=conversation))
+        self.assertEqual([event["conversation"] for _, _, event in self.sent], ["c_back"])
+
+    def test_a_visitor_s_finished_turn_goes_to_the_sink_when_the_site_keeps_the_chat(self):
+        key = self.ticket(agent=self.guide, actor="visitor:ab12", transcript="host", conversation="c_1")
+        said = {"messages": [{"role": "user", "content": "[The visitor sent the contact form.]\nDo you install?"}], "conversation": "c_1"}
+        reply, _ = self.turn(key, body=said)
+        self.assertEqual(reply.status_code, 200, reply.text)
+        ((url, secret, event),) = self.sent
+        self.assertEqual((url, secret), (SINK, SINK_SECRET))
+        self.assertEqual((event["type"], event["site"], event["agent"], event["actor"], event["conversation"]),
+                         ("transcript.turn", self.site_id, self.guide, "visitor:ab12", "c_1"))
+        self.assertEqual((event["turn"]["user"], event["turn"]["assistant"]), ("Do you install?", "Hello."))
+        self.assertTrue(event["id"] and event["at"].endswith("Z"))
+
+    def test_only_a_visitor_s_kept_and_finished_turn_goes_to_the_sink(self):
+        for body in ({"actor": "user:isa", "transcript": "host"}, {"actor": "visitor:ab12", "transcript": "none"}):
+            self.turn(self.ticket(agent=self.guide, conversation="c_1", **body))
+        calling = {"choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "t1", "type": "function", "function": {"name": "show_form", "arguments": "{}"}}]}, "finish_reason": "tool_calls"}],
+            "model": "base-model", "usage": {}}
+        visitor = self.ticket(agent=self.guide, actor="visitor:ab12", transcript="host", conversation="c_1")
+        self.turn(visitor, answer=calling)
+        Sites.update(self.site_id, {"sink_url": ""})
+        self.assertEqual(self.turn(visitor)[0].status_code, 200)
+        self.assertEqual(self.sent, [])
+
+
+    def test_the_sink_gets_the_visitor_s_words_not_the_filter_s_stand_ins(self):
+        async def filtered(request, form, payer, model):
+            for message in form["messages"]:
+                message["content"] = message["content"].replace("Rowan", "Vasquez")
+            return {"choices": [{"message": {"role": "assistant", "content": "Hello, Rowan."}, "finish_reason": "stop"}],
+                    "model": "base-model", "usage": {}}
+        visitor = self.ticket(agent=self.guide, actor="visitor:ab12", transcript="host", conversation="c_1")
+        with mock.patch.object(embed_router, "complete", side_effect=filtered):
+            self.client.post("/api/embed/v1/turn", json={"messages": [{"role": "user", "content": "I'm Rowan."}], "conversation": "c_1"},
+                             headers=visitor)
+        ((_, _, event),) = self.sent
+        self.assertEqual((event["turn"]["user"], event["turn"]["assistant"]), ("I'm Rowan.", "Hello, Rowan."))
+
+    def test_a_failed_sink_never_fails_the_turn(self):
+        visitor = self.ticket(agent=self.guide, actor="visitor:ab12", transcript="host", conversation="c_1")
+        with mock.patch.object(embed_router, "_post_sink", return_value=500):
+            reply, _ = self.turn(visitor)
+        self.assertEqual((reply.status_code, reply.json()["message"]["content"]), (200, "Hello."))
 
 
 class Snippet(unittest.TestCase):

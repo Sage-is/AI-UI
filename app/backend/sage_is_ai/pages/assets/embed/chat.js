@@ -49,6 +49,7 @@
 	var kept = []; // the words on screen, sent with a form so the chat stands in for its message
 	var held = null; // a form "Contact us" asked for, drawn once the visitor has said what they need
 	var pending = null; // the "Thinking…" row while a turn runs
+	var introduced = null; // a website visitor's details, sent with their first message
 	if (host.framed) bar.hidden = true; // until the host says it draws no header of its own
 
 	/* ---- the page: AI-UI's chat, drawn from text ---- */
@@ -326,6 +327,16 @@
 	function asked(body) {
 		if (body.form) {
 			var name = String(body.form);
+			if (introduced || sent[name]) {
+				line('note', 'The team has your details. Ask your question here, and they will reply.');
+				if (visible) input.focus();
+				return;
+			}
+			if (gated) {
+				var first = log.querySelector('[data-form] input');
+				if (first && visible) first.focus();
+				return;
+			}
 			var asking = mode === 'chat' ? question(name) : '';
 			var answered = kept.some(function (said) { return said.role === 'user'; });
 			if (asking && !answered && !sent[name]) {
@@ -451,9 +462,10 @@
 			}
 			if (data.notice) line('note', data.notice);
 			if (data.agent.greeting) line('assistant', data.agent.greeting);
-			if (data.ask_mode === 'up_front' && first) {
+			// Details first, for website visitors only: a signed-in person or a client's link is known.
+			if (data.ask_mode === 'up_front' && first && host.tickets === 'public') {
 				gated = true;
-				drawForm(first);
+				drawForm(first, true);
 			} else {
 				form.hidden = false;
 			}
@@ -523,6 +535,8 @@
 			return call('/api/embed/v1/turn', { messages: messages, conversation: conversation, private: hidden });
 		}).then(function (data) {
 			var reply = data.message || { role: 'assistant', content: '' };
+			// What the filter caught in our words: later turns resend the answer with it.
+			keep(data.private);
 			messages.push(reply);
 			var uses = reply.tool_calls || [];
 			if (!uses.length) return reply.content || '';
@@ -583,7 +597,9 @@
 	var FIELD = 'display:block; width:100%; box-sizing:border-box; margin:0; padding:.55rem .75rem; border:1px solid var(--border); ' +
 		'border-radius:.65rem; background:var(--background); color:var(--text-main); font:inherit; font-weight:400; box-shadow:none';
 
-	function drawForm(name) {
+	// `first`: the details a website visitor gives before the chat. The consent shows as
+	// words above "Start the chat", and the details go to the site with the first message.
+	function drawForm(name, first) {
 		var spec = session && session.forms ? session.forms[name] : null;
 		if (!spec || sent[name]) return false;
 		var submission = id(); // one per form drawn, so a retry is the same submission
@@ -620,7 +636,9 @@
 		hole.appendChild(element('label', 'Leave this empty')).appendChild(trap);
 		box.appendChild(hole);
 		var consent = null;
-		if (spec.consent && spec.consent.text) {
+		if (first && spec.consent && spec.consent.text) {
+			box.appendChild(styled(element('p', spec.consent.text), '--m:0; --size:.82rem; --lh:1.45; --c:var(--text-muted)'));
+		} else if (spec.consent && spec.consent.text) {
 			consent = element('input');
 			consent.type = 'checkbox';
 			consent.name = 'consent';
@@ -638,8 +656,11 @@
 			notice.rel = 'noopener noreferrer';
 			box.appendChild(styled(element('p'), '--m:0; --size:.8rem')).appendChild(notice);
 		}
-		if (mode !== 'form') box.appendChild(styled(element('p', 'This chat is sent with your details.'), '--m:0; --size:.8rem; --c:var(--text-muted)'));
-		var button = styled(element('button', spec.submit_label || 'Send'), SOLID);
+		if (mode !== 'form') {
+			box.appendChild(styled(element('p', first ? 'The team reads this chat and replies to you.' : 'This chat is sent with your details.'),
+				'--m:0; --size:.8rem; --c:var(--text-muted)'));
+		}
+		var button = styled(element('button', first ? 'Start the chat' : spec.submit_label || 'Send'), SOLID);
 		button.type = 'submit';
 		var said = styled(element('p'), '--m:0; --size:.82rem; --c:var(--text-muted)');
 		said.setAttribute('role', 'status');
@@ -655,6 +676,17 @@
 				var input = box.elements[field.name];
 				given[field.name] = field.type === 'checkbox' ? input.checked : input.value;
 			});
+			if (first) {
+				// Kept here until the first message, which becomes the lead's topic. The filter
+				// replaces these values in every turn from now on.
+				introduced = { form: name, fields: given, website: trap.value, submission: submission, consent: !!(spec.consent && spec.consent.text) };
+				keep([given.name, given.email, given.phone]);
+				noted(item, 'Chatting as ' + [given.name, given.email].filter(Boolean).join(', ') + '.');
+				gated = false;
+				form.hidden = false;
+				if (visible) input.focus();
+				return;
+			}
 			fresh().then(function () {
 				return call('/api/embed/v1/forms/' + encodeURIComponent(name), {
 					id: submission, fields: given, consent: consent ? consent.checked : false,
@@ -688,7 +720,9 @@
 		var before = messages.length;
 		messages.push({ role: 'user', content: content });
 		setBusy(true);
-		round(MAX_ROUNDS, false).then(function (answer) {
+		introduce().then(function () {
+			return round(MAX_ROUNDS, false);
+		}).then(function (answer) {
 			line('assistant', answer);
 			if (held) { var name = held; held = null; offer(name); }
 			if (session.transcript === 'host' && host.tickets === 'host') {
@@ -697,10 +731,35 @@
 		}).catch(function (error) {
 			// Leave the conversation as it was before this message.
 			messages.length = before;
-			line('note', REFUSALS[error.status] || 'That did not work: ' + error.message);
+			if (!error.handled) line('note', REFUSALS[error.status] || 'That did not work: ' + error.message);
 		}).then(function () {
 			status('');
 			setBusy(false);
+		});
+	}
+
+	// A website visitor's details reach the site with their first message, whose words become
+	// the lead's topic. If the site refuses them, the form comes back and the chat waits.
+	function introduce() {
+		if (!introduced || sent[introduced.form]) return Promise.resolve();
+		var intro = introduced;
+		status('Sending your details…');
+		return fresh().then(function () {
+			return call('/api/embed/v1/forms/' + encodeURIComponent(intro.form), {
+				id: intro.submission, fields: intro.fields, consent: intro.consent, consent_by: 'notice',
+				website: intro.website, page: host.page || '', chat: kept.slice(-40)
+			});
+		}).then(function () {
+			sent[intro.form] = true;
+		}, function (error) {
+			introduced = null;
+			gated = true;
+			form.hidden = true;
+			status('');
+			line('note', 'Your details were not sent: ' + (REFUSALS[error.status] || error.message));
+			drawForm(intro.form, true);
+			error.handled = true;
+			throw error;
 		});
 	}
 

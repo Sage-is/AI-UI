@@ -50,6 +50,8 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [ ] [MANUALLY] Review the chat's look on the tailnet links; raise the test guide's `max_tokens` (400 cut a DeepSeek list short)
   - [x] [WE] Review 6 (2026-12-08, Alexander): the chat's public name is "Sage.is guide", never bare "Sage" (another firm's mark); an optional name on the Embed page overrides the Workshop name; buttons read "Ask Sage.is AI"; internal `sage-chat` names stay; gate 194 OK
   - [ ] [MANUALLY] On the live box, set "Sage.is guide" as the shown name on each embed agent (Embed page, optional field)
+  - [x] [WE] Review 7 (2026-12-08, Alexander): website visitors give name and email before the chat; the first message is the lead's topic; each turn after is filed on the lead (`transcript.turn`); fixed: kept chats held the filter's stand-ins, and a caught name came back real in history; gate 244 OK
+  - [ ] [MANUALLY] Have the details-first consent checked (words above "Start the chat", no box); on the live box set the guide to "Before the chat", its transcript to `host`, and its site's sink
   - [ ] [WE] S7 transcripts and caps: host, aiui or none per site and agent; the aiui mode writes one tagged `Chat` per conversation
   - [ ] [WE] S9 our own sites: the loader on sage.is, web Tinker and AI-UI's no-build pages, each with an agent
   - [ ] [WE] S10 other people's sites: daily caps with alarms, per-IP limits, proof-of-work on minting, a kill switch, a versioned loader with SRI, domain proof, `tools/embed-conformance/`, `examples/embed-host/`

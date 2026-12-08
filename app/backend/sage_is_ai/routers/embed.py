@@ -16,6 +16,7 @@ would answer a 200 shell otherwise).
 """
 
 import base64
+import copy
 import hashlib
 import json
 import logging
@@ -25,7 +26,7 @@ import time
 import urllib.error
 import urllib.request
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPAuthorizationCredentials
@@ -302,7 +303,7 @@ async def complete(request: Request, form: dict, payer, model: dict) -> dict:
 
 
 @router.post("/api/embed/v1/turn")
-async def turn(request: Request, body: dict, ticket: TicketModel = Depends(_ticket)):
+async def turn(request: Request, body: dict, background: BackgroundTasks, ticket: TicketModel = Depends(_ticket)):
     from sage_is_ai.privacy import hooks as privacy
     from sage_is_ai.utils.models import get_all_models
 
@@ -347,11 +348,14 @@ async def turn(request: Request, body: dict, ticket: TicketModel = Depends(_tick
     if offer:
         # One system message: what the person looks at, then which forms the agent may show.
         about = {"role": "system", "content": ((about or {}).get("content", "") + "\n" + offer).strip()}
-    forms = embed.forms_of(settings) if offer else None
+    # Details first: the visitor already gave them, so the agent has no form to offer.
+    forms = embed.forms_of(settings) if offer and embed.ask_mode(settings) != "up_front" else None
     tools = embed.model_tools(ticket.tools or [], ticket.ui or [], forms)
     form = {
         "model": agent.id,
-        "messages": ([about] if about else []) + clean["messages"],
+        # A copy: the filter writes its stand-ins into what the model gets, and a kept
+        # chat must hold the person's own words.
+        "messages": ([about] if about else []) + copy.deepcopy(clean["messages"]),
         "stream": False,
         "max_tokens": limit,
         **({"tools": tools, "tool_choice": clean.get("tool_choice", "auto")} if tools else {}),
@@ -393,6 +397,12 @@ async def turn(request: Request, body: dict, ticket: TicketModel = Depends(_tick
     reply = {"role": "assistant", "content": message.get("content") or ""}
     if message.get("tool_calls"):
         reply["tool_calls"] = message["tool_calls"]
+    # What the filter replaced in the frame's own messages. The answer comes back with the real
+    # value, the next turn resends that answer as history, and by then the value must be listed.
+    # Only words the frame sent: never a value from the agent's prompt or the host's subject card.
+    own = "\n".join(m["content"] for m in clean["messages"] if isinstance(m.get("content"), str))
+    replaced = (getattr(request.state, "privacy_table", None) or {}).values()
+    caught = [real for real in dict.fromkeys(replaced) if real and real in own][: embed.MAX_PRIVACY_VALUES]
     if ticket.transcript == "aiui":
         try:
             EmbedTranscripts.keep(
@@ -403,11 +413,21 @@ async def turn(request: Request, body: dict, ticket: TicketModel = Depends(_tick
         except Exception as error:
             # The answer still goes back; only its keeping failed. The kind of fault only.
             log.error("embed transcript not kept: %s", type(error).__name__)
+    elif _keeps_at_sink(ticket, site) and not reply.get("tool_calls"):
+        # A website with no server keeps its visitors' turns at its sink, after the answer is on its way.
+        said = next((m.get("content") for m in reversed(clean["messages"]) if m.get("role") == "user"), "")
+        event = embed.sink_event(
+            "transcript.turn", site=site.id, agent=agent.id, actor=ticket.actor, conversation=clean["conversation"],
+            turn={"at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                  "user": embed.visitor_words(said), "assistant": reply["content"]},
+        )
+        background.add_task(_send_to_sink, site.id, site.sink_url, site.sink_secret, event)
     return {
         "message": reply,
         "finish_reason": response["choices"][0].get("finish_reason"),
         "usage": {"prompt_tokens": spent_in, "completion_tokens": spent_out, "credits": credits},
         "receipt": receipt,
+        "private": caught,
     }
 
 
@@ -432,6 +452,17 @@ def _post_sink(url: str, secret: str, event: dict) -> int:
         return 0
 
 
+def _keeps_at_sink(ticket: TicketModel, site: SiteModel) -> bool:
+    """A visitor's chat in the "host" mode, on a site whose host is its sink."""
+    return ticket.transcript == "host" and ticket.actor.startswith("visitor:") and bool(site.sink_url and site.sink_secret)
+
+
+def _send_to_sink(site_id: str, url: str, secret: str, event: dict) -> None:
+    status = _post_sink(url, secret, event)
+    if not 200 <= status < 300:
+        log.warning("embed %s for site %s: the sink answered %s", event.get("type"), site_id, status)
+
+
 @router.post("/api/embed/v1/forms/{name}")
 async def submit_form(name: str, request: Request, body: dict, ticket: TicketModel = Depends(_ticket)):
     site, agent, settings = _live(ticket)
@@ -446,7 +477,11 @@ async def submit_form(name: str, request: Request, body: dict, ticket: TicketMod
     except Refused as error:
         raise _refuse(error)
     thanks = {"ok": True, "thanks": definition["thanks"]}
-    too_fast = ticket.created_at and time.time() - ticket.created_at < embed.MIN_FORM_SECONDS
+    # Counted from the conversation's first ticket: a visitor who comes back after a while
+    # gets a fresh ticket, and their form must not read as a robot's.
+    began = min(filter(None, [ticket.created_at, ticket.conversation and EmbedTickets.started(site.id, ticket.conversation)]),
+                default=None)
+    too_fast = began and time.time() - began < embed.MIN_FORM_SECONDS
     if str(body.get(embed.HONEYPOT) or "") or too_fast:
         # A robot: thanked like anyone, and nothing is sent.
         log.info("embed form dropped as automated on site %s", site.id)
@@ -455,6 +490,8 @@ async def submit_form(name: str, request: Request, body: dict, ticket: TicketMod
         raise HTTPException(status_code=409, detail="This site has nowhere to send a form yet")
     page = str(body.get("page") or "")[:500]
     consent = definition["consent"]["text"]
+    # How it was given: a ticked box, or words shown above "Start the chat".
+    consent_by = body.get("consent_by") if body.get("consent_by") in embed.CONSENT_BY else "checkbox"
     event = embed.sink_event(
         "form.submitted",
         id=body.get("id"),
@@ -462,7 +499,8 @@ async def submit_form(name: str, request: Request, body: dict, ticket: TicketMod
         page=page if embed.page_origin(page) in (site.origins or []) else "",
         ask_mode=embed.ask_mode(settings),
         fields=fields,
-        consent={"text": consent, "sha256": hashlib.sha256(consent.encode("utf-8")).hexdigest(), "given": bool(consent)},
+        consent={"text": consent, "sha256": hashlib.sha256(consent.encode("utf-8")).hexdigest(), "given": bool(consent),
+                 "by": consent_by},
         chat=chat,
     )
     status = await run_in_threadpool(_post_sink, site.sink_url, site.sink_secret, event)

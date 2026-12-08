@@ -29,6 +29,31 @@ class Transcripts(EmbedCase):
         with get_db() as db:
             return db.query(Chat).filter(Chat.user_id == self.site.user_id).order_by(Chat.created_at, Chat.id).all()
 
+
+    def test_a_kept_chat_holds_the_person_s_words_not_the_filter_s_stand_ins(self):
+        async def filtered(request, form, payer, model):
+            # What the privacy filter does to the model's copy of the messages.
+            for message in form["messages"]:
+                message["content"] = message["content"].replace("Ada", "Vasquez")
+            return ANSWER
+        key = self.ticket(transcript="aiui", conversation="c_1")
+        with mock.patch.object(embed_router, "complete", side_effect=filtered) as completed:
+            self.assertEqual(self.client.post("/api/embed/v1/turn", json=said("c_1", "I am Ada."), headers=key).status_code, 200)
+        self.assertEqual(completed.call_args.args[1]["messages"][-1]["content"], "I am Vasquez.")
+        (chat,) = self.chats()
+        self.assertEqual(chat.chat["messages"][0]["content"], "I am Ada.")
+
+
+    def test_the_frame_learns_only_what_the_filter_caught_in_its_own_words(self):
+        async def filtered(request, form, payer, model):
+            # One stand-in for the person's words, one for the agent's prompt, which the frame must never see.
+            request.state.privacy_table = {"Vasquez": "Rowan", "Okafor": "Prompt Person"}
+            return ANSWER
+        key = self.ticket(transcript="none", conversation="c_1")
+        with mock.patch.object(embed_router, "complete", side_effect=filtered):
+            reply = self.client.post("/api/embed/v1/turn", json=said("c_1", "I'm Rowan."), headers=key)
+        self.assertEqual(reply.json()["private"], ["Rowan"])
+
     def test_aiui_keeps_one_chat_per_conversation_and_replaces_it_each_turn(self):
         key = self.ticket(transcript="aiui", conversation="c_1")
         self.assertEqual(self.turn(key, said("c_1", "hello"))[0].status_code, 200)

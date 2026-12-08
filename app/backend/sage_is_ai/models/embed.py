@@ -138,6 +138,14 @@ class TicketsTable:
                 return None
             return TicketModel.model_validate(row)
 
+    def started(self, site_id: str, conversation: str) -> Optional[int]:
+        """When this conversation's first ticket was minted: a chat re-mints as it goes."""
+        with get_db() as db:
+            first = (db.query(EmbedTicket.created_at)
+                     .filter_by(site_id=site_id, conversation=conversation)
+                     .order_by(EmbedTicket.created_at).first())
+            return first[0] if first else None
+
     def revoke_site(self, site_id: str) -> None:
         with get_db() as db:
             db.query(EmbedTicket).filter_by(site_id=site_id).update({"revoked": True})

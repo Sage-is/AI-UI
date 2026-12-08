@@ -208,3 +208,11 @@ class FormsHelpers(unittest.TestCase):
         self.assertEqual(embed.page_origin("https://Host.example/a?b=1"), "https://host.example")
         self.assertIsNone(embed.page_origin("javascript:alert(1)"))
         self.assertIsNone(embed.page_origin("https://user@host.example/"))
+
+
+class VisitorWords(unittest.TestCase):
+    def test_the_frame_s_note_to_the_model_is_not_the_visitor_s(self):
+        self.assertEqual(embed.visitor_words("[The visitor sent the contact form.]\nA quote?"), "A quote?")
+        self.assertEqual(embed.visitor_words("[their own brackets] stay"), "[their own brackets] stay")
+        self.assertEqual(embed.visitor_words(None), "")
+

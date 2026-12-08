@@ -45,7 +45,7 @@ it ships unstyled until the page is reviewed (docs/contracts/embed.md). #}
       <p><label>When the chat offers the form<br>
         <select name="ask_mode">
           {% for mode in ask_modes %}
-          <option value="{{ mode }}" {% if settings.ask_mode == mode %}selected{% endif %}>{% if mode == "up_front" %}Before the chat starts{% elif mode == "at_intent" %}When the visitor wants a reply, a call or a quote{% elif mode == "at_reward" %}After the agent has helped{% else %}Never in the chat; only a "Contact us" button{% endif %}</option>
+          <option value="{{ mode }}" {% if settings.ask_mode == mode %}selected{% endif %}>{% if mode == "up_front" %}Before the chat: website visitors give their name and email first{% elif mode == "at_intent" %}When the visitor wants a reply, a call or a quote{% elif mode == "at_reward" %}After the agent has helped{% else %}Never in the chat; only a "Contact us" button{% endif %}</option>
           {% endfor %}
         </select></label></p>
     </fieldset>
