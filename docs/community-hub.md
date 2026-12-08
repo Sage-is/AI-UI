@@ -102,7 +102,7 @@ Real code, and none opens community.sage.is.
 - [WE] No provenance (source/origin) field, so a bad item cannot be listed and revoked `TODO.md` card "Community-share leak + dead wiring".
 - No board card yet: install is not admin-only for model, prompt, knowledge; a facilitator can grant those permissions to a group with no admin in it `app/backend/sage_is_ai/routers/groups.py:109-126`; `app/backend/sage_is_ai/utils/facilitator.py:34-38`; `charts/sprig-creator-program/TODO.md:34`.
 - No board card yet: base-model shadowing deletes models; bulk import skips review and POST /sync deletes missing functions; prompt commands are a global first-come namespace and install hardcodes access_control: null `charts/sprig-creator-program/TODO.md:36-38`.
-- No board card yet: CORS_ALLOW_ORIGIN defaults '*'; the UTM registration scheme would send every instance's hostname and version to a public site `charts/sprig-creator-program/TODO.md:39`; the previous version of this page (commit `228b958`, lines 101-117).
+- No board card yet: the UTM registration scheme would send every instance's hostname and version to a public site `charts/sprig-creator-program/TODO.md:39`; the previous version of this page (commit `228b958`, lines 101-117).
 - No board card yet: two `By <author>` links ignore the flag and point to `https://sage.is/m/<username>` `app/src/lib/components/chat/ChatPlaceholder.svelte:115-116`; `app/src/lib/components/chat/Placeholder.svelte:200-202`.
 
 ### Wiring

@@ -882,7 +882,7 @@ rootstock_test:  ## Gate: Rootstock budget, legacy ratchet, and the security tes
 #   test_oci         the Sprig pull's refusals (ORAS's job)
 #   test_runtime_install, test_localhttp   uv commands, the curl replacement
 cut_tests_host:  # Gate: uv command + localhttp unit tests (host, seconds)
-	@cd app/backend && python3 -B -m unittest -q sage_is_ai.utils.test_runtime_install sage_is_ai.utils.test_localhttp
+	@cd app/backend && python3 -B -m unittest -q sage_is_ai.utils.test_runtime_install sage_is_ai.utils.test_localhttp sage_is_ai.utils.test_embed
 
 image_unit_tests: it_build  ## Gate: the 3.2.1 cuts' unit tests, inside the built image
 	@$(CONTAINER_RUNTIME) run --rm --entrypoint python3 $(IMAGE_NAME):$(IMAGE_TAG) -B -m unittest -q \
@@ -895,7 +895,9 @@ image_unit_tests: it_build  ## Gate: the 3.2.1 cuts' unit tests, inside the buil
 		sage_is_ai.routers.test_models_reindex sage_is_ai.routers.test_openai_model_list \
 		sage_is_ai.sprigs.test_vector_reactivate sage_is_ai.utils.test_session_user \
 		sage_is_ai.utils.test_hidden_connections sage_is_ai.sprigs.test_prune_and_evict \
-		sage_is_ai.routers.test_vector_db_status sage_is_ai.routers.test_tinker_node
+		sage_is_ai.routers.test_vector_db_status sage_is_ai.routers.test_tinker_node \
+		sage_is_ai.utils.test_chat_guards sage_is_ai.utils.test_cors sage_is_ai.utils.test_security_headers \
+		sage_is_ai.utils.test_embed sage_is_ai.routers.test_embed sage_is_ai.routers.test_embed_forms sage_is_ai.routers.test_embed_transcripts sage_is_ai.routers.test_embed_self sage_is_ai.routers.test_embed_guards
 
 # tags_annotated — refuse to publish a lightweight v* tag.
 #

@@ -25,6 +25,7 @@ from sage_is_ai.models.models import Models
 from sage_is_ai.utils.plugin import (
     get_function_module_from_cache,
 )
+from sage_is_ai.utils.chat_guards import allowed_tool_ids
 from sage_is_ai.utils.tools import get_tools
 
 from sage_is_ai.env import SRC_LOG_LEVELS, GLOBAL_LOG_LEVEL
@@ -222,7 +223,12 @@ async def generate_function_chat_completion(
     }
     extra_params["__tools__"] = get_tools(
         request,
-        tool_ids,
+        allowed_tool_ids(
+            tool_ids,
+            user,
+            models.get(form_data["model"], None),
+            request.app.state.config.TOOL_SERVER_CONNECTIONS,
+        ),
         user,
         {
             **extra_params,

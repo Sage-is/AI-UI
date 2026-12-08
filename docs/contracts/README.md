@@ -6,7 +6,7 @@ This page is the charter. Trellis and Tinker.Click link here and keep no copy. I
 
 | Product | Role | Owns | Never owns |
 | --- | --- | --- | --- |
-| AI-UI | The door, and the node | Sign-in, the privacy filter, model calls, credits, Spaces | Customer records, a second app builder |
+| AI-UI | The door, and the node | Sign-in, the privacy filter, model calls, credits, Spaces, the embeddable chat | Customer records (one exception, decision 11), a second app builder |
 | Trellis | The record | The append-only record with proof, scopes, the loop, verification | A user list, a provider key |
 | Tinker.Click | The workshop | The app format, the bridge, the builder, the library, the gallery | Customer records, provider keys, identity |
 
@@ -25,14 +25,17 @@ Off a box, Tinker.Click runs as it does today, with its own sign-in, keys and no
 7. **Sign-in stays small.** A sibling sends the person to AI-UI, gets a one-time code back, and asks AI-UI server to server who that is. No JWT verification by siblings, no shared signing key, no separate identity server.
 8. **The node work lands upstream.** Tinker.Click already ships a "Sage.is AI-UI account" node type. The work that makes it answer goes to Tinker's repo by pull request, never to a fork.
 9. **It just works, and a remix never breaks it.** Stock screens need no setup. A remixed screen sits beside the stock one, which stays one click away. A broken remix cannot erase or rewrite the record: its writes are claims, and the record is append-only.
+10. **One chat, built in AI-UI (2026-12-07).** Any site shows it with one script tag, through the `embed` contract. Trellis is the first host; our own sites and other people's follow. A host's tools run in the host, as the person. A tool that changes something waits for a tap in the host's own page.
+11. **A site's admin chooses who keeps a chat (2026-12-07).** The host keeps it, AI-UI keeps it, or nobody does, set per site and agent. This amends the roles table: AI-UI holds a customer's words only when a site's admin picks the `aiui` mode. The first default is the host.
 
-## The four contracts
+## The contracts
 
 | Contract | Owner | Promise | Written where |
 | --- | --- | --- | --- |
 | `sign-in` | AI-UI | A sibling learns who a person is by asking AI-UI, and gets a credential for calls made as that person. Its guards: a secret per sibling when it redeems a code, a redirect allow-list, a `state` value, codes that work once, sign-out that reaches every sibling, and a path for desktop and phone clients. | `sign-in.md` in this folder, not yet written |
 | `gateway` | AI-UI | Every model call goes through `/api/chat/completions`, never the raw routes. | [federation.md](../federation.md) |
 | `node` | Tinker.Click | The server a Tinker client signs in to. On a box, AI-UI answers `/v1/auth/*` and `/v1/model-login` itself, and forwards `/v1/rpc/*` to Tinker's server. `/v1/model-login` answers since 2026-11-17, behind `ENABLE_TINKER_NODE` ([federation.md](../federation.md)); the rest is not built. | Tinker's `docs/SERVER.md` |
+| `embed` | AI-UI | Any site shows AI-UI's chat with one script tag. The site says who the person is and what they are looking at, and runs its own tools as that person. AI-UI keeps the agent's prompt, makes the model call through the privacy filter and writes a receipt. Its guards: a secret per site, short tickets that open only the embed routes, a frame only the site's origins may show, tools in MCP's shapes, and cards the host page applies on a real click. | [embed.md](embed.md), version 1. Public mode answers since 2026-12-07, behind `ENABLE_EMBED`; hosts with tools come next. |
 | `bridge` | Tinker.Click | A built app runs in a sandboxed frame with no network of its own, but its scripts, styles and fonts may load from public CDNs. It holds no key. Everything else crosses `window.tinker`: `ask`, `storage`, `connector`, `tinker.fetch` to any address once the person allows it, and on the desktop files and `run`. On a box, an app that uses a connector gets no `tinker.fetch` and no CDN. | Tinker's `core/prompts/blocks/tinker-bridge.md` |
 
 ## Security rules

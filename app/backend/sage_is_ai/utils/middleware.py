@@ -68,6 +68,7 @@ from sage_is_ai.utils.misc import (
     prepend_to_first_user_message_content,
     convert_logit_bias_input_to_json,
 )
+from sage_is_ai.utils.chat_guards import allowed_tool_ids
 from sage_is_ai.utils.tools import get_tools
 from sage_is_ai.privacy import hooks as privacy
 from sage_is_ai.utils.filter import (
@@ -1382,6 +1383,9 @@ async def process_chat_payload(request, form_data, user, metadata, model):
 
     tools_dict = {}
 
+    tool_ids = allowed_tool_ids(
+        tool_ids, user, model, request.app.state.config.TOOL_SERVER_CONNECTIONS
+    )
     if tool_ids:
         tools_dict = get_tools(
             request,

@@ -164,6 +164,10 @@ To send a file's whole text instead of the matching parts, add `context: "full"`
 | 503 | Knowledge-base routes are not ready because the vector-chroma Sprig is missing. | Ask an admin to install the vector-chroma Sprig. |
 | 200 with an `error` field | File processing failed even though the HTTP request succeeded. | Read the error in the reply and correct the file or request. |
 
+## Calling from a web page on another site
+
+A server, a script or `curl` can call the API from anywhere. A web page served from another address cannot, unless the box names that address: the browser blocks the call. An admin sets `CORS_ALLOW_ORIGIN=https://app.example.com` in the box's `.env` (several addresses are separated by `;`) and restarts. A bare `*` allows every site, but then calls carry a key only, never a browser login.
+
 ## See every route
 
 Open `$SAGE_URL/docs` in a browser. It lists every route with its fields, and you can try each one there. `/openapi.json` holds the same list for code generators. Account → API keys links to it too.

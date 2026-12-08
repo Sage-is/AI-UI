@@ -32,6 +32,25 @@ class EngineTest(unittest.TestCase):
             {h.rule for h in hits}, {"phone", "email", "postal_ca", "card"}
         )
 
+    def test_a_name_given_in_an_introduction_is_replaced_and_comes_back(self):
+        said = "Hi, I am Jane Example. Email jane@example.org. This is Ada from Acme, call me Bob, please."
+        out, hits = pseudonymize(said, self.rules, self.mapper)
+        for real in ("Jane Example", "Ada", "Bob", "jane@example.org"):
+            self.assertNotIn(real, out)
+        self.assertIn("Hi, I am ", out)  # only the name goes, never the words around it
+        self.assertIn(" from Acme, call me ", out)
+        self.assertIn("name_intro", {h.rule for h in hits})
+        self.assertEqual(reverse(out, self.mapper.reverse_table()), said)
+
+    def test_a_capitalised_word_that_is_not_a_name_stays(self):
+        for said in ("I am Interested in Sage.", "I am Sure.", "This is Sage.", "I am looking for help.",
+                     "Hello! This is great.", "Is it Monday? I'm Not sure."):
+            self.assertEqual(pseudonymize(said, self.rules, self.mapper)[0], said, said)
+
+    def test_the_introduction_detector_switches_off(self):
+        off = rules_from_config({"detectors": {"name_intro": False}})
+        self.assertIn("Jane Example", pseudonymize("I am Jane Example.", off, self.mapper)[0])
+
     def test_literal_rules_and_hints_catch_names_and_streets(self):
         rules = self.rules + [Rule("surname", "literal", "Silva", category="surname")]
         out, _ = pseudonymize(

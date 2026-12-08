@@ -1,0 +1,32 @@
+{# One site's spend (pages/sites_panel.py render_receipts). Plain HTML until reviewed. #}
+<section data-cy="site-receipts">
+  {% if site is none %}
+  <p>No such site. <a href="{{ base }}">Back to the sites</a></p>
+  {% else %}
+  <h2>{{ site.name }} <small>({{ site.id }})</small></h2>
+  <p><a href="{{ base }}">Back to the sites</a></p>
+  <h3>Credits per day, last two weeks</h3>
+  {% if days %}
+  <table data-cy="site-receipts-days">
+    <thead><tr><th>Day (UTC)</th><th>Calls</th><th>Credits</th><th>Of the cap</th></tr></thead>
+    <tbody>
+      {% for day, calls, credits in days %}
+      <tr><td>{{ day }}</td><td>{{ calls }}</td><td>{{ credits }}</td><td>{% if site.daily_cap %}{{ (100 * credits // site.daily_cap) }}%{% else %}no cap{% endif %}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>No spend in the last two weeks.</p>
+  {% endif %}
+  <h3>The last {{ receipts | length }} model calls</h3>
+  <table data-cy="site-receipts-calls">
+    <thead><tr><th>When (UTC)</th><th>Agent</th><th>Who</th><th>Model</th><th>In</th><th>Out</th><th>Credits</th><th>State</th></tr></thead>
+    <tbody>
+      {% for when, receipt in receipts %}
+      <tr><td>{{ when }}</td><td>{{ receipt.agent_id }}</td><td>{{ receipt.actor }}</td><td>{{ receipt.model or "" }}</td>
+        <td>{{ receipt.prompt_tokens }}</td><td>{{ receipt.completion_tokens }}</td><td>{{ receipt.credits }}</td><td>{{ receipt.state }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
