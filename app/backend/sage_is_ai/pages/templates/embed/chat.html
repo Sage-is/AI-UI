@@ -1,26 +1,39 @@
 <!doctype html>
-{# The chat frame (docs/contracts/embed.md). Plain HTML on purpose: it ships
-unstyled until the page is reviewed, and its Content-Security-Policy lets it
-load nothing from another origin. The one script holds the ticket in memory. #}
-<html lang="en">
+{# The chat frame (docs/contracts/embed.md). It looks like AI-UI's own chat:
+the visitor's words in a bubble on the right, the agent's answers beside its
+picture, a rounded box to write in. startr.style props do the look; embed/chat.css
+holds only what props cannot say. The Content-Security-Policy lets it load
+nothing from another origin. The one script holds the ticket in memory.
+Written for a narrow panel first; opened on its own, it centres one column. #}
+<html lang="en"{% if theme %} data-theme="{{ theme }}"{% endif %}{% if brand %} style="{{ brand }}"{% endif %}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Chat</title>
+  <link rel="stylesheet" href="{{ kit }}" integrity="{{ kit_integrity }}">
+  <link rel="stylesheet" href="{{ sheet }}">
 </head>
-<body>
-  <main data-cy="embed-chat">
-    <h1 id="agent" data-cy="embed-agent">Chat</h1>
-    <p id="subject" data-cy="embed-subject"></p>
-    <ol id="log" data-cy="embed-log" aria-live="polite"></ol>
-    <p id="working" data-cy="embed-working" role="status"></p>
-    <form id="say" data-cy="embed-say" hidden>
-      <label for="text">Your message</label>
-      <textarea id="text" name="text" rows="3" maxlength="4000" required></textarea>
-      <button name="send" type="submit" data-cy="embed-send">Send</button>
+<body style="--h:100dvh; --d:flex; --fd:column; --bgc:var(--background); --c:var(--text-main); --lh:1.5">
+  <main data-cy="embed-chat" style="--d:flex; --fd:column; --fx:1; --minh:0; --w:100%; --maxw:48rem; --m:0 auto">
+    <header id="bar" data-cy="embed-bar" style="--d:flex; --ai:center; --g:.65rem; --p:.75rem 1rem; border-bottom:1px solid var(--border)">
+      <img id="face" src="{{ mark }}" alt="" width="32" height="32" style="--w:2rem; --h:2rem; --radius:999px; object-fit:cover; flex:none">
+      <div style="--minw:0">
+        <h1 id="agent" data-cy="embed-agent" style="--size:1rem; --weight:700; --lh:1.25; --m:0">Chat</h1>
+        <p id="subject" data-cy="embed-subject" style="--size:.78rem; --c:var(--text-muted); --m:0; --ws:nowrap; --of:hidden; text-overflow:ellipsis"></p>
+      </div>
+    </header>
+    <ol id="log" data-cy="embed-log" aria-live="polite" style="--pos:relative; --fx:1; --minh:0; --ofy:auto; --m:0; --p:1rem; --d:flex; --fd:column; --g:1rem; list-style:none"></ol>
+    <form id="say" data-cy="embed-say" hidden style="--d:flex; --ai:flex-end; --g:.5rem; --m:0 .75rem .75rem; --p:.3rem .3rem .3rem 1rem; --radius:1.5rem; border:1px solid var(--border); --bgc:var(--background)">
+      <label for="text" data-sr>Your message</label>
+      <textarea id="text" name="text" rows="1" maxlength="4000" required placeholder="Write a message"
+                style="flex:1; width:auto; margin:0; padding:.5rem 0; border:0; background:transparent; color:inherit; font:inherit; line-height:1.4; resize:none; box-shadow:none; outline:none; max-height:9rem"></textarea>
+      <button name="send" type="submit" data-cy="embed-send" aria-label="Send" disabled
+              style="flex:none; display:grid; place-items:center; width:2.25rem; height:2.25rem; margin:0; padding:0; border:0; border-radius:999px; background:var(--text-main); color:var(--background); box-shadow:none">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+      </button>
     </form>
-    <noscript>This chat needs JavaScript.</noscript>
+    <noscript><p style="--p:1rem">This chat needs JavaScript.</p></noscript>
   </main>
   <script type="application/json" id="embed-config">{{ config | safe }}</script>
   <script src="{{ script }}" defer></script>

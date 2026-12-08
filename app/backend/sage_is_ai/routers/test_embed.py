@@ -294,7 +294,7 @@ class Embed(EmbedCase):
     def test_the_session_names_the_agent_and_never_its_prompt(self):
         reply = self.client.get("/api/embed/v1/session", headers=self.ticket(tools=[READ], subject={"ref": "lead:42", "title": "Lead: A", "card": "private"}))
         data = reply.json()
-        self.assertEqual(data["agent"], {"id": self.team, "name": "Guide", "greeting": "Hi."})
+        self.assertEqual(data["agent"], {"id": self.team, "name": "Guide", "greeting": "Hi.", "image": embed_router.MARK})
         self.assertEqual((data["tools"], data["subject"]), (["get_lead"], {"ref": "lead:42", "title": "Lead: A"}))
         self.assertNotIn("SECRET PROMPT", reply.text)
 
@@ -309,6 +309,21 @@ class Embed(EmbedCase):
         self.assertNotIn("st_", reply.text)
         self.assertEqual(self.client.get("/embed/v1/chat?site=nope").status_code, 404)
         self.assertEqual(self.client.get(f"/embed/v1/chat?site={self.site_id}&agent=</script>").text.count("</script>"), 2)
+
+    def test_the_frame_wears_the_kit_in_the_host_s_light_or_dark(self):
+        page = self.client.get(f"/embed/v1/chat?site={self.site_id}&theme=dark")
+        self.assertIn('<html lang="en" data-theme="dark"', page.text)
+        self.assertIn('integrity="sha384-', page.text)
+        self.assertIn("style-src-attr 'unsafe-inline'", page.headers["content-security-policy"])
+        odd = self.client.get(f"/embed/v1/chat?site={self.site_id}&theme=%22onload%3D")
+        self.assertIn('<html lang="en">', odd.text)
+
+    def test_only_an_inline_picture_stands_for_the_agent(self):
+        inline = "data:image/png;base64,iVBORw0KGgo="
+        meta = lambda url: types.SimpleNamespace(meta=types.SimpleNamespace(profile_image_url=url))
+        self.assertEqual(embed_router._picture(meta(inline)), inline)
+        for elsewhere in ("https://evil.example/a.png", "/static/favicon.png", "data:image/svg+xml;base64,PHN2Zz4=", None):
+            self.assertEqual(embed_router._picture(meta(elsewhere)), embed_router.MARK)
 
     def test_the_loader_is_served_as_a_script(self):
         reply = self.client.get("/embed/v1/loader.js")

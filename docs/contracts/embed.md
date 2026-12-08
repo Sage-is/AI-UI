@@ -83,7 +83,8 @@ A public visitor's session carries a `notice`: who runs the chat, the model that
 
 ## The frame and the loader
 
-- `GET /embed/v1/chat?site=<id>&agent=<id>&mode=chat|form` is the frame. It answers `Content-Security-Policy: frame-ancestors` with the site's origins, so no other site can frame it. An unknown site is a 404.
+- `GET /embed/v1/chat?site=<id>&agent=<id>&mode=chat|form&theme=light|dark` is the frame. It answers `Content-Security-Policy: frame-ancestors` with the site's origins, so no other site can frame it. An unknown site is a 404.
+- The frame looks like AI-UI's own chat, in startr.style: the visitor's words in a bubble, the agent's answers beside its picture, with their Markdown drawn from text nodes (paragraphs, lists, code, bold, italics, links that show their host). `theme` matches the host page; with none, the frame follows the visitor's setting. Its policy allows style attributes, for the kit's props, and nothing else from another origin. The agent's picture travels only as an inline image; any other address shows the box's mark.
 - `GET /embed/v1/loader.js` is the loader. Another site loads `GET /embed/v1/loader-<version>.js` with `integrity` and `crossorigin="anonymous"`: the version is the first 16 hex digits of the loader's SHA-384, the file is cached for good, and any other version is a 404. The Sites page's snippet carries both. A host may also serve its own copy.
 - The loader reads its settings from its own script tag:
 
@@ -96,9 +97,11 @@ A public visitor's session carries a `notice`: who runs the chat, the model that
 | `data-mode` | `chat` or `form` |
 | `data-inline` | A selector to draw into, in place of the floating button |
 | `data-position`, `data-label`, `data-panel-id` | `left` or `right`; the button's words; an id for the panel, so the host can name it |
+| `data-title` | The panel's heading until the frame names its agent |
+| `data-theme` | `light` or `dark`. Absent, the loader reads the page's own `data-theme`, then the colour the page paints |
 
 - The page marks what the person is looking at with one element: `<div hidden data-sage-subject="<signed marker>" data-sage-subject-ref="lead:42" data-sage-subject-title="Lead: A. Example">`. The host signs the marker; nobody else can make one. The loader reads it again whenever the page changes it. The marker stays in the host page: the frame gets the `ref` and the `title` only.
-- The loader draws no look of its own. A host styles `[data-sage-chat-button]`, `[data-sage-chat-panel]` and `[data-sage-card]`, and moves the button with `--sage-chat-inset` and `--sage-chat-bottom`. The button sits above the page's own layers; a host with layers that must cover it sets `--sage-chat-z`. The page hears `sage:chat` when the panel opens or closes, and may call `SageChat.open()`, `close()` and `ask(ref, text)`.
+- The loader draws AI-UI's look on any page: a pill button, a panel with a header (the agent's name, what the page is about, a close button) and tap cards. Its rules double their selectors so a page's own button and paragraph rules cannot reach them, and they load as a constructed sheet, which a page's `style-src` policy allows. A host recolours the button with `--sage-chat-accent` and `--sage-chat-on-accent`, restyles `[data-sage-chat-button]`, `[data-sage-chat-panel]` and `[data-sage-card]` with stronger rules, and moves the button with `--sage-chat-inset` and `--sage-chat-bottom`. The button sits above the page's own layers; a host with layers that must cover it sets `--sage-chat-z`. The page hears `sage:chat` when the panel opens or closes, and may call `SageChat.open()`, `close()` and `ask(ref, text)`.
 - A button with `data-sage-ask="<ref>"` opens the chat on that item. A button with `data-sage-form="<name>"` opens it on that form.
 
 ## AI-UI's own pages
@@ -136,12 +139,12 @@ Every message is `{"sage": "chat", "v": 1, "type", "id", "re", "body"}`, at most
 | `mcp` | One MCP `tools/call` request |
 | `ui.call` | `{"name": "navigate" or "highlight", "arguments"}` |
 | `transcript` | One finished turn, in the `host` mode |
-| `state` | `{"open", "busy", "unread"}` |
+| `state` | `{"open", "busy", "unread"}`, and `title`, the agent's name, once it is known |
 | `close` | The person closed the chat |
 
 | From the loader | Body |
 | --- | --- |
-| `init` | The loader's capabilities, the mode, the subject's `ref` and `title`, `tickets` (`host` when the page has a ticket endpoint, else `public`), and `page`, the page's address without its query |
+| `init` | The loader's capabilities, the mode, the subject's `ref` and `title`, `tickets` (`host` when the page has a ticket endpoint, else `public`), `page`, the page's address without its query, and `chrome`: `panel` when the loader draws the header, so the frame shows none, or `inline` |
 | `ticket` | `{"ticket", "expires_at"}` |
 | `subject` | The new `ref` and `title`, after the page changed |
 | `mcp` | The MCP answer, with any `card` reduced to its id and state |

@@ -61,7 +61,11 @@ from fastapi import Request
 
 from sage_is_ai.env import PAGES_RELOAD_DIRS, VERSION
 
-__all__ = ["render_page", "asset_url"]
+__all__ = ["render_page", "asset_url", "brand_props", "KIT_HREF", "KIT_INTEGRITY"]
+
+# The vendored startr.style release every no-build page and the chat frame load.
+KIT_HREF = "/static/vendor/startr.style/1.5.0/style.css"
+KIT_INTEGRITY = "sha384-FkECkbET5+CiYC0S6ZEMR/7Fw2/RUYw58TWhsNi/NYKrS7c55s2ZdWOoKZfxaXxC"
 
 
 def asset_url(filename: str) -> str:
@@ -169,6 +173,29 @@ def _css_color(value) -> str:
     return v if v and _CSS_COLOR.match(v) else ""
 
 
+def brand_props(request: Request) -> str:
+    """The admin's branding colours as custom properties ("--primary:#123;…"), or "".
+
+    Mirrored from the SPA's $lib/utils/branding.ts: same props, same rule,
+    change one, change both. An active theme Sprig™ wins: while
+    SPRIG_ACTIVE_THEME names one, branding colours step back. Every value
+    passes `_css_color`, so the string is safe in a style element or attribute.
+    """
+    cfg = getattr(request.app.state, "config", None)
+    if cfg is None or str(getattr(cfg, "SPRIG_ACTIVE_THEME", "") or "").strip():
+        return ""
+    branding = getattr(cfg, "BRANDING", None)
+    b = branding if isinstance(branding, dict) else {}
+    primary = _css_color(b.get("primary_color"))
+    accent = _css_color(b.get("accent_color"))
+    decls = []
+    if primary:
+        decls += [f"--primary:{primary}", "--links:var(--primary)", "--button-hover:var(--primary)"]
+    if accent:
+        decls.append(f"--secondary:{accent}")
+    return ";".join(decls)
+
+
 def _self_chat(request: Request) -> tuple[str, str]:
     """The Sage chat on AI-UI's own pages: the page's marker and the loader.
 
@@ -242,29 +269,12 @@ def render_page(
         for s in scripts
     )
 
-    # Admin branding colors, mirrored from the SPA's $lib/utils/branding.ts —
-    # same props, same rule, change one, change both. An active theme Sprig™
-    # wins: while SPRIG_ACTIVE_THEME names one, branding colors step back and
-    # the branding panel offers the prune. The var() re-declarations restore
+    # Admin branding colors (brand_props). While a theme Sprig™ is active the
+    # branding panel offers the prune. The var() re-declarations restore
     # Startr.Style's own cascade in case a sheet severed it with literals; the
     # framework's color-mix recipes re-resolve — no color math here.
-    brand_style = ""
-    cfg = request.app.state.config
-    if not str(cfg.SPRIG_ACTIVE_THEME or "").strip():
-        b = cfg.BRANDING if isinstance(cfg.BRANDING, dict) else {}
-        primary = _css_color(b.get("primary_color"))
-        accent = _css_color(b.get("accent_color"))
-        decls = []
-        if primary:
-            decls += [
-                f"--primary:{primary}",
-                "--links:var(--primary)",
-                "--button-hover:var(--primary)",
-            ]
-        if accent:
-            decls.append(f"--secondary:{accent}")
-        if decls:
-            brand_style = f"\n  <style>:root{{{';'.join(decls)}}}</style>"
+    brand = brand_props(request)
+    brand_style = f"\n  <style>:root{{{brand}}}</style>" if brand else ""
     sub = (
         f'<p style="--size:.8rem; --op:.65; --m:.25rem 0 0">{escape(subheading)}</p>'
         if subheading
@@ -281,7 +291,7 @@ def render_page(
        The vendored 1.5.0 release with its integrity hash (3.3.0): no third-party
        request on a page load, and a swapped file fails closed. Layout that must
        not break stays in pages.css. See the EGRESS note in this module's docstring. -->
-  <link rel="stylesheet" href="/static/vendor/startr.style/1.5.0/style.css" integrity="sha384-FkECkbET5+CiYC0S6ZEMR/7Fw2/RUYw58TWhsNi/NYKrS7c55s2ZdWOoKZfxaXxC" />
+  <link rel="stylesheet" href="{KIT_HREF}" integrity="{KIT_INTEGRITY}" />
   <link rel="stylesheet" href="{escape(asset_url("pages.css"), quote=True)}" />{brand_style}
 </head>
 <!-- Authored mobile-first: base values are the phone case, and a suffix appears

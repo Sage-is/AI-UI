@@ -15,11 +15,18 @@
 	var MAX_BYTES = 64 * 1024;
 
 	var log = document.getElementById('log');
-	var working = document.getElementById('working');
 	var form = document.getElementById('say');
 	var input = form.elements.text;
+	var bar = document.getElementById('bar');
 	var heading = document.getElementById('agent');
 	var about = document.getElementById('subject');
+	var face = document.getElementById('face');
+	var mark = face.getAttribute('src'); // the box's own mark, until the agent's picture is known
+
+	// Opened on its own with no theme from a host: the visitor's light or dark.
+	if (!document.documentElement.dataset.theme && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+		document.documentElement.dataset.theme = 'dark';
+	}
 
 	var port = null;
 	var host = { capabilities: {}, tickets: 'public', framed: window.parent !== window };
@@ -41,31 +48,196 @@
 	var sent = {}; // form name -> true once sent
 	var kept = []; // the words on screen, sent with a form so the chat stands in for its message
 	var held = null; // a form "Contact us" asked for, drawn once the visitor has said what they need
+	var pending = null; // the "Thinking…" row while a turn runs
+	if (host.framed) bar.hidden = true; // until the host says it draws no header of its own
 
-	/* ---- the page ---- */
+	/* ---- the page: AI-UI's chat, drawn from text ---- */
 
-	function line(role, text) {
-		var item = document.createElement('li');
-		item.setAttribute('data-role', role);
-		var who = document.createElement('strong');
-		who.textContent = role === 'user' ? 'You' : role === 'assistant' ? (session ? session.agent.name : 'Agent') : 'Note';
-		var said = document.createElement('p');
-		said.textContent = text;
-		item.appendChild(who);
-		item.appendChild(said);
-		if (role === 'user' || role === 'assistant') kept.push({ role: role, text: String(text) });
-		log.appendChild(item);
-		item.scrollIntoView({ block: 'end' });
+	// The look is startr.style props, set through the style object (embed/chat.css has the rest).
+	function styled(node, props) {
+		node.style.cssText = props;
+		return node;
+	}
+
+	function element(tag, text) {
+		var node = document.createElement(tag);
+		if (text) node.textContent = text;
+		return node;
+	}
+
+	function unseen(text) {
+		var label = element('span', text);
+		label.setAttribute('data-sr', '');
+		return label;
+	}
+
+	function picture() {
+		var img = element('img');
+		img.alt = '';
+		img.width = img.height = 28;
+		img.src = (session && session.agent.image) || mark;
+		return styled(img, '--w:1.75rem; --h:1.75rem; --radius:999px; --mt:.1rem; object-fit:cover; flex:none');
+	}
+
+	// A new row goes above the "Thinking…" row, and the log follows it down.
+	function add(item, top) {
+		if (pending && pending.parentNode === log && item !== pending) log.insertBefore(item, pending);
+		else log.appendChild(item);
+		log.scrollTop = top ? item.offsetTop - 8 : log.scrollHeight;
 		return item;
 	}
 
+	var NOTE = '--as:center; --maxw:92%; --ta:center; --size:.78rem; --lh:1.45; --c:var(--text-muted)';
+
+	function noted(item, text) {
+		item.setAttribute('data-role', 'note');
+		styled(item, NOTE);
+		item.replaceChildren(unseen('Note: '), document.createTextNode(text));
+		return item;
+	}
+
+	function line(role, text) {
+		var item = element('li');
+		item.setAttribute('data-role', role);
+		if (role === 'user') {
+			styled(item, '--as:flex-end; --maxw:85%; --p:.5rem .9rem; --radius:1.25rem; --ws:pre-wrap; overflow-wrap:anywhere; ' +
+				'--bgc:color-mix(in srgb, var(--text-main) 7%, var(--background))');
+			item.appendChild(unseen('You: '));
+			item.appendChild(document.createTextNode(text));
+		} else if (role === 'assistant') {
+			styled(item, '--d:flex; --g:.6rem; --ai:flex-start');
+			var body = styled(element('div'), '--minw:0; --fx:1; overflow-wrap:anywhere');
+			body.appendChild(styled(element('strong', session ? session.agent.name : 'Agent'), '--d:block; --size:.8rem; --mb:.15rem'));
+			var said = element('div');
+			said.setAttribute('data-md', '');
+			said.appendChild(markdown(text));
+			body.appendChild(said);
+			item.appendChild(picture());
+			item.appendChild(body);
+		} else {
+			noted(item, text);
+		}
+		if (role === 'user' || role === 'assistant') kept.push({ role: role, text: String(text) });
+		return add(item);
+	}
+
+	/* An answer's Markdown: paragraphs, lists, code, bold, italics and links. Built
+	 * from text nodes, never parsed as HTML, so nothing in an answer runs or loads. */
+	var BULLET = /^\s*([-*•+]|\d{1,3}[.)])\s+/;
+	var FENCE = /^\s*```/;
+	var HEADING = /^\s{0,3}#{1,6}\s+(.*)$/;
+
+	function markdown(source) {
+		var out = document.createDocumentFragment();
+		var lines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
+		var i = 0;
+		while (i < lines.length) {
+			var now = lines[i];
+			if (!now.trim()) { i++; continue; }
+			if (FENCE.test(now)) {
+				var code = [];
+				for (i++; i < lines.length && !FENCE.test(lines[i]); i++) code.push(lines[i]);
+				i++; // the closing fence
+				out.appendChild(element('pre')).appendChild(element('code', code.join('\n')));
+				continue;
+			}
+			var heading = HEADING.exec(now);
+			if (heading) {
+				inline(out.appendChild(element('p')).appendChild(element('strong')), heading[1]);
+				i++;
+				continue;
+			}
+			if (BULLET.test(now)) {
+				var list = element(/^\s*\d/.test(now) ? 'ol' : 'ul');
+				for (; i < lines.length && BULLET.test(lines[i]); i++) inline(list.appendChild(element('li')), lines[i].replace(BULLET, ''));
+				out.appendChild(list);
+				continue;
+			}
+			var para = [];
+			for (; i < lines.length && lines[i].trim() && !BULLET.test(lines[i]) && !FENCE.test(lines[i]) && !HEADING.test(lines[i]); i++) {
+				para.push(lines[i].trim());
+			}
+			inline(out.appendChild(element('p')), para.join('\n'));
+		}
+		return out;
+	}
+
+	// **bold**, `code`, [words](https://…) and *italics*. Underscores stay as typed: tool names have them.
+	var INLINE = /\*\*([^*\n]+?)\*\*|`([^`\n]+)`|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|\*([^\s*][^*\n]*?)\*/g;
+
+	// Bold and italics hold code and links too ("**`flag`**"); their own text has no asterisk, so this ends.
+	function inline(parent, text) {
+		var pattern = new RegExp(INLINE.source, 'g');
+		var at = 0;
+		var match;
+		while ((match = pattern.exec(text))) {
+			words(parent, text.slice(at, match.index));
+			if (match[1] !== undefined) inline(parent.appendChild(element('strong')), match[1]);
+			else if (match[2] !== undefined) parent.appendChild(element('code', match[2]));
+			else if (match[3] !== undefined) parent.appendChild(link(match[3], match[4]));
+			else inline(parent.appendChild(element('em')), match[5]);
+			at = pattern.lastIndex;
+		}
+		words(parent, text.slice(at));
+		return parent;
+	}
+
+	function words(parent, text) {
+		text.split('\n').forEach(function (part, n) {
+			if (n) parent.appendChild(element('br'));
+			if (part) parent.appendChild(document.createTextNode(part));
+		});
+	}
+
+	// A link opens in a new tab and shows where it goes.
+	function link(text, href) {
+		var url;
+		try { url = new URL(href); } catch (error) { return document.createTextNode(text); }
+		var bit = document.createDocumentFragment();
+		var anchor = element('a', text);
+		anchor.href = url.href;
+		anchor.target = '_blank';
+		anchor.rel = 'noopener noreferrer';
+		bit.appendChild(anchor);
+		bit.appendChild(styled(element('small', ' (' + url.host + ')'), '--c:var(--text-muted)'));
+		return bit;
+	}
+
+	// What the agent is doing, as a row with its picture and three dots; empty removes it.
 	function status(text) {
-		working.textContent = text || '';
+		if (!text) {
+			if (pending) pending.remove();
+			pending = null;
+			return;
+		}
+		if (!pending) {
+			pending = styled(element('li'), '--d:flex; --g:.6rem; --ai:center; --size:.82rem; --c:var(--text-muted)');
+			pending.setAttribute('data-role', 'working');
+			pending.setAttribute('data-cy', 'embed-working');
+			var dots = element('span');
+			dots.setAttribute('data-dots', '');
+			dots.setAttribute('aria-hidden', 'true');
+			dots.append(element('span'), element('span'), element('span'));
+			pending.append(picture(), dots, element('span'));
+			log.appendChild(pending);
+		}
+		pending.lastChild.textContent = text;
+		log.scrollTop = log.scrollHeight;
+	}
+
+	// The send button wakes once there is something to send.
+	function ready() {
+		form.elements.send.disabled = busy || !input.value.trim();
+	}
+
+	function grow() {
+		input.style.height = 'auto';
+		input.style.height = Math.min(input.scrollHeight, 144) + 'px';
 	}
 
 	function setBusy(now) {
 		busy = now;
-		form.elements.send.disabled = now;
+		ready();
 		tell('state', { open: visible, busy: now, unread: !visible && !now && messages.length > 0 });
 	}
 
@@ -117,6 +289,8 @@
 			host.tickets = body.tickets === 'host' ? 'host' : 'public';
 			host.page = typeof body.page === 'string' ? body.page.slice(0, 500) : '';
 			if (body.mode === 'form') mode = 'form';
+			// A host that draws its own header says so; the chat then shows none.
+			bar.hidden = body.chrome === 'panel';
 			show(body.subject);
 			start();
 		},
@@ -265,11 +439,14 @@
 			session = data;
 			heading.textContent = data.agent.name;
 			document.title = data.agent.name;
+			if (data.agent.image) face.src = data.agent.image;
+			// The host's header shows the agent's name.
+			tell('state', { open: visible, busy: busy, unread: false, title: data.agent.name });
 			status('');
 			var first = Object.keys(data.forms || {})[0];
 			if (mode === 'form') {
 				// Form mode: the form alone, and no chat.
-				if (!drawForm(first)) status('This site has no form yet.');
+				if (!drawForm(first)) line('note', 'This site has no form yet.');
 				return;
 			}
 			if (data.notice) line('note', data.notice);
@@ -282,7 +459,8 @@
 			}
 			if (later) { asked(later); later = null; }
 		}).catch(function (error) {
-			status('This chat cannot start: ' + error.message);
+			status('');
+			line('note', 'This chat cannot start: ' + error.message);
 		});
 	}
 
@@ -380,29 +558,30 @@
 		}).join('');
 	}
 
-	function element(tag, text) {
-		var node = document.createElement(tag);
-		if (text) node.textContent = text;
-		return node;
-	}
-
 	// "Contact us": once the visitor has said what they need, the page offers the form.
 	// They open it when they are ready; the chat goes on either way.
 	function offer(name) {
 		var spec = session && session.forms ? session.forms[name] : null;
 		if (!spec || sent[name]) return;
-		var item = element('li');
+		var item = styled(element('li'), '--pl:2.35rem');
 		item.setAttribute('data-role', 'offer');
-		var button = element('button', 'Leave your details for a reply');
+		var button = styled(element('button', 'Leave your details for a reply'), PILL);
 		button.type = 'button';
 		button.addEventListener('click', function () {
 			item.remove();
 			drawForm(name);
 		});
 		item.appendChild(button);
-		log.appendChild(item);
-		item.scrollIntoView({ block: 'end' });
+		add(item);
 	}
+
+	// Plain properties on controls: the kit's own rules for buttons and fields outrank its props.
+	var PILL = 'margin:0; padding:.45rem 1rem; border:1px solid var(--border); border-radius:999px; background:var(--background); ' +
+		'color:var(--text-main); font:inherit; font-size:.85rem; font-weight:600; line-height:1.3; white-space:normal; box-shadow:none';
+	var SOLID = 'align-self:flex-start; margin:0; padding:.55rem 1.25rem; border:0; border-radius:999px; background:var(--text-main); ' +
+		'color:var(--background); font:inherit; font-weight:600; line-height:1.3; box-shadow:none';
+	var FIELD = 'display:block; width:100%; box-sizing:border-box; margin:0; padding:.55rem .75rem; border:1px solid var(--border); ' +
+		'border-radius:.65rem; background:var(--background); color:var(--text-main); font:inherit; font-weight:400; box-shadow:none';
 
 	function drawForm(name) {
 		var spec = session && session.forms ? session.forms[name] : null;
@@ -410,9 +589,10 @@
 		var submission = id(); // one per form drawn, so a retry is the same submission
 		var item = element('li');
 		item.setAttribute('data-role', 'form');
-		var box = element('form');
+		var box = styled(element('form'), '--d:flex; --fd:column; --g:.8rem; --p:1rem; --radius:1rem; border:1px solid var(--border); ' +
+			'--bgc:var(--background); --size:.9rem');
 		box.setAttribute('data-form', name);
-		box.appendChild(element('h2', spec.title));
+		box.appendChild(styled(element('h2', spec.title), '--size:1rem; --weight:700; --m:0'));
 		// In a chat the visitor already said what they need, and the chat travels with the form.
 		var fields = spec.fields.filter(function (field) { return mode === 'form' || field.name !== 'message'; });
 		fields.forEach(function (field) {
@@ -424,10 +604,11 @@
 			if (field.type === 'email') input.autocomplete = 'email';
 			if (field.type === 'tel') input.autocomplete = 'tel';
 			if (field.name === 'name') input.autocomplete = 'name';
-			var label = element('label', field.label + (field.required ? ' (required)' : ''));
-			label.appendChild(element('br'));
+			if (field.type === 'checkbox') styled(input, 'margin:0 .5rem 0 0');
+			else styled(input, FIELD);
+			var label = styled(element('label', field.label + (field.required ? ' (required)' : '')), '--d:flex; --fd:column; --g:.3rem; --weight:600; --size:.82rem');
 			label.appendChild(input);
-			box.appendChild(element('p')).appendChild(label);
+			box.appendChild(label);
 		});
 		// A field people never see. A robot fills it in, and its form goes nowhere.
 		var trap = element('input');
@@ -444,24 +625,25 @@
 			consent.type = 'checkbox';
 			consent.name = 'consent';
 			consent.required = true;
-			var agree = element('label');
+			styled(consent, 'margin:.1rem 0 0; flex:none');
+			var agree = styled(element('label'), '--d:flex; --g:.55rem; --ai:flex-start; --size:.82rem; --lh:1.45');
 			agree.appendChild(consent);
-			agree.appendChild(document.createTextNode(' ' + spec.consent.text));
-			box.appendChild(element('p')).appendChild(agree);
+			agree.appendChild(element('span', spec.consent.text));
+			box.appendChild(agree);
 		}
 		if (/^https?:\/\//.test(spec.privacy_url || '')) {
-			var link = element('a', 'Privacy notice (' + new URL(spec.privacy_url).host + ')');
-			link.href = spec.privacy_url;
-			link.target = '_blank';
-			link.rel = 'noopener noreferrer';
-			box.appendChild(element('p')).appendChild(link);
+			var notice = element('a', 'Privacy notice (' + new URL(spec.privacy_url).host + ')');
+			notice.href = spec.privacy_url;
+			notice.target = '_blank';
+			notice.rel = 'noopener noreferrer';
+			box.appendChild(styled(element('p'), '--m:0; --size:.8rem')).appendChild(notice);
 		}
-		if (mode !== 'form') box.appendChild(element('p', 'This chat is sent with your details.'));
-		var button = element('button', spec.submit_label || 'Send');
+		if (mode !== 'form') box.appendChild(styled(element('p', 'This chat is sent with your details.'), '--m:0; --size:.8rem; --c:var(--text-muted)'));
+		var button = styled(element('button', spec.submit_label || 'Send'), SOLID);
 		button.type = 'submit';
-		var said = element('p');
+		var said = styled(element('p'), '--m:0; --size:.82rem; --c:var(--text-muted)');
 		said.setAttribute('role', 'status');
-		box.appendChild(element('p')).appendChild(button);
+		box.appendChild(button);
 		box.appendChild(said);
 		box.addEventListener('submit', function (event) {
 			event.preventDefault();
@@ -480,8 +662,7 @@
 				});
 			}).then(function (data) {
 				sent[name] = true;
-				item.setAttribute('data-role', 'note');
-				item.replaceChildren(element('strong', 'Note'), element('p', 'Your details were sent. ' + (data.thanks || 'Thank you.')));
+				noted(item, 'Your details were sent. ' + (data.thanks || 'Thank you.'));
 				// The model hears that the form was sent, and nothing that was in it.
 				notes.push('The visitor sent the ' + name + ' form.');
 				if (gated) { gated = false; form.hidden = false; }
@@ -492,8 +673,7 @@
 			});
 		});
 		item.appendChild(box);
-		log.appendChild(item);
-		item.scrollIntoView({ block: 'end' });
+		add(item, true);
 		var focus = box.querySelector('input, textarea');
 		if (focus && visible) focus.focus();
 		return true;
@@ -528,7 +708,19 @@
 		event.preventDefault();
 		var words = input.value;
 		input.value = '';
+		grow();
 		say(words);
+		ready();
+	});
+
+	input.addEventListener('input', function () {
+		grow();
+		ready();
+	});
+
+	// Escape closes the chat; the host page hides its panel.
+	document.addEventListener('keydown', function (event) {
+		if (event.key === 'Escape' && host.framed) tell('close');
 	});
 
 	input.addEventListener('keydown', function (event) {

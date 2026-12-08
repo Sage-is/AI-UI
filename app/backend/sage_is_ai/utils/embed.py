@@ -145,9 +145,15 @@ def origins(values) -> list[str]:
 
 
 def frame_ancestors(site_origins) -> str:
-    """The frame page's `Content-Security-Policy`: only the site's own pages may frame it."""
+    """The frame page's `Content-Security-Policy`: only the site's own pages may frame it.
+
+    Style attributes are allowed because startr.style's props live in them. The
+    frame never parses outside markup (an answer goes in as text), and images,
+    fonts and requests stay on this box, so a style can send nothing away.
+    """
     return (
-        "default-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; "
+        "default-src 'self'; img-src 'self' data:; connect-src 'self'; style-src 'self'; "
+        "style-src-attr 'unsafe-inline'; base-uri 'none'; form-action 'self'; "
         "frame-ancestors " + (" ".join(site_origins) if site_origins else "'none'")
     )
 

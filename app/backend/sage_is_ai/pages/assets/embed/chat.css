@@ -1,0 +1,128 @@
+/* The chat frame (pages/templates/embed/chat.html): only what inline props cannot say.
+ * startr.style props on the markup, and on what chat.js draws, do the layout and
+ * the look. This sheet holds states, the visually hidden label, the Markdown an
+ * answer carries, and motion. */
+
+/* A prop's display must never show a node the script hid. */
+[hidden] {
+  display: none !important;
+}
+
+[data-sr] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The writing box shows the focus its text area gives up. */
+#say:focus-within {
+  border-color: var(--text-muted);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
+#text::placeholder {
+  color: var(--text-muted);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--text-main);
+  outline-offset: 2px;
+}
+
+#log {
+  scrollbar-width: thin;
+}
+
+[data-form] p:empty {
+  display: none;
+}
+
+/* Markdown in the agent's answers (chat.js builds it from text nodes). */
+[data-md] > * {
+  margin: 0;
+}
+
+[data-md] > * + * {
+  margin-top: 0.6em;
+}
+
+[data-md] ul,
+[data-md] ol {
+  padding-inline-start: 1.25rem;
+}
+
+[data-md] li + li {
+  margin-top: 0.2em;
+}
+
+[data-md] code {
+  padding: 0.1em 0.35em;
+  border-radius: 0.35rem;
+  background: color-mix(in srgb, var(--text-main) 8%, transparent);
+  color: inherit;
+  font-size: 0.88em;
+}
+
+[data-md] pre {
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.6rem;
+  background: color-mix(in srgb, var(--text-main) 6%, transparent);
+  color: inherit;
+  overflow-x: auto;
+}
+
+[data-md] pre code {
+  padding: 0;
+  background: none;
+}
+
+[data-md] a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* "Thinking…": three dots beside the agent's picture. */
+[data-dots] span {
+  display: inline-block;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-right: 0.2rem;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.3;
+  animation: sage-dot 1.2s infinite ease-in-out;
+}
+
+[data-dots] span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+[data-dots] span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes sage-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+
+  40% {
+    opacity: 0.9;
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-dots] span {
+    animation: none;
+    opacity: 0.6;
+  }
+}

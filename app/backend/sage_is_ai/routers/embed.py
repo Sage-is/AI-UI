@@ -44,7 +44,7 @@ from sage_is_ai.models.models import Models
 from sage_is_ai.models.sites import SiteModel, Sites, public_refusal
 from sage_is_ai.models.users import Users
 from sage_is_ai.pages import ASSETS_DIR
-from sage_is_ai.pages.shell import asset_url
+from sage_is_ai.pages.shell import KIT_HREF, KIT_INTEGRITY, asset_url, brand_props
 from sage_is_ai.pages.templates import render
 from sage_is_ai.utils import embed
 from sage_is_ai.utils.auth import bearer_security, get_verified_user
@@ -268,7 +268,7 @@ async def session(ticket: TicketModel = Depends(_ticket)):
         notice = (f"{site.name} runs this chat with Sage.is AI. Answers come from the "
                   f"{getattr(agent, 'base_model_id', None) or agent.id} model. Please keep private details out of it.")
     return {
-        "agent": {"id": agent.id, "name": agent.name, "greeting": str(settings.get("greeting") or "")},
+        "agent": {"id": agent.id, "name": agent.name, "greeting": str(settings.get("greeting") or ""), "image": _picture(agent)},
         "notice": notice,
         "transcript": ticket.transcript,
         "ask_mode": embed.ask_mode(settings),
@@ -475,8 +475,21 @@ async def submit_form(name: str, request: Request, body: dict, ticket: TicketMod
 # ---- the frame and the loader ----
 
 
+# The box's own mark, as AI-UI's chat shows beside an agent with no picture.
+MARK = "/static/icons/favicon.png"
+PICTURE = re.compile(r"data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+")
+
+
+def _picture(agent) -> str:
+    """The agent's picture when it travels inline (the frame loads nothing from
+    elsewhere); any other address falls back to the box's mark."""
+    url = str(getattr(getattr(agent, "meta", None), "profile_image_url", "") or "")
+    return url if len(url) <= 300_000 and PICTURE.fullmatch(url) else MARK
+
+
 @router.get("/embed/v1/chat", response_class=HTMLResponse)
-async def frame(site: str = "", agent: str = "", mode: str = "chat", _on: None = Depends(_enabled)):
+async def frame(request: Request, site: str = "", agent: str = "", mode: str = "chat", theme: str = "",
+                _on: None = Depends(_enabled)):
     found = Sites.get(site)
     if found is None or not found.is_active:
         raise HTTPException(status_code=404)
@@ -491,6 +504,13 @@ async def frame(site: str = "", agent: str = "", mode: str = "chat", _on: None =
         # `</` cannot end the data block early: JSON never needs a raw "<".
         config=json.dumps(config).replace("<", "\\u003c"),
         script=asset_url("embed/chat.js"),
+        sheet=asset_url("embed/chat.css"),
+        kit=KIT_HREF,
+        kit_integrity=KIT_INTEGRITY,
+        # The host page's light or dark, so the chat matches it; none means the visitor's own.
+        theme=theme if theme in ("light", "dark") else "",
+        brand=brand_props(request),
+        mark=MARK,
     )
     return HTMLResponse(
         page,
