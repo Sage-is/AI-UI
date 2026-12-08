@@ -62,7 +62,8 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [ ] [WE] S9 our own sites: the loader on sage.is, web Tinker and AI-UI's no-build pages, each with an agent
   - [ ] [WE] S10 other people's sites: daily caps with alarms, per-IP limits, proof-of-work on minting, a kill switch, a versioned loader with SRI, domain proof, `tools/embed-conformance/`, `examples/embed-host/`
   - [ ] [WE] S11 to S13, waiting: AI-UI as an MCP client with OAuth (needs Trellis's code flow); the OAuth provider and `routers/mcp.py` (needs the team's sign-in decision); the gateway transport and streaming (needs Rootstock F2/F3)
-  - [ ] [MANUALLY] Push `feature/sage-chat`: held, because the repo is public and S0 fixes defects still live on deployed boxes; release or deploy first, or say push
+  - [ ] [WE] Go live as 3.4.0 under the embargo (2026-12-08): build on the Mac, copy to try.sage.is, sage.startr.cloud and the School S and School B boxes, then publish within 60 min; run sheet SilverBullet `Plans/aiui-go-live`
+  - [ ] [WE] Then move AI-UI to the twin system: daily work in a private in-house repo, one snapshot per release in `Sage-is/AI-UI`, the embargo lane (FR-050 to FR-055); its own plan and session
   - [ ] [MANUALLY] Review each plain page before styling; create the Trellis agents; decide the sign-in shape with the team (explainer at SilverBullet `Plans/sign-in-plain-words`)
   - [ ] [MANUALLY] After the merge: regenerate `KANBAN.canvas`; the branch leaves it untouched
 
