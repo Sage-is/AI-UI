@@ -29,15 +29,15 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [x] [WE] Write the guide; point `docs/README.md` at it; move `API-examples.md` to `docs/archive/`; re-point `routers/openai.py`, `test_raw_proxy.py` and two research notes
   - [ ] [MANUALLY] Try the curl steps against a box with a real key, then commit
 
-- [ ] **Bugs riding in 3.3.0: fourteen small fixes through one re-gate** #bug (picked 2026-11-05 with Alexander; plan `~/.claude/plans/tingly-exploring-peach.md`)
+- [x] **Bugs riding in 3.3.0: fourteen small fixes through one re-gate** #bug (picked 2026-11-05 with Alexander; plan `~/.claude/plans/done/tingly-exploring-peach.md`)
   - [x] [WE] Chat path, one fixture each: `data: [DONE]` ends the stream; `nonlocal model_id`; the two-message title; the dead `features.web_search` branch; a `◁think▷` fixture case
   - [x] [WE] Sprigs and routers: pruning Tika or Docling resets the engine; an evicted Sprig says so; three `F811` handler names; knowledge answers a real 503, diagnostics shows `vector_db_ready`
   - [x] [WE] Svelte: code fences readable in the composer; unique `SensitiveInput` ids; the models panel stays mounted on save; one `loadModels` helper for the 36 token-first `getModels` calls
   - [x] [WE] Re-pinned `wolfi-base` (scan: 0 HIGH, 0 CRITICAL); `gauntlet_full`, `upgrade_gate` 20/0, `rootstock_test` 90 OK green 2026-11-05; logs `~/.local/share/ai-ui/gates-3.3.0/picks-*`
   - [x] [WE] Found by `upgrade_gate`: its and `sprig-lifecycle.sh`'s self-heal matched only "session expired"; a busy database answers 503 "try again in a moment" since 2026-11-02; both retry it now
-  - [ ] [MANUALLY] Commit with 3.3.0: run sheet `Plans/ai-ui-3.3.0-release`, its own group
+  - [x] [MANUALLY] Commit with 3.3.0: run sheet `~/.claude/plans/done/ai-ui-3.3.0-release.md`, its own group Done: inside `v3.3.0`, in the path groups rather than its own.
 
-- [ ] **`.env` takes a real key or a `bw:` stub, and an env-only LLM connection keeps the key out of the DB** #security (2026-11-04)
+- [x] **`.env` takes a real key or a `bw:` stub, and an env-only LLM connection keeps the key out of the DB** #security (2026-11-04)
   - [x] [MANUALLY] OpenRouter dev key in the vault: `openrouter-aiui-dev`
   - [x] [WE] Makefile: run targets pass secrets by name (`-e NAME`), never by value, and run under `sage-secret` when `.env` holds a `bw:` stub (`VAULT_REFS`, `VAULT`; `PARSE_BY_SHELL` keeps a quoted `WEBUI_SECRET_KEY` the same key); before, `make try_sage_start` printed `TRY_SAGE_LLM_API_KEY` (proven against HEAD), and `dev`/`it_run` print `WEBUI_SECRET_KEY` when set
   - [x] [WE] `restore_backup_start.sh`: values already in the environment win over `/app/.env`, as python-dotenv does
@@ -45,7 +45,7 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [x] [WE] Proven 2026-11-04: a quoted stub resolved through `sage-secret`, the container kept it over `/app/.env`, the connection registered, and OpenRouter `/key` answered 200 with a credit limit
   - [x] [MANUALLY] Guard autoenv and add the `SAGE_LLM_*` lines to `.env`: done by 2026-11-05 (`~/.bash_profile:24` skips autoenv when `$CLAUDECODE` is set; `.env` holds both lines)
   - [x] [WE] Fix found by `runtime_tests` 2026-11-05: the bare `export` expanded `VAULT` for every recipe, so with a stub in `.env` no target built where `sage-secret` is missing; `unexport VAULT PARSE_BY_SHELL VAULT_REFS`
-  - [ ] [MANUALLY] Commit with 3.3.0: run sheet `Plans/ai-ui-3.3.0-release`, step 1.3 (the Makefile half rides in 1.8)
+  - [x] [MANUALLY] Commit with 3.3.0: run sheet `~/.claude/plans/done/ai-ui-3.3.0-release.md`, step 1.3 (the Makefile half rides in 1.8) Done: `b9630f1` and `d60a45f`, inside `v3.3.0`.
 
 - [ ] **Left over from the Trellis-first pause** (moved out of the pause card, 2026-11-02; that card is in `docs/completed-todos.md`)
   - [ ] [MANUALLY] The tap's step-2 commit and push (the ai-ui formula follows AI-UI releases); this board's commit
@@ -53,10 +53,10 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
 
 - [ ] **Rootstock: a clean-room Django core at about a seventh of today's code, strangled in surface by surface** #rootstock (Alexander, 2026-10-23; rewrite approved 2026-10-24; on `develop`, forward only): plan `~/.claude/plans/silverbullet/rootstock-platypus.md`; F0 (3.3.0) fixes 18 security bugs where they live
   - Held 2026-11-03 (Alexander): F1 starts once 3.3.0 ships, one phase per release; the Workshop apps tab left F5 on 2026-11-12 and now frames web Tinker (card "Workshop apps tab: frames web Tinker")
-  - [ ] [MANUALLY] Release and deploy 3.3.0 by run sheet `Plans/ai-ui-3.3.0-release` (everything in the tree ships, decided 2026-11-05; gates green 2026-11-05); then the steps below
+  - [x] [MANUALLY] Release and deploy 3.3.0 by run sheet `~/.claude/plans/done/ai-ui-3.3.0-release.md` (everything in the tree ships, decided 2026-11-05; gates green 2026-11-05); then the steps below Done 2026-11-06: tag `v3.3.0`, live on both apps.
     - [ ] [MANUALLY] Tell both box owners (the note says the hole "is closed")
     - [ ] [MANUALLY] Rotate `WEBUI_SECRET_KEY` and `PRIVACY_KEY` on both apps and the try.sage.is admin password (dry run clean 2026-11-06); the backup remote's B2 key moved to Backlog card "Rotate the B2 key that 3.2.x printed into sage.startr.cloud's start log" (2026-11-06)
-    - [ ] [MANUALLY] Bump the tap formula
+    - [x] [MANUALLY] Bump the tap formula Done: homebrew-apps `573bb77` (2026-11-06).
     - Why the order: 3.2.2 still prints the remote config at start and hands the key to Sprig children, so a rotation before the deploy re-leaks the new values. Prepared 2026-10-24: `~/.local/share/ai-ui/rotation/rotate-3.3.0-secrets.sh` (dry run, then `--go`; README beside it) mints the box-owned keys into the vault and pushes them with `cr-deploy ensure`; it refuses anything below 3.3.0; the B2 key and the demo's provider keys are created by hand and put into the vault first; try.sage.is persona links die with the rotation, so the seed now applies an env-supplied persona password
   - [ ] [WE] Then `docs/rootstock/design.md`; OpenAPI capture and goldens from the 3.2.1 image; the parity runner
   - [ ] [WE] F1 (3.4.0): the seam, pass-through; the ten congestion fixes (card "Congestion" in Bugs); consistent backups; `make stream_load` with an asyncio mock provider
@@ -112,7 +112,7 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [ ] [WE] Code blocks start collapsed for everyone, the line count rising as the code streams; "Always Collapse Code Blocks" defaults on and becomes the opt-out
   - [ ] [WE] Found while mapping: the auto-open fires on every streamed token, so a panel closed mid-stream reopens; `AddServerModal.svelte` passes `(token, url)` to `getToolServerData(url)`, so a direct-server verify fetches the token
   - [ ] [WE] Specs first: two HTML blocks (largest shown, Preview picks), a collapsed block whose count rises, a `dummy-tool` URL that draws no request
-  - [ ] [MANUALLY] Release 3.3.1: `make patch_release`, then section 2 of run sheet `Plans/ai-ui-3.3.0-release`, with `BUILDX_BUILDER=colima-build`
+  - [ ] [MANUALLY] Release 3.3.1: `make patch_release`, then section 2 of run sheet `~/.claude/plans/done/ai-ui-3.3.0-release.md`, with `BUILDX_BUILDER=colima-build`
   - Later: a hint when someone types `dummy-tool` into a tool server URL field, saying it is never contacted
 
 - [ ] **Client-side turns for one-on-one chats: the browser runs the turn, the gateway relays and always finishes the call** #rootstock #perf (Alexander, 2026-11-03): plan section "Client-side turns for one-on-one chats", beside the gateway contract
@@ -566,11 +566,21 @@ The external November commitment is signage and materials only, so it imposes **
 
 _Items deferred to a later planning cycle. Move here from TODO when deprioritized._
 
+- [ ] **Full Tinker node on AI-UI: desktop and web Tinker keep sign-in, library and model on the instance** (Alexander, 2026-11-21): today desktop Tinker's library sits on `app.tinker.click`, and the `/v1/model-login` route (S10) is on develop only, not in 3.3.0
+  - [ ] [WE] Release the S10 node route; boxes on 3.3.0 cannot be web Tinker's node until then
+  - [ ] [WE] Map what desktop Tinker asks of its node (`/v1/health`, sign-in, library) against upstream's server; specs first
+  - Why: Trellis card "Tinker on a live Trellis, through that instance's AI-UI" puts real records in Tinker
+
 - [ ] **Realistic fake details in the privacy filter, starting with email** #privacy (Alexander, 2026-11-12): an opt-in shape on domains we own; today `privacy/shapes.py` makes `p<8 hex>@example.invalid`, which reads as fake
   - [ ] [MANUALLY] Decide: register one or two domains for stand-ins, or keep a few on hand; each gets a null MX (RFC 7505), so mail sent to a stand-in bounces
   - [ ] [WE] Specs first: a realistic stand-in still reverses in streamed tool-call arguments, and never equals a real value in the map
   - [ ] [WE] A panel switch beside the detectors; `example.invalid` stays the default
   - Found in web Tinker's slice 0 (2026-11-12): phones already read real (`514-555-3668`, same area code), emails do not
+
+- [ ] **Web Tinker's prompts reach the model with names and streets unmasked** #privacy (found 2026-11-18, S12): only regex detectors run (`privacy/rules.py:35-43`); surnames and streets are masked only as caller hints (`hint_rules`, `rules.py:137`), and Tinker sends none
+  - S12's sentence carried a street, a surname and an email; `privacy_map` gained 2 email rows, none for `42 Harbour Street` or `Whitfield`
+  - [ ] Decide: hints from Tinker's side (it knows Trellis's contacts), a name/street detector in AI-UI, or a line on the node's terms saying only patterns are masked
+  - [ ] [WE] Spec first for the pick: a surname and a street in a `tinker-build` prompt come back as `privacy_map` rows
 
 - [ ] **Rotate the B2 key that 3.2.x printed into sage.startr.cloud's start log** #ops #security (Alexander, 2026-11-06): deferred to the backup ops work; Syncthing carries the backups meanwhile
   - Why it can wait: 3.3.0, live on both apps since 2026-11-06, no longer prints the rclone config or hands the environment to Sprig children; the 3.3.0 rotation run leaves `RCLONE_CONFIG_B2_ACCOUNT` and `RCLONE_CONFIG_B2_KEY` as they are. The release card called this the urgent half (the August cluster compromise)
@@ -631,6 +641,12 @@ _Items deferred to a later planning cycle. Move here from TODO when deprioritize
 ---
 
 ## Bugs
+
+- [ ] **`ai-ui start` and `update` skip the first backup, drop the restart policy, and start empty beside old data** #bug #security (found 2026-11-24, School S cutover): three gaps in `cli/ai-ui`; the box's run sheet works around all three until 3.3.1
+  - [ ] [WE] Spec, then `cli/ai-ui:309`: a first start backs up when the volume already holds `webui.db`; drop the container check, since the Python already skips a missing database
+  - [ ] [WE] Spec, then `cli/ai-ui:354`: `docker run` gets `--restart unless-stopped`, so `update` keeps it and a reboot brings Sage back
+  - [ ] [WE] Spec, then before `docker run`: refuse when `$VOLUME` is missing and an old-named volume (`sage-is-ai`, `open-webui`, `sage-open-webui`) exists, unless `--fresh`; an empty instance behind a tunnel makes its first sign-up admin (`routers/auths.py:704`)
+  - Specs go in `cli/tests/test_ai_ui.py`. Fresh-start prompt: "Read the `ai-ui start` card in TODO.md Bugs, write its three specs in cli/tests/test_ai_ui.py, then fix cli/ai-ui."
 
 - [ ] **The privacy filter misses a stand-in the model reformats** #bug #privacy (found 2026-11-13, plan session 1): the model wrote `tel:4505550163` for the stand-in `450-555-0163`; the visible text came back real, the link kept the fake, and the next call made a stand-in of the stand-in (`4505552202`)
   - Cause: `privacy/engine.py:175-179` `reverse` matches each fake literally
