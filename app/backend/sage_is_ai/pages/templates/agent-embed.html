@@ -39,7 +39,7 @@ it ships unstyled until the page is reviewed (docs/contracts/embed.md). #}
       {% for field in contact_fields %}
       <p><label><input type="checkbox" name="contact_fields" value="{{ field.name }}" {% if field.name in asked %}checked{% endif %} {% if field.name == "email" %}disabled{% endif %}> {{ field.label }}</label></p>
       {% endfor %}
-      <p><label>Consent line, shown beside a box the visitor ticks<br><textarea name="consent" rows="3" cols="60" maxlength="1000">{{ (contact or {}).get('consent', {}).get('text', '') }}</textarea></label></p>
+      <p><label>Consent line. Visitors tick a box beside it; on the form before the chat it shows as words above "Start the chat"<br><textarea name="consent" rows="3" cols="60" maxlength="1000">{{ (contact or {}).get('consent', {}).get('text', '') }}</textarea></label></p>
       <p><label>Privacy notice address<br><input name="privacy_url" type="url" value="{{ (contact or {}).get('privacy_url', '') }}" size="50"></label></p>
       <p><label>Thanks, shown after the form is sent<br><input name="thanks" value="{{ (contact or {}).get('thanks', '') }}" maxlength="500" size="60"></label></p>
       <p><label>When the chat offers the form<br>
@@ -48,6 +48,8 @@ it ships unstyled until the page is reviewed (docs/contracts/embed.md). #}
           <option value="{{ mode }}" {% if settings.ask_mode == mode %}selected{% endif %}>{% if mode == "up_front" %}Before the chat: website visitors give their name and email first{% elif mode == "at_intent" %}When the visitor wants a reply, a call or a quote{% elif mode == "at_reward" %}After the agent has helped{% else %}Never in the chat; only a "Contact us" button{% endif %}</option>
           {% endfor %}
         </select></label></p>
+      <p><label>Heading of the form before the chat. Leave it empty to show "{{ up_front_default }}".<br>
+        <input name="up_front_title" value="{{ settings.up_front_title or '' }}" maxlength="60" size="40" placeholder="{{ up_front_default }}" data-cy="agent-embed-up-front-title"></label></p>
     </fieldset>
     <p><button type="submit" data-cy="agent-embed-save">Save</button></p>
   </form>

@@ -608,7 +608,7 @@
 		var box = styled(element('form'), '--d:flex; --fd:column; --g:.8rem; --p:1rem; --radius:1rem; border:1px solid var(--border); ' +
 			'--bgc:var(--background); --size:.9rem');
 		box.setAttribute('data-form', name);
-		box.appendChild(styled(element('h2', spec.title), '--size:1rem; --weight:700; --m:0'));
+		box.appendChild(styled(element('h2', first ? session.up_front_title || spec.title : spec.title), '--size:1rem; --weight:700; --m:0'));
 		// In a chat the visitor already said what they need, and the chat travels with the form.
 		var fields = spec.fields.filter(function (field) { return mode === 'form' || field.name !== 'message'; });
 		fields.forEach(function (field) {

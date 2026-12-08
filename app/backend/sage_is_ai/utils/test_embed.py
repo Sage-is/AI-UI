@@ -66,6 +66,10 @@ class DisplayName(unittest.TestCase):
         self.assertEqual(embed.display_name({}, "Trellis client"), "Trellis client")
         self.assertEqual(len(embed.display_name({"display_name": "x" * 500}, "")), embed.DISPLAY_NAME_MAX)
 
+    def test_the_form_before_the_chat_is_headed_before_we_chat_unless_the_page_says_otherwise(self):
+        self.assertEqual(embed.up_front_title({}), "Before we chat")
+        self.assertEqual(embed.up_front_title({"up_front_title": "  Say \n hello "}), "Say hello")
+
 
 class Minting(unittest.TestCase):
     def test_tools_are_cut_to_the_contracts_shape(self):

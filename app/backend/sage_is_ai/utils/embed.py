@@ -306,10 +306,22 @@ def forms_of(settings: dict) -> dict:
 DISPLAY_NAME_MAX = 60
 
 
+UP_FRONT_TITLE = "Before we chat"
+
+
+def one_line(value, fallback: str) -> str:
+    """A short label from the Embed page: one line, at most DISPLAY_NAME_MAX characters, else the fallback."""
+    return " ".join(str(value or "").split())[:DISPLAY_NAME_MAX] or fallback
+
+
 def display_name(settings: dict, fallback: str) -> str:
     """The name the chat shows: the embed page's own when set, else the Workshop name."""
-    name = " ".join(str(settings.get("display_name") or "").split())[:DISPLAY_NAME_MAX]
-    return name or fallback
+    return one_line(settings.get("display_name"), fallback)
+
+
+def up_front_title(settings: dict) -> str:
+    """The heading of the form a website visitor fills in before the chat."""
+    return one_line(settings.get("up_front_title"), UP_FRONT_TITLE)
 
 
 def ask_mode(settings: dict) -> str:

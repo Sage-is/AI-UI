@@ -273,6 +273,7 @@ async def session(ticket: TicketModel = Depends(_ticket)):
         "notice": notice,
         "transcript": ticket.transcript,
         "ask_mode": embed.ask_mode(settings),
+        "up_front_title": embed.up_front_title(settings),
         "forms": embed.forms_of(settings),
         "tools": [tool["name"] for tool in ticket.tools or []],
         "ui": ticket.ui or [],

@@ -31,7 +31,7 @@ def render_agent_embed(request: Request, agent_id: str, *, message: str = "") ->
     if agent is None:
         return render("agent-embed.html", base=BASE, agent=None, message="No such agent.")
     settings = {
-        "enabled": False, "kind": "team", "display_name": "", "greeting": "", "transcript": "host",
+        "enabled": False, "kind": "team", "display_name": "", "up_front_title": "", "greeting": "", "transcript": "host",
         "max_tokens": 1024, "credit_multiplier": 1, "require_filter": True, "ask_mode": "never",
         **(agent.meta.model_dump().get("embed") or {}),
     }
@@ -39,7 +39,7 @@ def render_agent_embed(request: Request, agent_id: str, *, message: str = "") ->
     return render(
         "agent-embed.html", base=BASE, agent=agent, settings=settings,
         system=agent.params.model_dump().get("system") or "",
-        kinds=embed.KINDS, modes=embed.TRANSCRIPTS, ask_modes=embed.ASK_MODES,
+        kinds=embed.KINDS, modes=embed.TRANSCRIPTS, ask_modes=embed.ASK_MODES, up_front_default=embed.UP_FRONT_TITLE,
         contact=contact, contact_fields=embed.CONTACT_FIELDS,
         asked={field["name"] for field in (contact or {}).get("fields", [])} or {"name", "email", "message"},
         sites=[site.id for site in Sites.all() if agent.id in site.agents],
@@ -72,7 +72,8 @@ async def save_agent_embed(request: Request, form) -> str:
         "ask_mode": form.get("ask_mode") if form.get("ask_mode") in embed.ASK_MODES else "never",
         "enabled": form.get("enabled") == "on",
         "kind": form.get("kind") if form.get("kind") in embed.KINDS else "team",
-        "display_name": embed.display_name({"display_name": form.get("display_name")}, ""),
+        "display_name": embed.one_line(form.get("display_name"), ""),
+        "up_front_title": embed.one_line(form.get("up_front_title"), ""),
         "greeting": str(form.get("greeting") or "").strip()[:500],
         "transcript": form.get("transcript") if form.get("transcript") in embed.TRANSCRIPTS else "host",
         "max_tokens": _number(form.get("max_tokens"), 1024, 64, 4096),
