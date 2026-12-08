@@ -18,6 +18,8 @@ it ships unstyled until the page is reviewed (docs/contracts/embed.md). #}
         <option value="{{ kind }}" {% if settings.kind == kind %}selected{% endif %}>{% if kind == "team" %}A site's own team, signed in there{% elif kind == "client" %}A site's clients, through a private link{% else %}Anyone who visits (public){% endif %}</option>
         {% endfor %}
       </select></label></p>
+    <p><label>Name shown in the chat. Leave it empty to show "{{ agent.name }}", the name in the Workshop.<br>
+      <input name="display_name" value="{{ settings.display_name or '' }}" maxlength="60" size="40" placeholder="{{ agent.name }}" data-cy="agent-embed-display-name"></label></p>
     <p><label>Greeting<br><input name="greeting" value="{{ settings.greeting }}" maxlength="500" size="60"></label></p>
     <p><label>Who keeps a conversation, unless the site asks otherwise<br>
       <select name="transcript">

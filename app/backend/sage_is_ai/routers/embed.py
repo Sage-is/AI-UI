@@ -268,7 +268,7 @@ async def session(ticket: TicketModel = Depends(_ticket)):
         notice = (f"{site.name} runs this chat with Sage.is AI. Answers come from the "
                   f"{getattr(agent, 'base_model_id', None) or agent.id} model. Please keep private details out of it.")
     return {
-        "agent": {"id": agent.id, "name": agent.name, "greeting": str(settings.get("greeting") or ""), "image": _picture(agent)},
+        "agent": {"id": agent.id, "name": embed.display_name(settings, agent.name), "greeting": str(settings.get("greeting") or ""), "image": _picture(agent)},
         "notice": notice,
         "transcript": ticket.transcript,
         "ask_mode": embed.ask_mode(settings),

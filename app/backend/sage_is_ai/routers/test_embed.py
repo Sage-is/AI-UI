@@ -298,6 +298,15 @@ class Embed(EmbedCase):
         self.assertEqual((data["tools"], data["subject"]), (["get_lead"], {"ref": "lead:42", "title": "Lead: A"}))
         self.assertNotIn("SECRET PROMPT", reply.text)
 
+    def test_the_chat_shows_the_embed_page_s_name_when_one_is_set(self):
+        found = Models.get_model_by_id(self.team)
+        meta = found.meta.model_dump()
+        meta["embed"]["display_name"] = "Sage.is guide"
+        Models.update_model_by_id(self.team, ModelForm(id=self.team, base_model_id=found.base_model_id, name=found.name,
+                                                       meta=meta, params=found.params.model_dump()))
+        data = self.client.get("/api/embed/v1/session", headers=self.ticket()).json()
+        self.assertEqual(data["agent"]["name"], "Sage.is guide")
+
     def test_only_the_sites_own_pages_may_frame_the_chat(self):
         reply = self.client.get(f"/embed/v1/chat?site={self.site_id}&agent={self.team}")
         self.assertEqual(reply.status_code, 200)

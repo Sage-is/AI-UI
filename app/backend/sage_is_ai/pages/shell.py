@@ -218,7 +218,7 @@ def _self_chat(request: Request) -> tuple[str, str]:
     chat = (f'\n  <script defer src="/embed/v1/loader.js" data-site="{escape(site.id, quote=True)}" '
             f'data-agent="{escape(site.agents[0], quote=True)}" data-aiui="{box}" '
             f'data-ticket-url="/api/embed/v1/self/tickets" data-position="right" '
-            f'data-label="Ask Sage" data-title="Sage"></script>')
+            f'data-label="Ask Sage.is AI" data-title="Sage.is guide"></script>')
     return marker, chat
 
 

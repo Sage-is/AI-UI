@@ -302,6 +302,15 @@ def forms_of(settings: dict) -> dict:
     return {name: form for name, form in kept.items() if form}
 
 
+DISPLAY_NAME_MAX = 60
+
+
+def display_name(settings: dict, fallback: str) -> str:
+    """The name the chat shows: the embed page's own when set, else the Workshop name."""
+    name = " ".join(str(settings.get("display_name") or "").split())[:DISPLAY_NAME_MAX]
+    return name or fallback
+
+
 def ask_mode(settings: dict) -> str:
     return settings.get("ask_mode") if settings.get("ask_mode") in ASK_MODES else "never"
 

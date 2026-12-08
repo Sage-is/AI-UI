@@ -59,6 +59,14 @@ class Origins(unittest.TestCase):
         self.assertTrue(embed.frame_ancestors([]).endswith("frame-ancestors 'none'"))
 
 
+class DisplayName(unittest.TestCase):
+    def test_the_embed_name_wins_and_an_empty_one_falls_back(self):
+        self.assertEqual(embed.display_name({"display_name": "  Sage.is \n guide "}, "Trellis client"), "Sage.is guide")
+        self.assertEqual(embed.display_name({"display_name": "   "}, "Trellis client"), "Trellis client")
+        self.assertEqual(embed.display_name({}, "Trellis client"), "Trellis client")
+        self.assertEqual(len(embed.display_name({"display_name": "x" * 500}, "")), embed.DISPLAY_NAME_MAX)
+
+
 class Minting(unittest.TestCase):
     def test_tools_are_cut_to_the_contracts_shape(self):
         tools = embed.guard_tools(
