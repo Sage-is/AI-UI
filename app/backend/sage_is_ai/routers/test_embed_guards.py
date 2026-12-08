@@ -5,6 +5,7 @@ import types
 import unittest
 from unittest import mock
 
+from sage_is_ai.models.models import ModelForm, Models
 from sage_is_ai.models.sites import Sites
 from sage_is_ai.pages import sites_panel
 from sage_is_ai.routers import embed as embed_router
@@ -76,6 +77,16 @@ class Guards(EmbedCase):
                                          "Please keep private details out of it.")
         team = self.ticket()
         self.assertEqual(self.client.get("/api/embed/v1/session", headers=team).json()["notice"], "")
+
+    def test_a_chat_that_asks_for_details_first_does_not_also_ask_to_keep_them_out(self):
+        found = Models.get_model_by_id(self.public)
+        meta = found.meta.model_dump()
+        meta["embed"].update(ask_mode="up_front", forms={"contact": {"title": "Contact us", "fields": [dict(f) for f in embed.CONTACT_FIELDS]}})
+        Models.update_model_by_id(self.public, ModelForm(id=self.public, base_model_id=found.base_model_id, name=found.name,
+                                                         meta=meta, params=found.params.model_dump()))
+        public = self.public_ticket(self.site_id).json()["ticket"]
+        seen = self.client.get("/api/embed/v1/session", headers={"Authorization": "Bearer " + public}).json()
+        self.assertEqual(seen["notice"], "Host runs this chat with Sage.is AI. Answers come from the base-model model.")
 
     def test_the_pinned_loader_is_served_only_by_its_own_version(self):
         version, integrity = embed_router.loader_version()

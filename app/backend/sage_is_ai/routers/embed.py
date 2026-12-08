@@ -267,7 +267,10 @@ async def session(ticket: TicketModel = Depends(_ticket)):
     if ticket.actor.startswith("visitor:"):
         # A visitor meets the chat with no host to explain it: say who runs it and what answers.
         notice = (f"{site.name} runs this chat with Sage.is AI. Answers come from the "
-                  f"{getattr(agent, 'base_model_id', None) or agent.id} model. Please keep private details out of it.")
+                  f"{getattr(agent, 'base_model_id', None) or agent.id} model.")
+        if not (embed.ask_mode(settings) == "up_front" and embed.forms_of(settings)):
+            # Not above a form that asks for a name and email: there it reads as a contradiction.
+            notice += " Please keep private details out of it."
     return {
         "agent": {"id": agent.id, "name": embed.display_name(settings, agent.name), "greeting": str(settings.get("greeting") or ""), "image": _picture(agent)},
         "notice": notice,

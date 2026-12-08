@@ -79,7 +79,7 @@ A site with no server lets the frame mint for itself: `POST /api/embed/v1/public
 
 Limits count by network (an IPv4 /24 or IPv6 /64), read from `X-Forwarded-For` `EMBED_PROXY_HOPS` places from the right, never its left end. Past a third of a network's hourly tickets, the answer is 428 with `{"challenge", "bits"}`. The frame finds a nonce whose SHA-256 over `<challenge>:<nonce>` starts with that many zero bits and asks again with `"pow": {"challenge", "nonce"}`. A challenge is bound to its network, lasts two minutes and works once.
 
-A public visitor's session carries a `notice`: who runs the chat, the model that answers, and a line asking them to keep private details out. The frame shows it first.
+A public visitor's session carries a `notice`: who runs the chat, the model that answers, and a line asking them to keep private details out. An agent that asks for details first (`up_front` with a form) leaves that line out, since the form below it asks for a name and email. The frame shows the notice first.
 
 ## The frame and the loader
 
