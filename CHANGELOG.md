@@ -4,6 +4,55 @@ All notable changes to [Sage.is AI-UI](https://github.com/Sage-is/AI-UI) are doc
 
 ---
 
+## [3.4.0] — 2026-12-08
+
+### Security
+
+**A chat request names only what is the caller's**
+A signed-in caller could name a chat, a socket or a tool server that was not theirs. The chat routes now refuse someone else's chat before anything is written. Events reach only the caller's own sockets. A tool server is used only by a caller who may read it, or whose model lists it.
+
+**Other sites no longer call the API with a login by default**
+With `CORS_ALLOW_ORIGIN` unset, only the box's own origin may call the API with a login; before, every origin could. A bare `*` never carries a login. Upgrading: list in `CORS_ALLOW_ORIGIN` any other origin whose pages call this box with a signed-in session.
+
+**Security headers fill gaps**
+The headers middleware adds what a response lacks and leaves a route's own header alone.
+
+**A name a person gives for themselves is filtered**
+The privacy filter caught emails and phone numbers that a person typed, but not "I'm Rowan". A new detector replaces a self-given name with a stand-in, and the reply restores it.
+
+### Added
+
+**The Sage chat: AI-UI's chat on any website**
+One script tag puts an agent's chat on a site: a talk button, and a frame served by the box. The agent's prompt, model, knowledge and the privacy filter run as in AI-UI. Off by default: `ENABLE_EMBED=true` turns it on, and every embed route answers 404 until then. The contract is `docs/contracts/embed.md`, version 1.
+- Admins add a site on `/pages/admin/sites` (origins, caps, a sink, a copy-ready snippet) and set each agent's chat on its Embed page (shown name, greeting, forms, when to ask, transcripts).
+- Each turn holds its tokens first and settles on use, with caps per site and period.
+- Host pages can hand the agent tools in MCP's shapes. A write never runs on its own: the host draws a card, and a person's real click applies it.
+
+**Forms and leads**
+An agent can offer a form (name, email, a consent line, a privacy link). The details go straight to the site's signed sink and never into a model message. A site can ask website visitors for their details before the chat; the first message becomes the inquiry's topic, and each later turn reaches the sink.
+
+**Who keeps a conversation**
+Per site and agent: the host keeps it, AI-UI keeps it, or nobody does.
+
+**Guards for other people's sites**
+- Domain proof by a file, `/.well-known/sage-embed.txt`, and the site owner's acceptance of terms.
+- Limits per network and per ticket; proof of work past a third of a network's hourly tickets.
+- A versioned loader URL with SRI.
+- `EMBED_PUBLIC_MODELS` pins what a public agent may use.
+- `EMBED_PROXY_HOPS` names the proxy count in front of the box.
+- A host kit: `tools/embed-conformance/` and `examples/embed-host/`.
+
+**The chat on AI-UI's own pages**
+`EMBED_SELF_SITE` names a site whose origin is the box itself. Signed-in pages then carry the chat for that person.
+
+**Web Tinker's node**
+Behind `ENABLE_TINKER_NODE`, the box answers web Tinker's `/v1/model-login` as its node.
+
+### Upgrade notes
+
+- Two migrations add the embed tables and a site's domain proof. Back up first.
+- See the `CORS_ALLOW_ORIGIN` change under Security.
+
 ## [3.3.0] — 2026-11-06
 
 ### Security
