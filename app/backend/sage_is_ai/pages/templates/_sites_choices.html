@@ -1,0 +1,21 @@
+{# The choices a site form shares: its agents, who may keep a chat, its cap. #}
+<fieldset>
+  <legend>Agents this site may use</legend>
+  {% if not agents %}
+  <p>No agent is switched on for other sites yet. Open an agent's Embed page first.</p>
+  {% endif %}
+  {% for agent in agents %}
+  <p><label><input type="checkbox" name="agents" value="{{ agent.id }}"
+    {% if site is defined and agent.id in site.agents %}checked{% endif %}> {{ agent.name }} ({{ agent.kind }})</label></p>
+  {% endfor %}
+</fieldset>
+<fieldset>
+  <legend>Who may keep a conversation</legend>
+  {% for mode in modes %}
+  <p><label><input type="checkbox" name="transcripts" value="{{ mode }}"
+    {% if (site is defined and mode in site.transcripts) or (site is not defined and mode != "aiui") %}checked{% endif %}>
+    {% if mode == "host" %}The site{% elif mode == "aiui" %}This box{% else %}Nobody{% endif %}</label></p>
+  {% endfor %}
+</fieldset>
+<p><label>Credits the site may spend in a day (0 for no limit)<br>
+  <input name="daily_cap" type="number" min="0" value="{{ site.daily_cap if site is defined else 200000 }}"></label></p>

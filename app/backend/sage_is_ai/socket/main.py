@@ -30,6 +30,7 @@ from sage_is_ai.socket.utils import RedisDict, RedisLock, YdocManager
 from sage_is_ai.tasks import create_task, stop_item_tasks
 from sage_is_ai.utils.redis import get_redis_connection
 from sage_is_ai.utils.access_control import note_allows
+from sage_is_ai.utils.chat_guards import own_session
 
 
 from sage_is_ai.env import (
@@ -624,16 +625,9 @@ def get_event_emitter(request_info, update_db=True):
     async def __event_emitter__(event_data):
         user_id = request_info["user_id"]
 
-        session_ids = list(
-            set(
-                USER_POOL.get(user_id, [])
-                + (
-                    [request_info.get("session_id")]
-                    if request_info.get("session_id")
-                    else []
-                )
-            )
-        )
+        # Only this user's own sockets. The request's `session_id` is one of
+        # them when it is honest; naming someone else's reaches nobody.
+        session_ids = list(set(USER_POOL.get(user_id, [])))
 
         emit_tasks = [
             sio.emit(
@@ -692,6 +686,13 @@ def get_event_emitter(request_info, update_db=True):
 
 def get_event_call(request_info):
     async def __event_caller__(event_data):
+        # A call asks one browser to run something and answer. It goes only to
+        # a socket of the user the request was made as.
+        session_id = own_session(
+            request_info.get("session_id"), request_info.get("user_id"), USER_POOL
+        )
+        if session_id is None:
+            raise PermissionError("That session is not yours.")
         response = await sio.call(
             "chat-events",
             {
@@ -699,7 +700,7 @@ def get_event_call(request_info):
                 "message_id": request_info.get("message_id", None),
                 "data": event_data,
             },
-            to=request_info["session_id"],
+            to=session_id,
         )
         return response
 

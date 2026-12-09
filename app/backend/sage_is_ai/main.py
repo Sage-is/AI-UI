@@ -91,7 +91,9 @@ from sage_is_ai.routers import (
     functions,
     magic_links,
     sage_dummy_tools,
+    embed as embed_router,
     sage_runtime,
+    tinker_node,
     memories,
     models,
     knowledge,
@@ -356,6 +358,7 @@ from sage_is_ai.config import (
     CACHE_DIR,
     STATIC_DIR,
     FRONTEND_BUILD_DIR,
+    CORS_ALLOW_CREDENTIALS,
     CORS_ALLOW_ORIGIN,
     DEFAULT_LOCALE,
     OAUTH_PROVIDERS,
@@ -436,6 +439,9 @@ from sage_is_ai.utils.chat import (
 from sage_is_ai.utils.embeddings import generate_embeddings
 from sage_is_ai.utils.middleware import process_chat_payload, process_chat_response
 from sage_is_ai.utils.access_control import has_access, is_restricted
+from sage_is_ai.utils.chat_guards import refuse_foreign_chat
+from sage_is_ai.utils import embed as embed_contract
+from sage_is_ai.env import ENABLE_EMBED
 
 from sage_is_ai.utils.auth import (
     get_license_data,
@@ -1516,7 +1522,7 @@ async def inspect_websocket(request: Request, call_next):
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ALLOW_ORIGIN,
-    allow_credentials=True,
+    allow_credentials=CORS_ALLOW_CREDENTIALS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -1593,6 +1599,13 @@ app.include_router(
     prefix="/api/v1/sage/runtime",
     tags=["sage-runtime"],
 )
+# Web Tinker's node login. Upstream's path, so at the root; it must come before
+# the SPA mount at "/" and answers its own 404 while ENABLE_TINKER_NODE is off.
+app.include_router(tinker_node.router, tags=["tinker-node"])
+# The chat on other sites (docs/contracts/embed.md). Its frame and loader sit at
+# /embed, so it too comes before the SPA mount and answers its own 404 while
+# ENABLE_EMBED is off.
+app.include_router(embed_router.router, tags=["embed"])
 app.include_router(files.router, prefix="/api/v1/files", tags=["files"])
 app.include_router(functions.router, prefix="/api/v1/functions", tags=["functions"])
 app.include_router(
@@ -1763,6 +1776,9 @@ async def chat_completion(
     model_item = pop_model_item(request, form_data)
     tasks = form_data.pop("background_tasks", None)
 
+    # Before anything is written: the error path below writes into the chat too.
+    refuse_foreign_chat(form_data.get("chat_id"), user)
+
     metadata = {}
     try:
         if not model_item.get("direct", False):
@@ -1876,6 +1892,7 @@ async def chat_completed(
     request: Request, form_data: dict, user=Depends(get_verified_user)
 ):
     model_item = pop_model_item(request, form_data)
+    refuse_foreign_chat(form_data.get("chat_id"), user)
     try:
         if model_item.get("direct", False):
             request.state.direct = True
@@ -1894,6 +1911,7 @@ async def chat_action(
     request: Request, action_id: str, form_data: dict, user=Depends(get_verified_user)
 ):
     model_item = pop_model_item(request, form_data)
+    refuse_foreign_chat(form_data.get("chat_id"), user)
     try:
         if model_item.get("direct", False):
             request.state.direct = True
@@ -2146,6 +2164,9 @@ async def update_webhook_url(form_data: UrlForm, user=Depends(get_admin_user)):
 async def get_app_version():
     return {
         "version": VERSION,
+        # The contracts this box speaks, so a sibling can check the fit
+        # (docs/contracts/README.md, decision 4).
+        "contracts": {"embed": embed_contract.CONTRACT} if ENABLE_EMBED else {},
     }
 
 

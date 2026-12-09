@@ -67,6 +67,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException, Request, status
 
+from sage_is_ai.env import ENABLE_EMBED
 from sage_is_ai.pages.i18n import lang_query, translator
 from sage_is_ai.pages.templates import render
 
@@ -326,6 +327,9 @@ async def render_agents(
             },
         ),
         is_admin=user.role == "admin",
+        # An admin's way to an agent's prompt and its settings for other sites.
+        embed_base="/pages/admin/agent-embed" if ENABLE_EMBED and user.role == "admin" else "",
+        embed_label=_("Embed"),
         # The community links render only when the instance has the feature on,
         # matching the legacy page. Read from app config rather than assumed,
         # because a zero-egress Rootstock turns it off and a dead outbound link

@@ -727,3 +727,50 @@ SAGE_LLM_MODELS = _parse_try_sage_models(os.environ.get("SAGE_LLM_MODELS", ""))
 TRY_SAGE_ADMIN_PASSWORD = os.environ.get("TRY_SAGE_ADMIN_PASSWORD", "")
 TRY_SAGE_FACILITATOR_PASSWORD = os.environ.get("TRY_SAGE_FACILITATOR_PASSWORD", "")
 TRY_SAGE_USER_PASSWORD = os.environ.get("TRY_SAGE_USER_PASSWORD", "")
+
+
+####################################
+# WEB TINKER NODE
+####################################
+# AI-UI answers web Tinker's GET /v1/model-login as its node
+# (routers/tinker_node.py). Env-only, like ENABLE_TRY_SAGE: the flag decides
+# whether the route answers at all, so an admin cannot switch it in the UI.
+#   - TINKER_NODE_BASE_URL: the address web Tinker reaches AI-UI at, plus /api;
+#     it posts builds to {base}/chat/completions. Empty means the address it
+#     called the node at. Never /openai or /ollama: the raw routes skip the
+#     privacy filter.
+#   - TINKER_NODE_MODEL: the model or preset id builds run on.
+ENABLE_TINKER_NODE = os.environ.get("ENABLE_TINKER_NODE", "False").lower() == "true"
+TINKER_NODE_BASE_URL = os.environ.get("TINKER_NODE_BASE_URL", "")
+TINKER_NODE_MODEL = os.environ.get("TINKER_NODE_MODEL", "tinker-build")
+
+####################################
+# EMBED: THE CHAT ON OTHER SITES
+####################################
+
+# AI-UI's chat, shown by another site with one script tag
+# (docs/contracts/embed.md, routers/embed.py). Env-only, like
+# ENABLE_TINKER_NODE: while it is off every embed route answers 404, so an
+# admin cannot switch it on in the UI.
+#   - EMBED_TURNS_PER_MINUTE: turns one ticket may make in a minute.
+#   - EMBED_PUBLIC_TICKETS_PER_HOUR: tickets one network may mint for itself.
+ENABLE_EMBED = os.environ.get("ENABLE_EMBED", "False").lower() == "true"
+EMBED_TURNS_PER_MINUTE = int(os.environ.get("EMBED_TURNS_PER_MINUTE", "20"))
+EMBED_PUBLIC_TICKETS_PER_HOUR = int(os.environ.get("EMBED_PUBLIC_TICKETS_PER_HOUR", "30"))
+# Forms one network may send through the chat in an hour; a site takes twenty times that.
+EMBED_FORMS_PER_HOUR = int(os.environ.get("EMBED_FORMS_PER_HOUR", "5"))
+# The site AI-UI's own no-build pages use for the chat (docs/contracts/embed.md,
+# "AI-UI's own pages"): a site on the Sites page whose origin is this box. Unset,
+# the pages carry no chat.
+EMBED_SELF_SITE = os.environ.get("EMBED_SELF_SITE", "").strip()
+# How many proxies in front of this box append to X-Forwarded-For. The embed's
+# per-network limits read the address that many places from the right, the
+# one the nearest trusted proxy saw; the left end is whatever a caller typed.
+# Behind CapRover's nginx, 1; behind Cloudflare and then CapRover, 2.
+# The models a public agent may answer with, comma-separated: pin the low-cost
+# ones before other people's sites carry the chat. Empty allows any.
+EMBED_PUBLIC_MODELS = [m.strip() for m in os.environ.get("EMBED_PUBLIC_MODELS", "").split(",") if m.strip()]
+try:
+    EMBED_PROXY_HOPS = max(0, int(os.environ.get("EMBED_PROXY_HOPS", "1")))
+except ValueError:
+    EMBED_PROXY_HOPS = 1

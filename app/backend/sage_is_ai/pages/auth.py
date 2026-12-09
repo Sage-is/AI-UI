@@ -53,7 +53,10 @@ def _signed_in(
     origin.
     """
     try:
-        return get_current_user(request, response, background_tasks, auth_token=None)
+        user = get_current_user(request, response, background_tasks, auth_token=None)
+        # The shell reads this to offer the chat only behind sign-in (pages/shell.py).
+        request.state.page_user = user
+        return user
     except HTTPException:
         target = request.url.path
         if request.url.query:

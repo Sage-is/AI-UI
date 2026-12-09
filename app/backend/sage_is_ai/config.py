@@ -27,6 +27,7 @@ from sage_is_ai.env import (
     log,
 )
 from sage_is_ai.internal.db import Base, get_db
+from sage_is_ai.utils.cors import cors_policy
 from sage_is_ai.utils.redis import get_redis_connection
 
 
@@ -1557,12 +1558,13 @@ def validate_cors_origin(origin):
         raise ValueError(f"Invalid URL structure in CORS_ALLOW_ORIGIN: '{origin}'.")
 
 
-# For production, you should only need one host as
-# FastAPI serves the Svelte frontend and API from the same origin.
-# CORS '*' is the sensible default — same-origin requests don't trigger CORS,
-# and production deployments behind nginx handle CORS at the proxy level.
-# Override with CORS_ALLOW_ORIGIN=https://example.com;https://other.com in .env
-CORS_ALLOW_ORIGIN = os.environ.get("CORS_ALLOW_ORIGIN", "*").split(";")
+# FastAPI serves the frontend and the API from one origin, and a same-origin
+# request needs no CORS. So no other origin is allowed unless it is named:
+# CORS_ALLOW_ORIGIN=https://example.com;https://other.com in .env. A bare `*`
+# still allows any origin, but never with a login (utils/cors.py).
+CORS_ALLOW_ORIGIN, CORS_ALLOW_CREDENTIALS = cors_policy(
+    os.environ.get("CORS_ALLOW_ORIGIN")
+)
 
 if CORS_ALLOW_ORIGIN != ["*"]:
     for origin in CORS_ALLOW_ORIGIN:

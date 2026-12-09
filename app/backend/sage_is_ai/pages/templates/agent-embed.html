@@ -1,0 +1,57 @@
+{# One agent's settings for other sites, and its prompt. Plain HTML on purpose:
+it ships unstyled until the page is reviewed (docs/contracts/embed.md). #}
+<section data-cy="agent-embed-panel">
+  {% if message %}
+  <p role="status" data-cy="agent-embed-message">{{ message }}</p>
+  {% endif %}
+  {% if agent %}
+  <h2>{{ agent.name }}</h2>
+  <p>Used by: {% if sites %}{{ sites | join(", ") }}{% else %}no site yet{% endif %}. <a href="/pages/admin/sites">Sites</a></p>
+  <form method="post" action="{{ base }}/save" data-cy="agent-embed-form">
+    <input type="hidden" name="id" value="{{ agent.id }}">
+    <p><label>Instructions (the system prompt). A site cannot change or read these.<br>
+      <textarea name="system" rows="14" cols="80" data-cy="agent-embed-system">{{ system }}</textarea></label></p>
+    <p><label><input type="checkbox" name="enabled" {% if settings.enabled %}checked{% endif %} data-cy="agent-embed-enabled"> Offer this agent to other sites</label></p>
+    <p><label>Who it is for<br>
+      <select name="kind" data-cy="agent-embed-kind">
+        {% for kind in kinds %}
+        <option value="{{ kind }}" {% if settings.kind == kind %}selected{% endif %}>{% if kind == "team" %}A site's own team, signed in there{% elif kind == "client" %}A site's clients, through a private link{% else %}Anyone who visits (public){% endif %}</option>
+        {% endfor %}
+      </select></label></p>
+    <p><label>Name shown in the chat. Leave it empty to show "{{ agent.name }}", the name in the Workshop.<br>
+      <input name="display_name" value="{{ settings.display_name or '' }}" maxlength="60" size="40" placeholder="{{ agent.name }}" data-cy="agent-embed-display-name"></label></p>
+    <p><label>Greeting<br><input name="greeting" value="{{ settings.greeting }}" maxlength="500" size="60"></label></p>
+    <p><label>Who keeps a conversation, unless the site asks otherwise<br>
+      <select name="transcript">
+        {% for mode in modes %}
+        <option value="{{ mode }}" {% if settings.transcript == mode %}selected{% endif %}>{% if mode == "host" %}The site{% elif mode == "aiui" %}This box{% else %}Nobody{% endif %}</option>
+        {% endfor %}
+      </select></label></p>
+    <p><label>Most tokens in one answer<br><input name="max_tokens" type="number" min="64" max="4096" value="{{ settings.max_tokens }}"></label></p>
+    <p><label>Credits per token<br><input name="credit_multiplier" type="number" min="0" max="100" step="0.1" value="{{ settings.credit_multiplier }}"></label></p>
+    <p><label><input type="checkbox" name="require_filter" {% if settings.require_filter %}checked{% endif %}> Refuse to answer when the privacy filter is off for its model</label></p>
+    <fieldset data-cy="agent-embed-contact">
+      <legend>Contact form</legend>
+      <p>The visitor types their details into a form. They go to the site's sink, never to the model.</p>
+      <p><label><input type="checkbox" name="contact" {% if contact %}checked{% endif %}> This agent has a contact form</label></p>
+      <p><label>Heading<br><input name="contact_title" value="{{ (contact or {}).get('title', 'Contact us') }}" maxlength="120"></label></p>
+      <p>Fields. Email is always asked.</p>
+      {% for field in contact_fields %}
+      <p><label><input type="checkbox" name="contact_fields" value="{{ field.name }}" {% if field.name in asked %}checked{% endif %} {% if field.name == "email" %}disabled{% endif %}> {{ field.label }}</label></p>
+      {% endfor %}
+      <p><label>Consent line. Visitors tick a box beside it; on the form before the chat it shows as words above "Start the chat"<br><textarea name="consent" rows="3" cols="60" maxlength="1000">{{ (contact or {}).get('consent', {}).get('text', '') }}</textarea></label></p>
+      <p><label>Privacy notice address<br><input name="privacy_url" type="url" value="{{ (contact or {}).get('privacy_url', '') }}" size="50"></label></p>
+      <p><label>Thanks, shown after the form is sent<br><input name="thanks" value="{{ (contact or {}).get('thanks', '') }}" maxlength="500" size="60"></label></p>
+      <p><label>When the chat offers the form<br>
+        <select name="ask_mode">
+          {% for mode in ask_modes %}
+          <option value="{{ mode }}" {% if settings.ask_mode == mode %}selected{% endif %}>{% if mode == "up_front" %}Before the chat: website visitors give their name and email first{% elif mode == "at_intent" %}When the visitor wants a reply, a call or a quote{% elif mode == "at_reward" %}After the agent has helped{% else %}Never in the chat; only a "Contact us" button{% endif %}</option>
+          {% endfor %}
+        </select></label></p>
+      <p><label>Heading of the form before the chat. Leave it empty to show "{{ up_front_default }}".<br>
+        <input name="up_front_title" value="{{ settings.up_front_title or '' }}" maxlength="60" size="40" placeholder="{{ up_front_default }}" data-cy="agent-embed-up-front-title"></label></p>
+    </fieldset>
+    <p><button type="submit" data-cy="agent-embed-save">Save</button></p>
+  </form>
+  {% endif %}
+</section>

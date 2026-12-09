@@ -98,6 +98,15 @@ So limit any `sk-` key you give an outside client:
 - List the paths it may call in `API_KEY_ALLOWED_ENDPOINTS`, comma-separated, for example `/api/models,/api/chat/completions`. A listed path also allows the paths under it.
 - The list holds for every `sk-` key on the instance, not for one key. Give each outside client its own user as well.
 
+**A client with its own filter.** Tinker.Click scrubs text bound for a remote model, but it judges "remote" by the address alone. A `localhost` address counts as this computer and skips the scrub (`is_remote_url` in Tinker's `core/src/privacy/mod.rs`). So a Tinker client pointed at an AI-UI on the same machine sends real values, and AI-UI's filter is the only one on the route. Open in the `gateway` contract (2026-11-12): either Tinker treats an AI-UI address as remote, or AI-UI tells Tinker the route is filtered. Until one lands, the connection a Tinker client uses must have AI-UI's filter on.
+
+**Web Tinker's node login.** With `ENABLE_TINKER_NODE=true`, AI-UI answers `GET /v1/model-login` (`routers/tinker_node.py`, 2026-11-17). Web Tinker makes that call once at start to learn its model. The reply names provider `custom`, the caller's own key, the model `TINKER_NODE_MODEL` (default `tinker-build`) and the base URL `TINKER_NODE_BASE_URL`. Tinker then posts every build to `{base URL}/chat/completions`, so the base URL ends in `/api` and the filter sees each call. Never point it at `/openai` or `/ollama`. An empty base URL means the address Tinker called; set it when a proxy sits between them.
+
+**The chat on other sites.** With `ENABLE_EMBED=true`, another site shows AI-UI's chat with one script tag (`routers/embed.py`, 2026-12-07; the contract is [contracts/embed.md](contracts/embed.md)). An admin adds the site at `/pages/admin/sites` and switches an agent on for it from the agent's Embed page. A turn runs through the same pipeline as `/api/chat/completions`, as the site's own service account, so the agent's prompt, its knowledge and the privacy filter apply. The filter's stand-ins for these calls stay in memory; none is written to the shared table. A ticket opens only the embed routes; every other route answers it 401.
+
+- Off, the route answers 404, before any auth. With no bearer, it answers 401, which Tinker reads as refused.
+- The key belongs to a user of its own, `tinker-node`. With endpoint restrictions on, list `/v1/model-login` beside `/api/chat/completions`.
+
 ## A team's CRM is a tool server in the same box
 
 A team's CRM runs in the same box as its AI-UI. It registers as an OpenAPI tool server in `TOOL_SERVER_CONNECTIONS`, with a static bearer key. An agent named crm lets users reach it as @crm.
@@ -114,6 +123,8 @@ A street address is a record about a person. A map service learns each place it 
 - Street maps of real addresses wait for a map Sprig that serves tiles, geocoding and routing inside the box. The Sprig catalogue has none yet.
 
 ## Tinker.Click apps in the Workshop: planned, not built
+
+_Superseded 2026-11-12 (Alexander): AI-UI's own bridges and the Tinker mini below are dropped. The tab stays, planned as a frame around web Tinker, and is decided after 2026-11-17. AI-UI builds no builder of its own; see [contracts/README.md](contracts/README.md). The text stays as the record._
 
 Tinker.Click apps will arrive in the Workshop later. Each app calls three things: storage, ask and connector. The Workshop will give each one a bridge, so an app's data stays home.
 

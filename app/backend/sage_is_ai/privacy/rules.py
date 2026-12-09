@@ -10,7 +10,25 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-# name -> (category, pattern). Categories drive the fake's shape.
+# A name a person gives for themselves: "my name is Ada Lovelace", "I'm Ada and…",
+# "this is Ada from Acme". Only the `value` group is replaced, and only when a stop
+# follows the capitalised words, so "I am Interested in Sage" is left alone. A name
+# typed in lower case, or with no introduction, still goes out as typed (2026-12-07).
+_NOT_NAMES = (
+    "Not|Sure|Here|Back|Ready|Happy|Sorry|Fine|Good|Great|Done|Okay|Yes|No|Thanks|"
+    "Interested|Looking|New|Just|Also|Still|Very|So|Sage|"
+    "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|"
+    "January|February|March|April|May|June|July|August|September|October|November|December"
+)
+NAME_INTRO = (
+    r"(?i:\b(?:my\s+name\s+is|my\s+name's|i\s+am|i'm|i’m|call\s+me|this\s+is)\s+)"
+    r"(?!(?:" + _NOT_NAMES + r")\b)"
+    r"(?P<value>[A-Z][a-zà-öø-ÿ'’-]+(?:\s[A-Z][a-zà-öø-ÿ'’-]+){0,2})"
+    r"(?=\s*[,.!?;:)]|\s*$|\s+(?:and|from|at|with|here|of|on)\b)"
+)
+
+# name -> (category, pattern). Categories drive the fake's shape. A pattern with a
+# `value` group has only that group replaced.
 DETECTORS: dict[str, tuple[str, str]] = {
     "email": ("email", r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}"),
     # NANP: optional +1, area code, exchange, line; spaces, dots, dashes, parens.
@@ -30,6 +48,7 @@ DETECTORS: dict[str, tuple[str, str]] = {
     "postal_us": ("postal", r"\b\d{5}(?:-\d{4})?\b"),
     "card": ("card", r"\b(?:\d[ \-]?){13,18}\d\b"),
     "ip": ("ip", r"\b(?:\d{1,3}\.){3}\d{1,3}\b"),
+    "name_intro": ("name", NAME_INTRO),
 }
 
 DEFAULT_DETECTORS = {
@@ -40,6 +59,7 @@ DEFAULT_DETECTORS = {
     "card": True,
     "postal_us": False,
     "ip": False,
+    "name_intro": True,
 }
 DETECTOR_STRATEGY = {"card": "redact"}
 STRATEGIES = ("pseudonym", "literal", "redact")

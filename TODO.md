@@ -24,15 +24,63 @@ This file tracks active work only.
 
 _Items currently in progress. Move items here and or use tag source with `# FIXME:` when work begins._
 
-- [ ] **Bugs riding in 3.3.0: fourteen small fixes through one re-gate** #bug (picked 2026-11-05 with Alexander; plan `~/.claude/plans/tingly-exploring-peach.md`)
+- [ ] **Sage chat: one embeddable chat built in AI-UI, with Trellis as its first host** #embed #security (Alexander, 2026-12-07): plan at SilverBullet `Plans/sage-chat`; branch `feature/sage-chat`; phases S0 to S10 run in one session, S11 to S13 wait
+  - [x] [WE] S0 hardening (2026-12-07): a chat request names only its own chat, sockets and tools (`utils/chat_guards.py`); no other origin calls the API with a login unless `CORS_ALLOW_ORIGIN` names it (`utils/cors.py`, audit H6); a route's own security header stays; 17 new tests, the unit gate 51 OK
+  - [x] [WE] S1 contract (2026-12-07): `docs/contracts/embed.md` version 1 (MCP shapes, four blocks, sink events, the handshake, a host's four endpoints, the conformance list); the charter's `embed` row and decisions 10 and 11
+  - [x] [WE] S2 embed core, public mode (2026-12-07): Sites registry, tickets, `/api/embed/v1/turn` with its field guard, receipts with holds and caps, the frame and loader, `/pages/admin/sites` and `/pages/admin/agent-embed` in plain HTML; behind `ENABLE_EMBED`, off = 404; 34 new tests, the unit gate 98 OK
+  - [x] [WE] S2 checked in real Chrome on a throwaway box with the mock provider: a turn, a settled receipt, the cap's refusal, and a blocked frame on an origin the site does not list
+  - [x] [WE] Found with Trellis as the first host (2026-12-07): a tool result names its private values (`_meta["sage.is/private"]`) and the turn carries them as `private`, so the filter replaces names a tool read; the button takes `--sage-chat-z`; the panel fits a short screen
+  - [x] [WE] Found with tap cards (2026-12-07): the model hears only a card's number and state, never its summary; the frame words a card itself; a tapped card shrinks to its result line so the chat stays in reach on a phone
+  - [ ] [MANUALLY] Review the three plain pages (the frame, Sites, an agent's Embed page) before styling; the frame's policy allows no inline styles yet
+  - [x] [WE] S5 simple embeds (2026-12-07): form mode, the `form` block (`show_form`, up front, `data-sage-form` buttons), `ask_mode`, a signed sink per site, `POST /api/embed/v1/forms/<name>` with a trap field, a 2 s floor and limits; `meta.embed` already rides whole in the agent export; 18 new tests, unit gate 118 OK
+  - [x] [WE] S5 checked in real Chrome: Contact us, `show_form`, form mode and up front each draw the form; a sent form became a Trellis lead with its consent and a reply task, and no model call carried a detail
+  - [x] [MANUALLY] Consent line approved by legal (2026-12-08) for the details-first form, words above "Start the chat" and no box: "By starting the chat, you agree that Sage.is may reply to you about your question."
+  - [ ] [MANUALLY] Set the form's privacy link to https://sage.is/privacy/; set the site's sink to Trellis's `/intake/embed/` with its `INTAKE_SECRET`
+  - [x] [WE] The chat added to https://sage.is/privacy/ (2026-12-08, WEB-Sage.is `ac3fea7`): sections 1, 3, 5, 6 and the self-hosted list; retention 2 years, as for inquiries
+  - [x] [MANUALLY] Legal approved the policy change (2026-12-08, WEB-Sage.is `ac3fea7`)
+  - [ ] [MANUALLY] When the chat goes live on sage.is, name its model provider in the policy and post the change to the updates feed (policy section 11)
+  - [x] [WE] S6 (2026-12-07): the Sites page's snippet lists a button per form under the script tag (`data-sage-form`); the deck's "Play the deck" link comes from Trellis's Diagnose page
+  - [x] [WE] S7 transcripts (2026-12-07): `aiui` keeps one chat per site and conversation, owned by the site's account, words only; a turn keeps to its ticket's conversation; the loader sends the page marker with each `host` turn; 6 new tests, unit gate 126 OK; checked in real Chrome
+  - [x] [WE] S9 AI-UI's own pages (2026-12-07): `EMBED_SELF_SITE` puts the chat on every no-build page behind sign-in; `POST /api/embed/v1/self/tickets` mints for the person (`aiui:<id>`) on the page's path; 4 new tests, unit gate 130 OK; checked in real Chrome
+  - [ ] [MANUALLY] S9 sage.is and web Tinker: after AI-UI's embed ships, add each as a site on the live box, then paste the Sites page's snippet into each site; waits on the push and a release
+  - [x] [WE] S10 other people's sites (2026-12-07): terms and domain proof before public chats, the caller's network by proxy hops, cap alarms at 50% and 80%, a notice line, the loader by version with SRI, a receipts page per site, proof of work past a third of a network's hourly tickets, pinned public models; 10 new tests, unit gate 140 OK (224 OK across every module the Makefile names)
+  - [x] [WE] S10 host kit (2026-12-07): `tools/embed-conformance/check.py` and `examples/embed-host/host.py`; the example and Trellis pass 19 of 19, a broken copy fails 5; checked in real Chrome
+  - [ ] [MANUALLY] S10 on the live box: set `EMBED_PROXY_HOPS` and `EMBED_PUBLIC_MODELS`; accept the terms and prove each public site's domain on the Sites page
+  - [x] [WE] Review 1 (2026-12-07, Alexander): in a chat the contact form drops "What can we help with?"; Contact us opens the chat on that question and draws the form after the answer; the chat travels with the form (`chat`, last 40 lines); form mode keeps the field; 3 new tests, unit gate 143 OK
+  - [x] [WE] Review 2 (2026-12-07, Alexander): Contact us no longer forces the form after a vague first answer: the frame offers a "Leave your details for a reply" button and tells the agent why the visitor came; the thanks is a labelled note and the chat takes focus again; checked in real Chrome over the tailnet
+  - [x] [WE] Review 3 (2026-12-07, Alexander): the test guide runs on `deepseek/deepseek-v4.1-flash-1017` through a recording relay; the privacy filter gains `name_intro` (on by default; "I am Jane Example" loses the name, the words around it stay); proven at the relay: no name, email or phone left the box, the reply came back with the real name; 3 new tests, gate 190 OK with privacy
+  - [ ] [MANUALLY] Review the `name_intro` detector's reach: it misses lower-case and unintroduced names, and replaces a capitalised word after "I am" ("I am Canadian.")
+  - [x] [WE] Review 5 (2026-12-07, Alexander: the chat looked plain and unlike AI-UI): the chat wears AI-UI's look everywhere it shows; frame in startr.style props (bubbles, avatar, Markdown from text nodes, rounded box, light and dark), loader draws the header, pill button and tap cards on any page; gate 192 OK, Trellis 1138 OK; real Chrome on the plain site, Trellis team and client links, AI-UI's own page, the example host
+  - [ ] [MANUALLY] Review the chat's look on the tailnet links; raise the test guide's `max_tokens` (400 cut a DeepSeek list short)
+  - [x] [WE] Review 6 (2026-12-08, Alexander): the chat's public name is "Sage.is guide", never bare "Sage" (another firm's mark); an optional name on the Embed page overrides the Workshop name; buttons read "Ask Sage.is AI"; internal `sage-chat` names stay; gate 194 OK
+  - [ ] [MANUALLY] On the live box, set "Sage.is guide" as the shown name on each embed agent (Embed page, optional field)
+  - [x] [WE] Review 7 (2026-12-08, Alexander): website visitors give name and email before the chat; the first message is the lead's topic; each turn after is filed on the lead (`transcript.turn`); fixed: kept chats held the filter's stand-ins, and a caught name came back real in history; gate 244 OK
+  - [ ] [MANUALLY] On the live box set the guide to "Before the chat" with the approved consent line, its transcript to `host`, and its site's sink
+  - [x] [WE] Review 8 (2026-12-08, Alexander): the form before the chat is headed "Before we chat", not "Contact us"; an optional heading per agent on the Embed page; the consent field's label covers both ways it shows; gate 246 OK
+  - [x] [WE] Review 9 (2026-12-08, Alexander): a details-first agent's opening note drops "Please keep private details out of it", which read as a contradiction above the form; other public agents keep it; gate 247 OK
+  - [ ] [WE] S7 transcripts and caps: host, aiui or none per site and agent; the aiui mode writes one tagged `Chat` per conversation
+  - [ ] [WE] S9 our own sites: the loader on sage.is, web Tinker and AI-UI's no-build pages, each with an agent
+  - [ ] [WE] S10 other people's sites: daily caps with alarms, per-IP limits, proof-of-work on minting, a kill switch, a versioned loader with SRI, domain proof, `tools/embed-conformance/`, `examples/embed-host/`
+  - [ ] [WE] S11 to S13, waiting: AI-UI as an MCP client with OAuth (needs Trellis's code flow); the OAuth provider and `routers/mcp.py` (needs the team's sign-in decision); the gateway transport and streaming (needs Rootstock F2/F3)
+  - [ ] [WE] Go live as 3.4.0 under the embargo (2026-12-08): build on the Mac, copy to try.sage.is, sage.startr.cloud and the School S and School B boxes, then publish within 60 min; run sheet SilverBullet `Plans/aiui-go-live`
+  - [ ] [WE] Then move AI-UI to the twin system: daily work in a private in-house repo, one snapshot per release in `Sage-is/AI-UI`, the embargo lane (FR-050 to FR-055); its own plan and session
+  - [ ] [MANUALLY] Review each plain page before styling; create the Trellis agents; decide the sign-in shape with the team (explainer at SilverBullet `Plans/sign-in-plain-words`)
+  - [ ] [MANUALLY] After the merge: regenerate `KANBAN.canvas`; the branch leaves it untouched
+
+- [ ] **An ELI5 guide to AI-UI as an API server, checked against the code** #docs (Alexander, 2026-11-25): `docs/api-server.md` replaces the stale `docs/API-examples.md`
+  - [x] [WE] Fact sheet from the routers: API keys, `/api/chat/completions`, `/api/models`, files and knowledge, the raw proxies and the privacy filter
+  - [x] [WE] Write the guide; point `docs/README.md` at it; move `API-examples.md` to `docs/archive/`; re-point `routers/openai.py`, `test_raw_proxy.py` and two research notes
+  - [ ] [MANUALLY] Try the curl steps against a box with a real key, then commit
+
+- [x] **Bugs riding in 3.3.0: fourteen small fixes through one re-gate** #bug (picked 2026-11-05 with Alexander; plan `~/.claude/plans/done/tingly-exploring-peach.md`)
   - [x] [WE] Chat path, one fixture each: `data: [DONE]` ends the stream; `nonlocal model_id`; the two-message title; the dead `features.web_search` branch; a `◁think▷` fixture case
   - [x] [WE] Sprigs and routers: pruning Tika or Docling resets the engine; an evicted Sprig says so; three `F811` handler names; knowledge answers a real 503, diagnostics shows `vector_db_ready`
   - [x] [WE] Svelte: code fences readable in the composer; unique `SensitiveInput` ids; the models panel stays mounted on save; one `loadModels` helper for the 36 token-first `getModels` calls
   - [x] [WE] Re-pinned `wolfi-base` (scan: 0 HIGH, 0 CRITICAL); `gauntlet_full`, `upgrade_gate` 20/0, `rootstock_test` 90 OK green 2026-11-05; logs `~/.local/share/ai-ui/gates-3.3.0/picks-*`
   - [x] [WE] Found by `upgrade_gate`: its and `sprig-lifecycle.sh`'s self-heal matched only "session expired"; a busy database answers 503 "try again in a moment" since 2026-11-02; both retry it now
-  - [ ] [MANUALLY] Commit with 3.3.0: run sheet `Plans/ai-ui-3.3.0-release`, its own group
+  - [x] [MANUALLY] Commit with 3.3.0: run sheet `~/.claude/plans/done/ai-ui-3.3.0-release.md`, its own group Done: inside `v3.3.0`, in the path groups rather than its own.
 
-- [ ] **`.env` takes a real key or a `bw:` stub, and an env-only LLM connection keeps the key out of the DB** #security (2026-11-04)
+- [x] **`.env` takes a real key or a `bw:` stub, and an env-only LLM connection keeps the key out of the DB** #security (2026-11-04)
   - [x] [MANUALLY] OpenRouter dev key in the vault: `openrouter-aiui-dev`
   - [x] [WE] Makefile: run targets pass secrets by name (`-e NAME`), never by value, and run under `sage-secret` when `.env` holds a `bw:` stub (`VAULT_REFS`, `VAULT`; `PARSE_BY_SHELL` keeps a quoted `WEBUI_SECRET_KEY` the same key); before, `make try_sage_start` printed `TRY_SAGE_LLM_API_KEY` (proven against HEAD), and `dev`/`it_run` print `WEBUI_SECRET_KEY` when set
   - [x] [WE] `restore_backup_start.sh`: values already in the environment win over `/app/.env`, as python-dotenv does
@@ -40,18 +88,18 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [x] [WE] Proven 2026-11-04: a quoted stub resolved through `sage-secret`, the container kept it over `/app/.env`, the connection registered, and OpenRouter `/key` answered 200 with a credit limit
   - [x] [MANUALLY] Guard autoenv and add the `SAGE_LLM_*` lines to `.env`: done by 2026-11-05 (`~/.bash_profile:24` skips autoenv when `$CLAUDECODE` is set; `.env` holds both lines)
   - [x] [WE] Fix found by `runtime_tests` 2026-11-05: the bare `export` expanded `VAULT` for every recipe, so with a stub in `.env` no target built where `sage-secret` is missing; `unexport VAULT PARSE_BY_SHELL VAULT_REFS`
-  - [ ] [MANUALLY] Commit with 3.3.0: run sheet `Plans/ai-ui-3.3.0-release`, step 1.3 (the Makefile half rides in 1.8)
+  - [x] [MANUALLY] Commit with 3.3.0: run sheet `~/.claude/plans/done/ai-ui-3.3.0-release.md`, step 1.3 (the Makefile half rides in 1.8) Done: `b9630f1` and `d60a45f`, inside `v3.3.0`.
 
 - [ ] **Left over from the Trellis-first pause** (moved out of the pause card, 2026-11-02; that card is in `docs/completed-todos.md`)
   - [ ] [MANUALLY] The tap's step-2 commit and push (the ai-ui formula follows AI-UI releases); this board's commit
   - [ ] Parked AI-UI changes Trellis may need later: forward the chatting user's identity to tool servers (`execute_tool_server` sends only the bearer today); AI-UI as identity provider (own card since 2026-10-15, under OAuth UX & Identity Linking)
 
 - [ ] **Rootstock: a clean-room Django core at about a seventh of today's code, strangled in surface by surface** #rootstock (Alexander, 2026-10-23; rewrite approved 2026-10-24; on `develop`, forward only): plan `~/.claude/plans/silverbullet/rootstock-platypus.md`; F0 (3.3.0) fixes 18 security bugs where they live
-  - Held 2026-11-03 (Alexander): F1 starts once 3.3.0 ships, one phase per release; the Workshop apps tab stays in F5
-  - [ ] [MANUALLY] Release and deploy 3.3.0 by run sheet `Plans/ai-ui-3.3.0-release` (everything in the tree ships, decided 2026-11-05; gates green 2026-11-05); then the steps below
+  - Held 2026-11-03 (Alexander): F1 starts once 3.3.0 ships, one phase per release; the Workshop apps tab left F5 on 2026-11-12 and now frames web Tinker (card "Workshop apps tab: frames web Tinker")
+  - [x] [MANUALLY] Release and deploy 3.3.0 by run sheet `~/.claude/plans/done/ai-ui-3.3.0-release.md` (everything in the tree ships, decided 2026-11-05; gates green 2026-11-05); then the steps below Done 2026-11-06: tag `v3.3.0`, live on both apps.
     - [ ] [MANUALLY] Tell both box owners (the note says the hole "is closed")
-    - [ ] [MANUALLY] Rotate the backup remote's credentials (urgent half: plaintext nightly backups, the August cluster compromise) and `WEBUI_SECRET_KEY` (`PRIVACY_KEY` gets its own value first)
-    - [ ] [MANUALLY] Bump the tap formula
+    - [ ] [MANUALLY] Rotate `WEBUI_SECRET_KEY` and `PRIVACY_KEY` on both apps and the try.sage.is admin password (dry run clean 2026-11-06); the backup remote's B2 key moved to Backlog card "Rotate the B2 key that 3.2.x printed into sage.startr.cloud's start log" (2026-11-06)
+    - [x] [MANUALLY] Bump the tap formula Done: homebrew-apps `573bb77` (2026-11-06).
     - Why the order: 3.2.2 still prints the remote config at start and hands the key to Sprig children, so a rotation before the deploy re-leaks the new values. Prepared 2026-10-24: `~/.local/share/ai-ui/rotation/rotate-3.3.0-secrets.sh` (dry run, then `--go`; README beside it) mints the box-owned keys into the vault and pushes them with `cr-deploy ensure`; it refuses anything below 3.3.0; the B2 key and the demo's provider keys are created by hand and put into the vault first; try.sage.is persona links die with the rotation, so the seed now applies an env-supplied persona password
   - [ ] [WE] Then `docs/rootstock/design.md`; OpenAPI capture and goldens from the 3.2.1 image; the parity runner
   - [ ] [WE] F1 (3.4.0): the seam, pass-through; the ten congestion fixes (card "Congestion" in Bugs); consistent backups; `make stream_load` with an asyncio mock provider
@@ -63,9 +111,9 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
       - [ ] [WE] Then upload the fonts and the `.xcf`, have the export-document recipe fetch the fonts by sha256, and drop all of them from git with a pointer note in `app/static/icons/`
   - [ ] [WE] Few libraries (Alexander, 2026-10-23; evidence in the plan): `test_dependencies.py` lists about 12 direct Python packages, about 30 installed by their closure (today 95), no npm package at runtime (today 1,160 build the SPA), vendored pinned files checked by sha256, hash-pinned locks with an `exclude-newer` cool-down
   - [ ] [WE] Install and onboarding: `install_smoke` times a fresh install to the first answer and counts the steps; it fails on any tour, modal or carousel before that answer
-  - [ ] [MANUALLY] SSO decision from the `federation/` research note, before F6, where sign-in now moves
+  - [x] [MANUALLY] SSO decision made 2026-11-12 (Alexander): a one-time code in today's backend, with a ratchet note; the contract hides the later move (card "Platform alignment")
   - [ ] [MANUALLY] Sitting 2 of the plan's decision queue: what tool servers receive and direct connections (before F3), Space rules (before F4), the default embedder and the Sprig questions (before F5)
-  - Folds in: Workshop apps tab (Backlog), AI-UI as identity provider (OAuth UX), Backend Rewrite Research (superseded)
+  - Folds in: AI-UI as identity provider (OAuth UX), Backend Rewrite Research (superseded); the Workshop apps tab is its own card again (2026-11-13)
   - [x] _11 done steps archived 2026-11-03 → docs/completed-todos.md._
 
 - [ ] **One way to deploy: `cr-deploy` + `make deploy`** #critical: plan Amendment 55, 2026-09-27
@@ -99,6 +147,17 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
 
 ## TODO
 
+- [ ] **3.3.1: try.sage's dummy tools stop calling the box, and Artifacts preview one HTML block at a time** #bug #frontend (Alexander, 2026-11-06; seen live on try.sage.is 3.3.0): resume note `Plans/ai-ui-3.3.1`
+  - [ ] [WE] Dummy tools: a tool server URL containing `dummy-tool` is kept in `TOOL_SERVER_CONNECTIONS` but never contacted: no spec fetch, no `/tool_servers/verify`, no `execute_tool_server`, no browser fetch
+  - Why: the dummy router serves no `openapi.json`, so every tool-cache fill GETs it through the box's public URL, gets 404 and logs an error; no demo user ever saw the tools
+  - [ ] [WE] Its three demo tools reach the chat tools menu from an in-app spec, with no HTTP; a call answers "not available in try mode"; the admin list and the user's tools menu both mark it a placeholder; correct `docs/try-sage-deployment.md`
+  - [ ] [WE] Artifacts: the panel opens on the response's largest HTML block alone, a block's Preview shows that block alone, and CSS and JS blocks still attach. Why: `Artifacts.svelte` joins every HTML block into one page, and Preview selects the whole message
+  - [ ] [WE] Code blocks start collapsed for everyone, the line count rising as the code streams; "Always Collapse Code Blocks" defaults on and becomes the opt-out
+  - [ ] [WE] Found while mapping: the auto-open fires on every streamed token, so a panel closed mid-stream reopens; `AddServerModal.svelte` passes `(token, url)` to `getToolServerData(url)`, so a direct-server verify fetches the token
+  - [ ] [WE] Specs first: two HTML blocks (largest shown, Preview picks), a collapsed block whose count rises, a `dummy-tool` URL that draws no request
+  - [ ] [MANUALLY] Release 3.3.1: `make patch_release`, then section 2 of run sheet `~/.claude/plans/done/ai-ui-3.3.0-release.md`, with `BUILDX_BUILDER=colima-build`
+  - Later: a hint when someone types `dummy-tool` into a tool server URL field, saying it is never contacted
+
 - [ ] **Client-side turns for one-on-one chats: the browser runs the turn, the gateway relays and always finishes the call** #rootstock #perf (Alexander, 2026-11-03): plan section "Client-side turns for one-on-one chats", beside the gateway contract
   - [x] Answered 2026-11-05 (plan section, "Answers"): 2,000 streams per box; hybrid byte path, direct for own-key, on-device and filter-off box connections; the box finishes the answer; record by setting, drafts ≤5 s old; budgets per user, held per turn
   - [x] The rest answered 2026-11-05 in three more rounds: plain chat first, a plain-JS island, settings per group, parity first, takeover by missed drafts, money budgets, receipts by source; 2,000 is a design target, not a gate
@@ -110,9 +169,40 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [ ] [WE] Then point the CATALOG's `media-ffmpeg` at `v2` / `v2-amd64` with the published shas
   - [x] _1 done step archived 2026-11-03 → docs/completed-todos.md._
 
+- [ ] **Platform alignment: four contracts, web Tinker with AI-UI as its node** #federation #auth (Alexander, 2026-11-12): the charter is `docs/contracts/README.md`; plan `~/.claude/plans/ensure-that-everything-is-splendid-mitten.md`; nothing runs yet
+  - Web Tinker is upstream's second client (`docs/WEB-DESIGN.md`, demo `./run-web.sh`); Sage's reply is `docs/notes/2026-11-12-web-tinker-feasibility.md` in Tinker's planning repo, whose board holds Tinker's share
+  - [x] [WE] Slice 0, no code: point a Tinker client at a local AI-UI as a custom OpenAI-compatible provider (2026-11-12)
+    - Gate: a streamed turn with a `render_ui` tool call completes, and the log shows it passed the privacy filter
+    - Passed once `default_external` was on: `stop = tool_use` in 7.87 s, and two new `privacy_map` rows (email, phone) prove the filter ran; the dev log prints no INFO lines (Bugs card). The open `gateway` term is in `docs/federation.md`
+  - [x] [WE] Plan session 1, in the workbench: the demo with its model through AI-UI, a scratch stand-in answering `/v1/model-login`; in its own tab, since framing is cut first for 2026-11-17 (run sheet S4)
+    - Gate: a typed sentence renders an app; AI-UI's `privacy_map` gains rows; tokens and seconds noted
+    - Passed 2026-11-13 on model `lia-crm` (the vault's local key gets 403 on the raw model): a card in 12 s; a sheet 87 s to first render, 160 s to last; `privacy_map` 8 to 13; tokens unmeasured, since neither side records usage
+    - Found: a reformatted stand-in is not swapped back (Bugs card); open the demo at `localhost`, since `<id>.widget.127.0.0.1` never resolves
+  - [x] [WE] Plan session 2: the charter, the reply note, three boards and the memory (2026-11-13; read by Alexander 2026-11-15)
+  - [ ] [WE] Plan session 3: AI-UI answers `GET /v1/model-login` as the node, provider `custom`, base URL `<address>/api`; the tab half is the card "Workshop apps tab: frames web Tinker"
+    - Now run sheet S10 (the route, user `tinker-node`, preset `tinker-build`) and S12 (the `tinker-web` container with AI-UI as its node), 2026-11-17; plan `~/.claude/plans/precious-strolling-puzzle.md`
+    - Gate: the demo builds an app with AI-UI as `TENKTS_WEB_NODE`; the route answers 404 when off
+    - [x] [WE] S10 (2026-11-17): `routers/tinker_node.py` behind `ENABLE_TINKER_NODE`, 6 specs in `image_unit_tests`; dev AI-UI has user `tinker-node`, key `bw:local-aiui-tinker-node`, preset `tinker-build`
+  - [ ] [WE] Plan session 6, the `sign-in` contract: interview, then `docs/contracts/sign-in.md` (booked 2026-11-18)
+  - [ ] [WE] Plan session 7: AI-UI's routes for it; Trellis's client (session 8) and Tinker's server (session 9) consume them
+    - Gate: one sign-in opens AI-UI, Trellis and web Tinker; `/crm/aiui/` shows the contracts green
+  - [ ] [WE] AI-UI forwards `/v1/rpc/*` to Tinker's server
+    - Gate: the desktop app's "Sage.is AI-UI account" entry opens the same library as the browser
+  - [ ] [WE] `/api/version` lists the contract versions; each sibling checks them and shows the fit
+  - [ ] [MANUALLY] Share the reply note with the Tinker team before plan session 4's pull request opens
+  - Realtor M's box (milestone C) waits on upstream's phase 1: a separate domain for built apps, and CSRF defence
+
+- [ ] **Workshop apps tab: frames web Tinker** #federation #frontend (Alexander, 2026-11-12; plan session 3): the tab frames web Tinker at its own address, same-site; the tab is decided after 2026-11-17, and until then web Tinker opens in its own tab
+  - [ ] [MANUALLY] Decide the tab after 2026-11-17 (OPS-Sage run sheet `runsheets/tuesday-brokerage-h.md`, "The Workshop tab")
+  - [ ] [WE] `/workshop/apps` behind a `workshop.apps` key in `DEFAULT_USER_PERMISSIONS` (`config.py`) and `WorkshopPermissions` (`routers/users.py`); `permissions-drift.cy.ts` fails if they disagree
+  - [ ] [WE] The tab frames web Tinker's address, read from one env setting; with it empty the tab's page answers 404, the env gate before the auth dependency
+  - Needs Tinker's `frame-ancestors` setting upstream (plan session 4, booked 2026-11-18) and same-site addresses, since Tinker's cookie is `SameSite=Lax`
+  - Gate: the tab shows web Tinker behind `workshop.apps`; its page answers 404 when off; one image build, since the Svelte Workshop nav changes
+  - First design dropped 2026-11-12 (Alexander): AI-UI's own bridges and a Tinker mini; the card as it stood is in `docs/board-dossiers.md`
+
 - [ ] **Tinker.Click integration: two products, one platform** #federation (Alexander, 2026-10-31; proposals until the team agrees): the decisions live in `AI--Tinker.Click/docs/notes/2026-10-31-integration-decisions.md`
   - [ ] [WE] Rootstock F2's gateway design names Tinker desktops as a client, as the plan already does
-  - [ ] [WE] AI-UI as a sign-in provider for `tenkts-server`: scope the OIDC piece with the federation identity note
+  - Sign-in for `tenkts-server` moved to the card "Platform alignment" (2026-11-12): a one-time code, no OIDC piece
   - [ ] [WE] `docs/federation.md`: Space theming decides Tinker's look on a box, with Tinker's credit in an About line
 
 - [ ] **TodoScope alignment: what the 2026-11-02 pass left open** #dx: the header table, four list items with no checkbox, the duplicate lint card and the real-estate strays were fixed in place
@@ -234,11 +324,10 @@ The external November commitment is signage and materials only, so it imposes **
 ### OAuth UX & Identity Linking
 
 - [ ] **AI-UI as the single sign-on for our other projects** #auth #federation (Alexander, 2026-10-15; plan after the Brokerage H demo): one AI-UI login opens Trellis, the Tinker.Click library server and later projects, so no project keeps its own user list
-  - [ ] [WE] Plan it after the demo; interview Alexander first; plan file in `~/.claude/plans/`
-  - [ ] Decide first: AI-UI signs sessions with HS256 and `WEBUI_SECRET_KEY` (`utils/auth.py:38`), so any project that verifies them with that key can also mint a session for any user, admin included
-  - [ ] The likely answer: an OpenID Connect (OIDC) provider in AI-UI, one client per project, tokens signed with a private key whose public half (JWKS) is all a project holds
+  - Decided 2026-11-12 (card "Platform alignment", charter `docs/contracts/README.md`): a one-time code, then the sibling asks AI-UI server to server; no OIDC provider
+  - Why siblings hold no key: AI-UI signs sessions with HS256 and `WEBUI_SECRET_KEY` (`utils/auth.py:38`), so any project that verifies them with that key can also mint a session for any user, admin included
   - [ ] Today AI-UI signs people in only as a client: OAuth/OIDC providers (`utils/oauth.py`), LDAP, and the trusted e-mail header (`WEBUI_AUTH_TRUSTED_EMAIL_HEADER`)
-  - [ ] Consumers: Trellis (its card "AI-UI is the identity provider", decided 2026-09-17; personas on try.sage.is, amendment 44), the Tinker.Click library server (upstream; needs OIDC client support), community.sage.is
+  - [ ] Consumers: Trellis (its card "AI-UI is the identity provider", decided 2026-09-17; personas on try.sage.is, amendment 44), the Tinker.Click library server (upstream; a `sign-in` consumer), community.sage.is
   - [ ] Ties to the federation plan's "identity across boxes" flow, and its open question: how a box proves who it is
 
 ### Release Wrap-Up
@@ -520,28 +609,44 @@ The external November commitment is signage and materials only, so it imposes **
 
 _Items deferred to a later planning cycle. Move here from TODO when deprioritized._
 
+- [ ] **Full Tinker node on AI-UI: desktop and web Tinker keep sign-in, library and model on the instance** (Alexander, 2026-11-21): today desktop Tinker's library sits on `app.tinker.click`, and the `/v1/model-login` route (S10) is on develop only, not in 3.3.0
+  - [ ] [WE] Release the S10 node route; boxes on 3.3.0 cannot be web Tinker's node until then
+  - [ ] [WE] Map what desktop Tinker asks of its node (`/v1/health`, sign-in, library) against upstream's server; specs first
+  - Why: Trellis card "Tinker on a live Trellis, through that instance's AI-UI" puts real records in Tinker
+
+- [ ] **Realistic fake details in the privacy filter, starting with email** #privacy (Alexander, 2026-11-12): an opt-in shape on domains we own; today `privacy/shapes.py` makes `p<8 hex>@example.invalid`, which reads as fake
+  - [ ] [MANUALLY] Decide: register one or two domains for stand-ins, or keep a few on hand; each gets a null MX (RFC 7505), so mail sent to a stand-in bounces
+  - [ ] [WE] Specs first: a realistic stand-in still reverses in streamed tool-call arguments, and never equals a real value in the map
+  - [ ] [WE] A panel switch beside the detectors; `example.invalid` stays the default
+  - Found in web Tinker's slice 0 (2026-11-12): phones already read real (`514-555-3668`, same area code), emails do not
+
+- [ ] **Web Tinker's prompts reach the model with names and streets unmasked** #privacy (found 2026-11-18, S12): only regex detectors run (`privacy/rules.py:35-43`); surnames and streets are masked only as caller hints (`hint_rules`, `rules.py:137`), and Tinker sends none
+  - S12's sentence carried a street, a surname and an email; `privacy_map` gained 2 email rows, none for `42 Harbour Street` or `Whitfield`
+  - [ ] Decide: hints from Tinker's side (it knows Trellis's contacts), a name/street detector in AI-UI, or a line on the node's terms saying only patterns are masked
+  - [ ] [WE] Spec first for the pick: a surname and a street in a `tinker-build` prompt come back as `privacy_map` rows
+
+- [ ] **Rotate the B2 key that 3.2.x printed into sage.startr.cloud's start log** #ops #security (Alexander, 2026-11-06): deferred to the backup ops work; Syncthing carries the backups meanwhile
+  - Why it can wait: 3.3.0, live on both apps since 2026-11-06, no longer prints the rclone config or hands the environment to Sprig children; the 3.3.0 rotation run leaves `RCLONE_CONFIG_B2_ACCOUNT` and `RCLONE_CONFIG_B2_KEY` as they are. The release card called this the urgent half (the August cluster compromise)
+  - [ ] [MANUALLY] Backblaze: a new application key for the backup bucket with the old key's capabilities; `sage-secret put ai-ui-sage-startr-cloud-b2-key --stdin` (the applicationKey), then the same with `--field account --replace` (the keyID)
+  - [ ] [WE] Re-run `~/.local/share/ai-ui/rotation/rotate-3.3.0-secrets.sh`, dry run then `--go`: items already in the vault are reused, so only the two `RCLONE_CONFIG_B2_*` variables change, with one restart of sage.startr.cloud
+  - [ ] [MANUALLY] Delete the old B2 application key in Backblaze
+
+- [ ] **Sign in with Google and Apple for our services and each Sage box** #auth #ops (Alexander, 2026-11-06): one company address, `identity@sage.is`, owns the provider apps; plan at `~/.claude/plans/silverbullet/sign-in-providers.md`
+  - [x] [WE] `identity@sage.is` made in Stalwart, password in the vault as `mail-identity@sage.is`; an outside probe landed and JMAP reads it (2026-11-06)
+  - [ ] [MANUALLY] Share its INBOX with asomma and iplante (`stalwart.py share-inbox`, command in the plan)
+  - [x] [WE] Google account on that address; project `sage-is-sign-in` in production; client "Realtor M door" behind M's Access (2026-11-06)
+  - [ ] [MANUALLY] An Apple Account on that address; both logins into `Agents`
+  - [ ] Our broker, Dex at `auth.sage.is` and `auth.sage.education`, so Google names us: both deployed 2026-11-07; open: M's door back on Google, education's 302 loop. OPS-Sage `runsheets/auth-broker.md`
+  - [x] Decided 2026-11-06: Startr LLC enrolls with Apple on its D-U-N-S number; Sage.is, its operating name, is the app name
+  - [ ] Decide: whose phone backs both accounts, one client per box or shared
+  - [ ] AI-UI: an Apple provider beside the Google one (signed `.p8` client secret, form-post callback, relay addresses), specs first
+
 - [ ] **The vault as the record for deployed keys: try.sage first, then a vault per cluster** #security (Alexander, 2026-11-04)
   - [x] Plan written up in `docs/try-sage-deployment.md`, "Planned: keys from the vault" (2026-11-04)
   - [ ] try.sage: its keys are pasted by hand into CapRover's env panel; `make deploy`, already under `sage-secret`, pushes the resolved `TRY_SAGE_*` values through CapRover's API, so a rotation is a vault edit plus a deploy
+  - [ ] [MANUALLY] Rotate `TRY_SAGE_LLM_API_KEY` and `TRY_SAGE_TOOL_SERVER_API_KEY`, which 3.2.x handed to Sprig children and the 3.3.0 run left in place (2026-11-06): new keys at the provider and the tool server, `sage-secret put ai-ui-try-sage-is-llm-api-key --stdin` and `ai-ui-try-sage-is-tool-server-key`, then re-run the rotation script
   - [ ] Per cluster: one collection and one machine account each, its credentials on that cluster, not this Mac's Keychain; the `sage-box` files in `~/.sage-is/boxes/` already hold only `bw:` references
   - [ ] Names: `bw:ITEM` resolves by name across all an account sees, so an account that sees several clusters needs prefixed names (`realtor-m-*` does this today)
-
-- [ ] **Workshop apps tab: Tinker.Click apps run inside the box** (planned 2026-10-15, not built; the Trellis-first pause lifted 2026-11-02, and the Rootstock card folds it in): storage, ask and connector bridges keep each app's data home #frontend #security
-  - Kept in F5 2026-11-03 (Alexander): built once, on the no-build pages and the F2 gateway, not in the legacy Svelte app
-  - Model calls from apps, Tinker desktops and the library server go through the box's gateway from Rootstock F2 (plan, "The gateway contract")
-  - Plan: `~/.claude/plans/brokerage-demo-tinker-trellis.md`, "Later"; rules and map in `docs/federation.md`
-  - [ ] [WE] `/workshop/apps` tab behind a `workshop.apps` key in `DEFAULT_USER_PERMISSIONS` (`config.py`) and `WorkshopPermissions` (`routers/users.py`); `permissions-drift.cy.ts` fails if they disagree
-  - [ ] [WE] Sandboxed frame like `Artifacts.svelte` (`srcdoc`, `allow-scripts`, no `allow-same-origin`); the host checks `event.source`, since such a frame's messages arrive with origin `"null"`
-  - [ ] [WE] Per-user storage bridge: app state kept on the box per user and app; an opaque frame has no browser storage
-  - [ ] [WE] Ask bridge: model calls through `/api/chat/completions`, so the privacy filter covers them; never the raw `/openai` or `/ollama` routes
-  - [ ] [WE] Connectors as tool servers in `TOOL_SERVER_CONNECTIONS`, as Trellis already is (@crm)
-  - Shares the `event.source` fix and per-user state with the app-pane item on the Sprig marketplace card
-  - New pages ship plain HTML first (`docs/no-build-surface-convention.md`, rule 4)
-  - Tinker mini (reflection, Alexander, 2026-10-20): three steps in `docs/federation.md`, "A Tinker mini"; nothing built yet
-  - [ ] [WE] Step 1, no code: a "Tinker mini" model preset whose system prompt is adapted from Tinker's `system-compact.md` (credited); it answers with one self-contained `html` block, which the Artifacts panel already runs sandboxed
-  - [ ] [WE] Step 2 is this tab: run saved `<!-- tenkts-app … -->` files; only storage, ask and connector cross the bridge; `fetch`, files, `run` and `browse` answer "not available here", as Tinker's iOS host does
-  - [ ] Step 3: one written bridge contract for Tinker desktop, iOS and AI-UI, offered upstream as a pull request
-  - Open: Tinker's look or the host's; Tinker's `LICENSE` (AGPL-3.0) against its README and `Cargo.toml` (MIT); apps that need `fetch` or `browse` stay in Tinker desktop
 
 - [ ] **`telemetry-otel` Sprig: tracing for operators who set `ENABLE_OTEL`** #bonsai (2026-10-14): the 3.2.1 base keeps only `opentelemetry-api`; `ENABLE_OTEL=true` boots untraced with a warning
   - Parked 2026-11-03 (Alexander): until an operator needs tracing; no box sets `ENABLE_OTEL` today
@@ -579,6 +684,27 @@ _Items deferred to a later planning cycle. Move here from TODO when deprioritize
 ---
 
 ## Bugs
+
+- [ ] **`ai-ui start` and `update` skip the first backup, drop the restart policy, and start empty beside old data** #bug #security (found 2026-11-24, School S cutover): three gaps in `cli/ai-ui`; the box's run sheet works around all three until 3.3.1
+  - [ ] [WE] Spec, then `cli/ai-ui:309`: a first start backs up when the volume already holds `webui.db`; drop the container check, since the Python already skips a missing database
+  - [ ] [WE] Spec, then `cli/ai-ui:354`: `docker run` gets `--restart unless-stopped`, so `update` keeps it and a reboot brings Sage back
+  - [ ] [WE] Spec, then before `docker run`: refuse when `$VOLUME` is missing and an old-named volume (`sage-is-ai`, `open-webui`, `sage-open-webui`) exists, unless `--fresh`; an empty instance behind a tunnel makes its first sign-up admin (`routers/auths.py:704`)
+  - Specs go in `cli/tests/test_ai_ui.py`. Fresh-start prompt: "Read the `ai-ui start` card in TODO.md Bugs, write its three specs in cli/tests/test_ai_ui.py, then fix cli/ai-ui."
+
+- [ ] **The privacy filter misses a stand-in the model reformats** #bug #privacy (found 2026-11-13, plan session 1): the model wrote `tel:4505550163` for the stand-in `450-555-0163`; the visible text came back real, the link kept the fake, and the next call made a stand-in of the stand-in (`4505552202`)
+  - Cause: `privacy/engine.py:175-179` `reverse` matches each fake literally
+  - [ ] [WE] Spec first: a phone stand-in reverses digits-only and in a `tel:` link, and a fake is never pseudonymized again
+  - Nothing private leaked; the built app dials a fake number
+
+- [ ] **One model ID from two connections: the env-only one can serve it, unfiltered and unseen** #security #privacy (found 2026-11-12, web Tinker slice 0): connection `0` and `SAGE_LLM_API_URL` both list `deepseek/deepseek-v4.1-flash-1017`; the env one served it and made no stand-ins
+  - Inferred, not traced: `app.state.MODELS` keys by ID, so one connection wins; the panel lists no `hidden:<id>` row (`pages/privacy_panel.py` `_connections`), so only `default_external` reaches it
+  - [ ] [WE] Trace which connection wins a shared ID; a spec that fails while an unfiltered twin can win
+  - [ ] Decide: show env-only connections on the panel (read-only on try.sage.is), or filter a shared ID when any of its connections is filtered
+  - The dev volume `sage-ai-dev-data` has `default_external: true` since 2026-11-12
+
+- [ ] **The dev container prints none of AI-UI's own INFO lines** #bug (found 2026-11-12): with `GLOBAL_LOG_LEVEL` unset, `env.py:64-70` picks INFO but skips `basicConfig`, so stdlib loggers stay at WARNING and `privacy: pseudonymized` never shows
+  - Seen: only uvicorn's own INFO lines since start; every app line was ERROR
+  - [ ] [WE] Apply the default level when the variable is unset, with a spec; prod keeps WARNING
 
 - [ ] **Rootstock F0 leftovers: what the 2026-10-24 security fixes did not cover** #security (gathered 2026-11-02 from closed cards, now in `docs/completed-todos.md`)
   - [ ] [MANUALLY] Upstream fix, proposed, never edited from here: startr.style publishes an SRI hash beside every versioned file and keeps versioned paths immutable
