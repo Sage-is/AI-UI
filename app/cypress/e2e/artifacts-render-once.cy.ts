@@ -2,6 +2,8 @@
 // every ```html block, then read the whole reply again for bare <html>, <style>
 // and <script> tags, the ones inside the block included, and wrapped a full
 // document in a second one. The page came out doubled under a malformed shell.
+// A page the model drafted in its thinking, every line quoted "> ", reached the
+// panel too and put a row of ">" above the answer (2026-12-09).
 // Each case seeds a chat whose reply holds the HTML, opens it, and reads the
 // iframe's srcdoc.
 
@@ -90,6 +92,23 @@ function openArtifact(reply: string) {
 	return cy.get('iframe[title="Content"]', { timeout: 30000 }).invoke('attr', 'srcdoc');
 }
 
+const DRAFT_IN_THOUGHT = [
+	'<details type="reasoning" done="true" duration="7">',
+	'<summary>Thought for 7 seconds</summary>',
+	'> A first draft:',
+	'> ```html',
+	'> <!DOCTYPE html>',
+	'> <html><body><p>draft</p></body></html>',
+	'> ```',
+	'</details>',
+	'Here is your page:',
+	'',
+	'```html',
+	'<!DOCTYPE html>',
+	'<html lang="en"><body><h1>Final</h1></body></html>',
+	'```'
+].join('\n');
+
 describe('Artifact panel renders an HTML reply once', () => {
 	beforeEach(() => cy.viewport(1400, 900)); // the panel opens on its own only off mobile
 
@@ -104,6 +123,14 @@ describe('Artifact panel renders an HTML reply once', () => {
 	it('takes a bare <html> inside a code block once', () => {
 		openArtifact(BARE_HTML).then((doc) => {
 			expect(count(doc, /Only once/g), 'the page body').to.eq(1);
+		});
+	});
+
+	it('leaves a page drafted in the thinking out of the panel', () => {
+		openArtifact(DRAFT_IN_THOUGHT).then((doc) => {
+			expect(count(doc, /Final/g), 'the answer').to.eq(1);
+			expect(count(doc, /draft/g), 'the draft').to.eq(0);
+			expect(doc, 'quote marks').not.to.match(/^\s*>/m);
 		});
 	});
 

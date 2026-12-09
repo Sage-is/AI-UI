@@ -47,11 +47,19 @@
 		return doc;
 	};
 
+	// The model's thinking, tool calls and code runs arrive as <details> blocks,
+	// every thinking line quoted "> ". A page drafted there is not the answer:
+	// its quote marks showed as a row of ">" above the page (2026-12-09). Each
+	// block closes on a line of its own, which a quoted line never is.
+	const THOUGHT_BLOCKS =
+		/<details type="(?:reasoning|code_interpreter|tool_calls)"[^>]*>[\s\S]*?\n<\/details>/g;
+
 	const getContents = () => {
 		contents = [];
 		messages.forEach((message) => {
 			if (message?.role !== 'user' && message?.content) {
-				const codeBlockContents = message.content.match(/```[\s\S]*?```/g);
+				const content = message.content.replace(THOUGHT_BLOCKS, '');
+				const codeBlockContents = content.match(/```[\s\S]*?```/g);
 				let codeBlocks = [];
 
 				if (codeBlockContents) {
@@ -81,7 +89,7 @@
 				// Bare tags count only outside the code blocks taken above; read
 				// across the whole reply, a block's own page, <style> and <script>
 				// landed twice (2026-11-03).
-				const outside = message.content.replace(/```[\s\S]*?```/g, '');
+				const outside = content.replace(/```[\s\S]*?```/g, '');
 				const inlineHtml = outside.match(/<html>[\s\S]*?<\/html>/gi);
 				const inlineCss = outside.match(/<style>[\s\S]*?<\/style>/gi);
 				const inlineJs = outside.match(/<script>[\s\S]*?<\/script>/gi);
