@@ -6,7 +6,7 @@
 #   . "$(dirname "${BASH_SOURCE[0]}")/../lib/gate.sh"   # from scripts/smoke/*
 #   . "$(dirname "${BASH_SOURCE[0]}")/lib/gate.sh"      # from scripts/*
 #
-# Provides: PASS, FAIL (ints, zeroed), ok "msg", no "msg", require TOOL, and gate_summary "LABEL" (prints the result bar, returns 0 iff FAIL==0). A script with a bespoke summary footer can keep it and just use the counters + ok/no.
+# Provides: PASS, FAIL (ints, zeroed), ok "msg", no "msg", require TOOL, free_port, and gate_summary "LABEL" (prints the result bar, returns 0 iff FAIL==0). A script with a bespoke summary footer can keep it and just use the counters + ok/no.
 #
 # Safe under `set -u`; does NOT enable `set -e` (leaves control flow to the caller). Idempotent — sourcing twice is a no-op, so counters never reset out from under a caller that sources transitively.
 
@@ -21,6 +21,10 @@ no(){ echo "  ❌ $1"; FAIL=$((FAIL+1)); }
 
 # Hard-stop (exit 2) if a required tool is absent — a gate can't judge without it.
 require(){ command -v "$1" >/dev/null || { echo "Missing required tool: $1" >&2; exit 2; }; }
+# A port the OS says is free. A fixed default can be held by another server,
+# which then answers in the container's place (2026-12-08: a server on 8097
+# gave the upgrade gate 7 false failures).
+free_port(){ python3 -c 'import socket; s=socket.socket(); s.bind(("", 0)); print(s.getsockname()[1]); s.close()'; }
 
 # gate_summary "LABEL" — print the result bar and return success iff no failures.
 # Use as the final line: `gate_summary "MY GATE"` (its return code is the exit).

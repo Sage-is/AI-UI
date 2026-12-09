@@ -13,9 +13,9 @@ IMG="${1:-sage-is/ai-ui:develop}"
 SNAP="${2:-$(ls -d "$HERE"/tools/db_snapshots/*/ 2>/dev/null | sort | tail -1)}"
 [ -d "$SNAP" ] || { echo "ERROR: no snapshot dir at '$SNAP'"; exit 1; }
 NET="${SPRIG_SMOKE_NET:-sage-network}"; ROOT="sage-upgrade"; VOL="${ROOT}-data"
-PORT="${UPGRADE_GATE_PORT:-8096}"; BASE="http://localhost:${PORT}"
-ADMIN_EMAIL="upgrade-gate@sage.is"; ADMIN_PW="upgrade-gate-pw-1234"
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/gate.sh"   # PASS/FAIL + ok/no/require
+PORT="${UPGRADE_GATE_PORT:-$(free_port)}"; TPORT="${UPGRADE_GATE_TARGET_PORT:-$(free_port)}"; [ "$TPORT" != "$PORT" ] || TPORT=$(free_port); BASE="http://localhost:${PORT}"
+ADMIN_EMAIL="upgrade-gate@sage.is"; ADMIN_PW="upgrade-gate-pw-1234"
 X(){ docker exec "$ROOT" sh -lc "$1"; }
 
 # KEEP=1 leaves the booted container + volume up after the gate (for the Cypress half, cypress/e2e/upgrade/, or manual inspection at $BASE).
@@ -168,14 +168,14 @@ docker run --rm -v "$SNAP:/src:ro" -v "${VOL}-tgt:/dst" alpine:3.20 \
   sh -c "tar -C /src --exclude=./cache -cf - . | tar -C /dst -xf - && rm -f /dst/readme.txt" >/dev/null
 docker run --rm -v "${VOL}-tgt:/data" -v "$HERE/scripts/snapshots/inject-test-admin.py:/inject.py:ro" \
   -e WEBUI_SECRET_KEY=upgrade-gate --entrypoint python3 "$IMG" /inject.py /data/webui.db "$ADMIN_EMAIL" "$ADMIN_PW" >/dev/null
-docker run -d --name "${ROOT}-tgt" ${TGT_PLAT[@]+"${TGT_PLAT[@]}"} --network "$NET" -p "$((PORT+1)):8080" \
+docker run -d --name "${ROOT}-tgt" ${TGT_PLAT[@]+"${TGT_PLAT[@]}"} --network "$NET" -p "$TPORT:8080" \
   -e SPRIG_REGISTRY=local-registry:5000 ${TGT_ARCHENV[@]+"${TGT_ARCHENV[@]}"} \
   -e WEBUI_AUTH=True -e WEBUI_SECRET_KEY=upgrade-gate-secret \
   -v "${VOL}-tgt:/app/backend/data" "$TGT_IMG" >/dev/null
 for i in $(seq 1 150); do
-  [ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$((PORT+1))/health" 2>/dev/null)" = "200" ] && break; sleep 2
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$TPORT/health" 2>/dev/null)" = "200" ] && break; sleep 2
 done
-T2=$(curl -s -X POST "http://localhost:$((PORT+1))/api/v1/auths/signin" -H 'Content-Type: application/json' \
+T2=$(curl -s -X POST "http://localhost:$TPORT/api/v1/auths/signin" -H 'Content-Type: application/json' \
   -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PW\"}" | jq -r '.token // empty')
 A2="Authorization: Bearer $T2"
 [ -n "$T2" ] && ok "target-arch ($TARGET_ARCH) boots the production volume" || no "target-arch boot failed"
@@ -203,7 +203,7 @@ fi
 # env-faking the amd64 overlay cannot load, so it falls back to a pinned install
 # (about 60 s here) before it answers "delivered".
 tgt_graft() {
-  curl -s --max-time 180 -X POST "http://localhost:$((PORT+1))/api/v1/retrieval/sprigs/graft" \
+  curl -s --max-time 180 -X POST "http://localhost:$TPORT/api/v1/retrieval/sprigs/graft" \
     -H "$A2" -H 'Content-Type: application/json' -d "{\"name\":\"$1\",\"capability\":\"$2\"}"
 }
 for pair in "${PAIRS[@]}"; do
@@ -216,7 +216,7 @@ for pair in "${PAIRS[@]}"; do
   # the same data passed on both images. Re-sign-in once, and say so.
   if printf '%s' "$R" | grep -qiE 'session has expired|token is invalid'; then
     echo "  … $nm: token rejected mid-run (see TODO: get_user_by_id swallows DB errors); re-signing in"
-    T2=$(curl -s -X POST "http://localhost:$((PORT+1))/api/v1/auths/signin" -H 'Content-Type: application/json' \
+    T2=$(curl -s -X POST "http://localhost:$TPORT/api/v1/auths/signin" -H 'Content-Type: application/json' \
       -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PW\"}" | jq -r '.token // empty')
     A2="Authorization: Bearer $T2"
     R=$(tgt_graft "$nm" "$cap")
@@ -244,7 +244,7 @@ for pair in "${PAIRS[@]}"; do
   fi
 done
 # Neutral sprigs MUST still work on the target arch (the escape hatch).
-TG2=$(curl -s --max-time 300 -X POST "http://localhost:$((PORT+1))/api/v1/retrieval/sprigs/graft" \
+TG2=$(curl -s --max-time 300 -X POST "http://localhost:$TPORT/api/v1/retrieval/sprigs/graft" \
   -H "$A2" -H 'Content-Type: application/json' -d '{"name":"theme-workshop-math","capability":"theme"}')
 echo "$TG2" | jq -e '.delivered==true' >/dev/null 2>&1 \
   && ok "architecture-neutral sprig still grafts on $TARGET_ARCH" || no "neutral graft on $TARGET_ARCH failed"

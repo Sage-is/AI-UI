@@ -146,6 +146,16 @@ fi
 [ -n "$TOKEN" ] || fail "no auth token from signup OR signin: $SIGNUP"
 AUTH="Authorization: Bearer ${TOKEN}"
 
+# The install grafts Sprigs from the local registry. An empty one sends the
+# wizard down its pip fallback, which fails much later and for another
+# reason (2026-12-08), so check the registry holds them first.
+if [ "${SPRIG_REGISTRY:-local-registry:5000}" = "local-registry:5000" ]; then
+  CATALOG=$(curl -fsS -m 5 http://localhost:5000/v2/_catalog 2>/dev/null || true)
+  for sprig in sprig-vector-chroma sprig-embedding-minilm-onnx sprig-rag-loaders; do
+    case "$CATALOG" in *"\"$sprig\""*) ;; *) fail "the local registry lacks $sprig: SPRIG_REGISTRY_DATA (${SPRIG_REGISTRY_DATA:-$HOME/SageData/sprig-registry}) holds no Sprigs" ;; esac
+  done
+fi
+
 # 5. Trigger the wizard install (admin-only endpoint)
 echo "[smoke] triggering wizard install"
 TRIGGER=$(curl -s -X POST "${BASE}/api/v1/retrieval/models/download" \
