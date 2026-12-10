@@ -24,6 +24,13 @@ This file tracks active work only.
 
 _Items currently in progress. Move items here and or use tag source with `# FIXME:` when work begins._
 
+- [ ] **Poka-yoke from the 3.4.0 school rollout: the CLI never downgrades a migrated box and keeps its restart policy** #cli (Alexander, 2026-12-10): the three high-leverage devices
+  - [x] [WE] Guarded school upgrade script, kept with the release files: prints any refusal, starts again a brew service the upgrade stopped, checks pins, command and app; 4 cases pass on a fake brew. Pinning dependencies is out: Homebrew 7 refuses ("requires the latest version of pinned dependencies"), so `ai-ui` moves with them
+  - [ ] [WE] Run it on School B and School S
+  - [x] [WE] `ai-ui start` and `update` refuse a server older than the running container's `org.opencontainers.image.version`, unless `--allow-downgrade`; `update` refuses before it pulls or stops anything
+  - [x] [WE] `ai-ui start` runs the container with `--restart unless-stopped`; dev and try modes stay as they are. `make cli_tests` 85 OK, 7 new; ships in 3.4.1
+  - [ ] Known gap: once `ai-ui stop` removes the container, its version is gone and the guard cannot see it
+
 - [ ] **Sage chat: one embeddable chat built in AI-UI, with Trellis as its first host** #embed #security (Alexander, 2026-12-07): plan at SilverBullet `Plans/sage-chat`; branch `feature/sage-chat`; phases S0 to S10 run in one session, S11 to S13 wait
   - [x] [WE] S0 hardening (2026-12-07): a chat request names only its own chat, sockets and tools (`utils/chat_guards.py`); no other origin calls the API with a login unless `CORS_ALLOW_ORIGIN` names it (`utils/cors.py`, audit H6); a route's own security header stays; 17 new tests, the unit gate 51 OK
   - [x] [WE] S1 contract (2026-12-07): `docs/contracts/embed.md` version 1 (MCP shapes, four blocks, sink events, the handshake, a host's four endpoints, the conformance list); the charter's `embed` row and decisions 10 and 11
@@ -609,6 +616,13 @@ The external November commitment is signage and materials only, so it imposes **
 
 _Items deferred to a later planning cycle. Move here from TODO when deprioritized._
 
+- [ ] **One window principal per box (medium leverage)** #ops (Alexander, 2026-12-10): `sage-box` gives every box `sage-window`, so a window signed for School B also opens School S, and a key-host mix-up succeeds silently
+  - [ ] [WE] `sage-window-<box>` in the certificate and the trust line (tap `sage-box`); re-issue School B's and School S's trust lines
+- [ ] **School S gets a box file (medium leverage)** #ops (Alexander, 2026-12-10): its host, login and key path are retyped in every command; one record in `sage-box`'s format ends that
+- [ ] **Remove the schools' 3.3.0 rollback containers (low leverage)** #ops (Alexander, 2026-12-10): `sage-ai-3.3.0-rollback` keeps the old image with no end date; on the ops calendar for 2026-12-17
+- [ ] **Start a box run 20 minutes before its window closes (low leverage)** #ops (Alexander, 2026-12-10): OpenSSH checks the certificate at login only, so a run finishes past expiry, but a second login does not
+- [ ] **The tap moves with the release, not a day later (low leverage here)** #release (Alexander, 2026-12-10): the boxes ran 3.4.0 about 20 hours before `brew upgrade` could follow; fold the tap step and a nightly `brew upgrade ai-ui` into the twin-system plan
+- [ ] **The ai-ui formula depends on sage-runtime** #runtime (Alexander, 2026-12-10): it names `docker` (the client) and `colima` itself; the 2026-10-21 decision routes every Mac through `sage-runtime`, which also brings krunkit; plan the schools' VMs first
 - [ ] **Full Tinker node on AI-UI: desktop and web Tinker keep sign-in, library and model on the instance** (Alexander, 2026-11-21): today desktop Tinker's library sits on `app.tinker.click`, and the `/v1/model-login` route (S10) is on develop only, not in 3.3.0
   - [ ] [WE] Release the S10 node route; boxes on 3.3.0 cannot be web Tinker's node until then
   - [ ] [WE] Map what desktop Tinker asks of its node (`/v1/health`, sign-in, library) against upstream's server; specs first
