@@ -12,7 +12,7 @@ import uuid
 from unittest import mock
 
 import sage_is_ai.config  # noqa: F401  (runs the migrations, so the tables exist)
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.testclient import TestClient
 
@@ -217,10 +217,47 @@ class Embed(EmbedCase):
 
     def test_a_failed_call_costs_nothing(self):
         reply, _ = self.turn(self.ticket(), answer=RuntimeError("provider down: " + REAL_NAME))
-        self.assertEqual(reply.status_code, 502)
+        # 503, never 502: a proxy in front of the box replaces a 502's body, and the frame loses the sentence.
+        self.assertEqual((reply.status_code, reply.json()), (503, {"detail": "The model could not answer. Try again."}))
         self.assertNotIn(REAL_NAME, reply.text)
         self.assertEqual(EmbedReceipts.recent(self.site_id, 1)[0].state, "void")
         self.assertEqual(EmbedReceipts.spent(self.site_id), 0)
+
+    def test_a_turn_with_tools_is_asked_again_when_the_provider_refuses_the_model_s_answer(self):
+        refused = HTTPException(status_code=400, detail="tool_use_failed")
+
+        def ask(answers, **ticket):
+            completed = mock.AsyncMock(side_effect=answers)
+            with mock.patch.object(embed_router, "complete", completed):
+                reply = self.client.post("/api/embed/v1/turn", json=SAY, headers=self.ticket(**ticket))
+            return reply.status_code, completed.await_count
+
+        # A model's malformed tool call: the second try answers, and the turn is charged once.
+        self.assertEqual(ask([refused, ANSWER], tools=[READ]), (200, 2))
+        self.assertEqual([row.state for row in EmbedReceipts.recent(self.site_id, 5)], ["settled"])
+        # Refused every time: three tries, then the box's own sentence, and nothing is charged.
+        before = EmbedReceipts.spent(self.site_id)
+        self.assertEqual(ask([refused, refused, refused], tools=[READ]), (503, embed_router.TURN_TRIES))
+        self.assertEqual(EmbedReceipts.spent(self.site_id), before)
+        # Only a 400 on a turn that carries tools is asked again.
+        self.assertEqual(ask([refused]), (503, 1))
+        self.assertEqual(ask([HTTPException(status_code=429, detail="slow down")], tools=[READ]), (503, 1))
+
+    def test_each_try_gets_its_own_copy_of_the_form(self):
+        seen = []
+
+        async def completed(request, form, payer, model):
+            seen.append(form)
+            form["messages"].append({"role": "user", "content": "written by the pipeline"})
+            if len(seen) == 1:
+                raise HTTPException(status_code=400, detail="tool_use_failed")
+            return ANSWER
+
+        with mock.patch.object(embed_router, "complete", completed):
+            reply = self.client.post("/api/embed/v1/turn", json=SAY, headers=self.ticket(tools=[READ]))
+        self.assertEqual(reply.status_code, 200)
+        self.assertIsNot(seen[0], seen[1])
+        self.assertEqual(len(seen[1]["messages"]), len(seen[0]["messages"]))  # the first try's writing did not carry over
 
     def test_an_agent_that_needs_the_filter_refuses_without_it(self):
         self.filter_on.stop()
