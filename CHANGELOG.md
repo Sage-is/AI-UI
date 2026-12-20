@@ -4,6 +4,20 @@ All notable changes to [Sage.is AI-UI](https://github.com/Sage-is/AI-UI) are doc
 
 ---
 
+## [3.5.1] — 2026-12-20
+
+### Fixed
+
+**A chat turn survives a model's refused tool call**
+A provider sometimes refuses a model's own malformed tool call with a 400, and the embedded chat then stopped with an error. When a turn carries tools, the box now asks again, up to three times. A failed try costs nothing.
+
+**The box's own refusals pass through a proxy**
+When a model or a site's sink could not answer, the box said so with status 502. Cloudflare replaces a 502's body with its own page, so the chat showed a bare "HTTP 502". The box now answers 503 with its sentence.
+
+### Upgrade notes
+
+- A client that tested for 502 on `/api/embed/v1/turn` or on a form should test for 503.
+
 ## [3.5.0] — 2026-12-20
 
 ### Security
