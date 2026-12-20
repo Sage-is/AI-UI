@@ -30,6 +30,7 @@ it ships unstyled until the page is reviewed (docs/contracts/embed.md). #}
     <p><label>Most tokens in one answer<br><input name="max_tokens" type="number" min="64" max="4096" value="{{ settings.max_tokens }}"></label></p>
     <p><label>Credits per token<br><input name="credit_multiplier" type="number" min="0" max="100" step="0.1" value="{{ settings.credit_multiplier }}"></label></p>
     <p><label><input type="checkbox" name="require_filter" {% if settings.require_filter %}checked{% endif %}> Refuse to answer when the privacy filter is off for its model</label></p>
+    <p><label><input type="checkbox" name="page_aware" {% if settings.page_aware is not false %}checked{% endif %} data-cy="agent-embed-page-aware"> Tell the agent which page a website visitor is on: its path, its title and its description. The page's text is never read</label></p>
     <fieldset data-cy="agent-embed-contact">
       <legend>Contact form</legend>
       <p>The visitor types their details into a form. They go to the site's sink, never to the model.</p>

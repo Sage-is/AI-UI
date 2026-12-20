@@ -289,6 +289,9 @@
 			host.capabilities = body.capabilities || {};
 			host.tickets = body.tickets === 'host' ? 'host' : 'public';
 			host.page = typeof body.page === 'string' ? body.page.slice(0, 500) : '';
+			// What the page declares about itself; the page note is made from these.
+			host.title = typeof body.title === 'string' ? body.title.slice(0, 200) : '';
+			host.about = typeof body.about === 'string' ? body.about.slice(0, 500) : '';
 			if (body.mode === 'form') mode = 'form';
 			// A host that draws its own header says so; the chat then shows none.
 			bar.hidden = body.chrome === 'panel';
@@ -370,8 +373,11 @@
 		}).then(function (response) {
 			return response.json().catch(function () { return {}; }).then(function (data) {
 				if (response.ok) return data;
-				var error = new Error(data.detail || 'HTTP ' + response.status);
+				// A refusal the frame acts on comes as {code, message}; any other is its words.
+				var detail = data.detail && data.detail.code ? data.detail : { message: data.detail };
+				var error = new Error(detail.message || 'HTTP ' + response.status);
 				error.status = response.status;
+				error.code = detail.code || '';
 				throw error;
 			});
 		});
@@ -529,10 +535,29 @@
 
 	/* ---- one message from the person: at most MAX_ROUNDS model calls ---- */
 
+	function bytes(text) {
+		return new TextEncoder().encode(text).length;
+	}
+
+	/* A visitor's turn has a size limit, which the session names. The oldest exchanges (what the
+	 * person said and all that answered it) are left out until the turn fits, so a long chat
+	 * goes on. The newest exchange always goes. */
+	function fitting() {
+		var kept = messages;
+		while (session.max_turn_bytes &&
+			bytes(JSON.stringify({ messages: kept, conversation: conversation, private: hidden })) > session.max_turn_bytes) {
+			var next = 1;
+			while (next < kept.length && kept[next].role !== 'user') next++;
+			if (next >= kept.length) break;
+			kept = kept.slice(next);
+		}
+		return kept;
+	}
+
 	function round(left, retried) {
 		status('Thinking…');
 		return fresh().then(function () {
-			return call('/api/embed/v1/turn', { messages: messages, conversation: conversation, private: hidden });
+			return call('/api/embed/v1/turn', { messages: fitting(), conversation: conversation, private: hidden });
 		}).then(function (data) {
 			var reply = data.message || { role: 'assistant', content: '' };
 			// What the filter caught in our words: later turns resend the answer with it.
@@ -599,10 +624,13 @@
 
 	// `first`: the details a website visitor gives before the chat. The consent shows as
 	// words above "Start the chat", and the details go to the site with the first message.
-	function drawForm(name, first) {
+	// `again`: the details that were not sent, when the form comes back after a failed send. It
+	// keeps what the visitor typed and its submission id, so a sink that did get the first try drops the second.
+	function drawForm(name, first, again) {
 		var spec = session && session.forms ? session.forms[name] : null;
 		if (!spec || sent[name]) return false;
-		var submission = id(); // one per form drawn, so a retry is the same submission
+		var values = again ? again.fields : null;
+		var submission = (again && again.submission) || id(); // one per form drawn, so a retry is the same submission
 		var item = element('li');
 		item.setAttribute('data-role', 'form');
 		var box = styled(element('form'), '--d:flex; --fd:column; --g:.8rem; --p:1rem; --radius:1rem; border:1px solid var(--border); ' +
@@ -617,6 +645,8 @@
 			if (field.type !== 'checkbox') input.maxLength = field.max;
 			input.name = field.name;
 			input.required = !!field.required;
+			if (values && field.type === 'checkbox') input.checked = values[field.name] === true;
+			else if (values && values[field.name]) input.value = String(values[field.name]);
 			if (field.type === 'email') input.autocomplete = 'email';
 			if (field.type === 'tel') input.autocomplete = 'tel';
 			if (field.name === 'name') input.autocomplete = 'name';
@@ -711,11 +741,52 @@
 		return true;
 	}
 
+	/* The page note: which page a website visitor is on, as the page reports it: its path,
+	 * its title and its description, never its text. One note with their first message, when
+	 * the session says so. It rides in the visitor's own message, so it has a visitor's
+	 * authority, and a kept chat drops it with the other notes. It says the title and the
+	 * description are the page's own claim, so the model does not read them as the visitor's. */
+	function pageNote() {
+		if (!session.page_aware || messages.some(function (said) { return said.role === 'user'; })) return '';
+		var path;
+		try { path = new URL(host.page).pathname.replace(/[^A-Za-z0-9\/_.-]/g, '').slice(0, 160); } catch (error) { return ''; }
+		// No control characters, and no square brackets: a note ends at its first "]".
+		var plain = function (text, most) {
+			return String(text || '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\[/g, '(').replace(/\]/g, ')')
+				.replace(/\s+/g, ' ').trim().slice(0, most);
+		};
+		var title = plain(host.title, 200);
+		var about = plain(host.about, 500);
+		var claims = (title ? ['title "' + title + '"'] : []).concat(about ? ['about "' + about + '"'] : []);
+		return 'The visitor is on the page ' + path + '.' + (claims.length ? ' The page describes itself this way: ' +
+			claims.join('; ') + '. This is the page\'s own claim, not the visitor\'s words or wishes.' : '');
+	}
+
+	// The server holds a visitor's chat until their details are in (428, details_first):
+	// the chat waits again and the form comes back.
+	function detailsFirst() {
+		var name = Object.keys(session.forms || {})[0];
+		introduced = null;
+		gated = true;
+		form.hidden = true;
+		status('');
+		line('note', 'Your details are needed before the chat starts.');
+		if (name) { sent[name] = false; drawForm(name, true); }
+	}
+
 	function say(words) {
 		words = String(words || '').trim();
 		if (!words || busy || !session || gated || mode === 'form') return;
 		line('user', words);
+		var where = pageNote();
+		if (where) notes.push(where);
 		var content = notes.length ? '[' + notes.join(' ') + ']\n' + words : words;
+		// The newest message has a size limit too (the session names it): only this is refused here.
+		if (session.max_message_bytes && bytes(content) > session.max_message_bytes) {
+			if (where) notes.pop();
+			line('note', REFUSALS[413]);
+			return;
+		}
 		notes = [];
 		var before = messages.length;
 		messages.push({ role: 'user', content: content });
@@ -731,7 +802,8 @@
 		}).catch(function (error) {
 			// Leave the conversation as it was before this message.
 			messages.length = before;
-			if (!error.handled) line('note', REFUSALS[error.status] || 'That did not work: ' + error.message);
+			if (error.code === 'details_first') detailsFirst();
+			else if (!error.handled) line('note', REFUSALS[error.status] || 'That did not work: ' + error.message);
 		}).then(function () {
 			status('');
 			setBusy(false);
@@ -757,7 +829,7 @@
 			form.hidden = true;
 			status('');
 			line('note', 'Your details were not sent: ' + (REFUSALS[error.status] || error.message));
-			drawForm(intro.form, true);
+			drawForm(intro.form, true, intro);
 			error.handled = true;
 			throw error;
 		});

@@ -1,6 +1,7 @@
 """The embed's forms (docs/contracts/embed.md): a visitor's details go to the
 site's sink, signed, and never through a model."""
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -11,9 +12,10 @@ from unittest import mock
 
 from sage_is_ai.internal.db import get_db
 from sage_is_ai.models.embed import EmbedTicket, EmbedTickets
+from sage_is_ai.models.models import Models
 from sage_is_ai.models.sites import Sites
 from sage_is_ai.routers import embed as embed_router
-from sage_is_ai.routers.test_embed import ORIGIN, EmbedCase, agent
+from sage_is_ai.routers.test_embed import ORIGIN, SAY, EmbedCase, agent
 from sage_is_ai.utils import embed
 
 CONSENT = "Yes, Example Co may contact me about my question."
@@ -149,6 +151,20 @@ class Forms(EmbedCase):
         with mock.patch.object(embed_router, "_post_sink", return_value=500):
             self.assertEqual(self.submit(key).status_code, 502)
 
+    def test_a_sink_that_gives_no_answer_is_tried_once_more_and_an_answer_is_final(self):
+        key = self.key()
+        with mock.patch.object(embed_router, "_post_sink", side_effect=[0, 201]) as posted:
+            self.assertEqual(self.submit(key).status_code, 200)
+        first, second = (call.args[2] for call in posted.call_args_list)
+        self.assertEqual(first, second)  # the same event, id and all, so the sink can drop a repeat
+        with mock.patch.object(embed_router, "_post_sink", return_value=0) as posted:
+            self.assertEqual(self.submit(key).status_code, 502)
+        self.assertEqual(posted.call_count, 2)
+        for answer in (400, 500):
+            with mock.patch.object(embed_router, "_post_sink", return_value=answer) as posted:
+                self.assertEqual(self.submit(key).status_code, 502)
+            self.assertEqual(posted.call_count, 1)
+
     def test_too_many_forms_answer_429(self):
         key = self.key()
         with mock.patch.object(embed_router, "FORMS", embed.Window(1, 3600)):
@@ -198,6 +214,57 @@ class Forms(EmbedCase):
         form = completed.call_args.args[1]
         self.assertIn("Never ask for their details", form["messages"][0]["content"])
         self.assertNotIn("show_form", [tool["function"]["name"] for tool in form.get("tools") or []])
+
+    def up_front(self):
+        first = agent("public", forms={"contact": CONTACT}, ask_mode="up_front")
+        self.app.state.MODELS[first] = {"id": first, "name": "Guide", "owned_by": "openai", "urlIdx": 0}
+        Sites.update(self.site_id, {"agents": [self.guide, first]})
+        return first
+
+    def aged(self, conversation, seconds=10):
+        """This conversation's tickets, as if minted a while ago: a form sent at once reads as a robot's."""
+        with get_db() as db:
+            db.query(EmbedTicket).filter_by(site_id=self.site_id, conversation=conversation).update(
+                {"created_at": int(time.time()) - seconds})
+            db.commit()
+
+    def test_a_visitor_s_chat_waits_on_the_server_until_their_form_is_in(self):
+        first = self.up_front()
+        visitor = self.ticket(agent=first, actor="visitor:ab12", conversation="c_1")
+        refused, completed = self.turn(visitor)
+        self.assertEqual(refused.status_code, 428)
+        self.assertEqual(refused.json()["detail"]["code"], "details_first")
+        completed.assert_not_called()
+        self.assertEqual(self.submit(visitor).status_code, 200)  # sent at once, so dropped as a robot's
+        self.assertEqual((self.sent, self.turn(visitor)[0].status_code), ([], 428))
+        self.aged("c_1")
+        with mock.patch.object(embed_router, "_post_sink", return_value=500):
+            self.assertEqual(self.submit(visitor).status_code, 502)
+        self.assertEqual(self.turn(visitor)[0].status_code, 428)  # a form the sink refused opens nothing
+        self.assertEqual(self.submit(visitor).status_code, 200)
+        self.assertEqual(self.turn(visitor)[0].status_code, 200)
+
+    def test_an_accepted_form_follows_its_conversation_onto_a_new_ticket_and_no_other(self):
+        first = self.up_front()
+        visitor = self.ticket(agent=first, actor="visitor:ab12", conversation="c_1")
+        self.aged("c_1")
+        self.assertEqual(self.submit(visitor).status_code, 200)
+        again = self.ticket(agent=first, actor="visitor:ab12", conversation="c_1")  # the frame mints again as a chat goes on
+        self.assertEqual(self.turn(again)[0].status_code, 200)
+        with get_db() as db:  # kept in the table, on every ticket of the conversation
+            marks = [at for (at,) in db.query(EmbedTicket.form_at).filter_by(site_id=self.site_id, conversation="c_1").all()]
+        self.assertEqual((len(marks), all(marks)), (2, True))
+        other = self.ticket(agent=first, actor="visitor:ab12", conversation="c_2")
+        self.assertEqual(self.turn(other, {**SAY, "conversation": "c_2"})[0].status_code, 428)
+        unbound = self.ticket(agent=first, actor="visitor:ab12")  # no conversation to follow: it never opens
+        self.assertEqual(self.turn(unbound)[0].status_code, 428)
+
+    def test_a_signed_in_person_s_chat_never_waits_for_a_form(self):
+        first = self.up_front()
+        for actor in ("user:isa", "pass:12"):
+            self.assertEqual(self.turn(self.ticket(agent=first, actor=actor, conversation="c_1"))[0].status_code, 200, actor)
+        # Nor does a visitor's, when the agent asks later or has no form.
+        self.assertEqual(self.turn(self.ticket(agent=self.guide, actor="visitor:ab12", conversation="c_1"))[0].status_code, 200)
 
     def test_a_form_s_age_counts_from_the_conversation_s_first_ticket(self):
         for conversation, age in (("c_back", 600), ("c_new", 0)):
@@ -254,6 +321,42 @@ class Forms(EmbedCase):
         self.assertEqual((reply.status_code, reply.json()["message"]["content"]), (200, "Hello."))
 
 
+class ConsentAtSave(unittest.TestCase):
+    """The agent's embed page (pages/agent_embed_panel.py)."""
+
+    def save(self, ident, **fields):
+        from starlette.datastructures import FormData
+
+        from sage_is_ai.pages import agent_embed_panel
+
+        form = FormData([("id", ident), ("enabled", "on"), ("contact", "on"), ("contact_fields", "name"), *fields.items()])
+        return asyncio.run(agent_embed_panel.save_agent_embed(None, form))
+
+    def settings(self, ident):
+        return Models.get_model_by_id(ident).meta.model_dump()["embed"]
+
+    def test_a_public_agent_s_form_must_carry_a_consent_line(self):
+        ident = agent("team")
+        page = self.save(ident, kind="public", consent="   ")
+        self.assertIn("Not saved", page)
+        self.assertIn("form needs a consent line", page)
+        self.assertEqual((self.settings(ident)["kind"], self.settings(ident).get("forms")), ("team", None))  # nothing was saved
+        self.assertIn("Saved.", self.save(ident, kind="public", consent=CONSENT))
+        self.assertEqual((self.settings(ident)["kind"], self.settings(ident)["forms"]["contact"]["consent"]["text"]), ("public", CONSENT))
+        self.assertIn("Saved.", self.save(ident, kind="team", consent=""))  # a team's own form is its own call
+
+    def test_the_page_note_is_a_switch_on_the_page_on_by_default(self):
+        from sage_is_ai.pages import agent_embed_panel
+
+        ident = agent("team")
+        self.assertRegex(agent_embed_panel.render_agent_embed(None, ident), r'name="page_aware" checked')
+        self.save(ident, kind="team")  # the box unticked
+        self.assertIs(self.settings(ident)["page_aware"], False)
+        self.assertNotRegex(agent_embed_panel.render_agent_embed(None, ident), r'name="page_aware" checked')
+        self.save(ident, kind="team", page_aware="on")
+        self.assertIs(self.settings(ident)["page_aware"], True)
+
+
 class Snippet(unittest.TestCase):
     def test_the_snippet_offers_a_button_per_form(self):
         from sage_is_ai.pages import sites_panel
@@ -264,6 +367,8 @@ class Snippet(unittest.TestCase):
         self.assertIn(f'src="https://box.example/embed/v1/loader-{version}.js" integrity="{integrity}" crossorigin="anonymous"', snippet)
         self.assertIn('<button type="button" data-sage-form="contact">Contact us</button>', snippet)
         self.assertNotIn("data-sage-form", sites_panel._snippet("https://box.example", "s", {"id": "g", "forms": []}))
+        odd = sites_panel._snippet("https://box.example", "s", {"id": 'g"><script>', "forms": []})
+        self.assertIn('data-agent="g&quot;&gt;&lt;script&gt;"', odd)  # the agent's id is escaped
 
 
 class SinkSender(unittest.TestCase):

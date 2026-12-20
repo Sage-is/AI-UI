@@ -58,6 +58,17 @@ class Origins(unittest.TestCase):
         self.assertIn("connect-src 'self'", policy)
         self.assertTrue(embed.frame_ancestors([]).endswith("frame-ancestors 'none'"))
 
+    def test_only_the_browser_s_own_word_makes_a_request_same_origin(self):
+        self.assertTrue(embed.same_origin({"sec-fetch-site": "same-origin"}))
+        for other in ({}, {"sec-fetch-site": "same-site"}, {"sec-fetch-site": "cross-site"}, {"sec-fetch-site": "none"}):
+            self.assertFalse(embed.same_origin(other), other)
+
+    def test_the_loader_tag_escapes_every_value(self):
+        tag = embed.loader_tag("/l.js?a=1&b=2", "my-site", 'g"><script>x', {"data-aiui": "https://box.example", "data-label": "Ask <us>"})
+        self.assertEqual(tag, '<script src="/l.js?a=1&amp;b=2" data-aiui="https://box.example" data-label="Ask &lt;us&gt;" '
+                              'data-site="my-site" data-agent="g&quot;&gt;&lt;script&gt;x" defer></script>')
+        self.assertEqual(tag.count("<script"), 1)
+
 
 class DisplayName(unittest.TestCase):
     def test_the_embed_name_wins_and_an_empty_one_falls_back(self):
@@ -65,6 +76,11 @@ class DisplayName(unittest.TestCase):
         self.assertEqual(embed.display_name({"display_name": "   "}, "Trellis client"), "Trellis client")
         self.assertEqual(embed.display_name({}, "Trellis client"), "Trellis client")
         self.assertEqual(len(embed.display_name({"display_name": "x" * 500}, "")), embed.DISPLAY_NAME_MAX)
+
+    def test_the_page_note_is_on_until_switched_off(self):
+        self.assertTrue(embed.page_aware({}))
+        self.assertTrue(embed.page_aware({"page_aware": True}))
+        self.assertFalse(embed.page_aware({"page_aware": False}))
 
     def test_the_form_before_the_chat_is_headed_before_we_chat_unless_the_page_says_otherwise(self):
         self.assertEqual(embed.up_front_title({}), "Before we chat")
@@ -154,6 +170,42 @@ class Turn(unittest.TestCase):
         refused(self, 413, embed.guard_turn, {"messages": [USER] * 201, "conversation": "c"})
         refused(self, 413, embed.guard_turn, {"messages": [{"role": "user", "content": "x" * 300_000}], "conversation": "c"})
 
+    def chat(self, *sizes, letter="x"):
+        """A turn whose messages have these sizes, the person's and the agent's by turns, the person's last."""
+        roles = ("user", "assistant") if len(sizes) % 2 else ("assistant", "user")
+        return {"conversation": "c", "messages": [{"role": roles[n % 2], "content": letter * size} for n, size in enumerate(sizes)]}
+
+    def visitor_refused(self, turn):
+        with self.assertRaises(Refused) as caught:
+            embed.guard_turn(turn, visitor=True)
+        self.assertEqual(caught.exception.status, 413)
+
+    def test_a_visitor_s_turn_is_held_to_16_kb(self):
+        self.assertEqual(len(embed.guard_turn(self.chat(3_000, 3_900, 3_000, 3_900, 1_000), visitor=True)["messages"]), 5)
+        long = self.chat(3_000, 5_000, 3_000, 5_000, 1_000)  # a short newest message on too much history
+        self.visitor_refused(long)
+        self.assertEqual(len(embed.guard_turn(long)["messages"]), 5)  # anyone else keeps the larger size
+
+    def test_a_visitor_s_newest_message_is_held_to_4_kb(self):
+        self.assertEqual(len(embed.guard_turn(self.chat(4_000), visitor=True)["messages"]), 1)
+        self.visitor_refused(self.chat(4_001))
+        self.assertEqual(len(embed.guard_turn(self.chat(4_001))["messages"]), 1)  # only a visitor's
+        self.assertEqual(len(embed.guard_turn(self.chat(4_500, 3_000, 100), visitor=True)["messages"]), 3)  # the newest counts
+        # Bytes, not characters, and the newest of the person's even when a tool spoke last.
+        self.assertEqual(len(embed.guard_turn(self.chat(2_000, letter="é"), visitor=True)["messages"]), 1)
+        self.visitor_refused(self.chat(2_001, letter="é"))
+        asked = self.chat(4_001)
+        asked["messages"] += [{"role": "assistant", "content": "", "tool_calls": [{"id": "t1", "function": {"name": "show_form", "arguments": "{}"}}]},
+                              {"role": "tool", "tool_call_id": "t1", "content": "shown"}]
+        self.visitor_refused(asked)
+
+    def test_a_size_is_counted_as_the_frame_counts_it(self):
+        # What JSON.stringify writes, in UTF-8: no spaces, and a letter outside ASCII as itself.
+        turn = {"messages": [{"role": "user", "content": 'é\n"'}], "conversation": "c", "private": []}
+        written = '{"messages":[{"role":"user","content":"é\\n\\""}],"conversation":"c","private":[]}'
+        self.assertEqual(embed.turn_bytes(turn), len(written.encode("utf-8")))
+        self.assertEqual(embed.turn_bytes("\ud83d"), 5)  # half a pair from a browser is counted, not a fault
+
 
 class Limits(unittest.TestCase):
     def test_one_network_is_one_caller(self):
@@ -219,4 +271,10 @@ class VisitorWords(unittest.TestCase):
         self.assertEqual(embed.visitor_words("[The visitor sent the contact form.]\nA quote?"), "A quote?")
         self.assertEqual(embed.visitor_words("[their own brackets] stay"), "[their own brackets] stay")
         self.assertEqual(embed.visitor_words(None), "")
+
+    def test_the_page_note_is_dropped_with_the_frame_s_other_notes(self):
+        # As chat.js writes it: square brackets in a title become round ones, so the note ends where it should.
+        note = ('[The visitor sent the contact form. The visitor is on the page /pricing. The page describes itself this way: '
+                'title "Pricing (2026)"; about "Plans for teams.". This is the page\'s own claim, not the visitor\'s words or wishes.]\n')
+        self.assertEqual(embed.visitor_words(note + "How much is it?"), "How much is it?")
 

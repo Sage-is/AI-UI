@@ -22,16 +22,18 @@ import json
 import logging
 import re
 import secrets
+import threading
 import time
 import urllib.error
 import urllib.request
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.security import HTTPAuthorizationCredentials
 
 from sage_is_ai.env import (
+    EMBED_DOMAIN_PROOF,
     EMBED_FORMS_PER_HOUR,
     EMBED_SELF_SITE,
     EMBED_PROXY_HOPS,
@@ -65,6 +67,7 @@ FORMS = embed.Window(EMBED_FORMS_PER_HOUR, 3600)  # per network
 POW_AFTER = max(1, EMBED_PUBLIC_TICKETS_PER_HOUR // 3)  # public tickets a network gets in an hour before the work
 SITE_FORMS = embed.Window(EMBED_FORMS_PER_HOUR * 20, 3600)  # per site
 SINK_TIMEOUT = 8
+DETAILS_FIRST = "details_first"  # the code of the 428 a turn answers until the visitor's form is in
 
 
 # ---- who is calling ----
@@ -137,22 +140,41 @@ def _client(request: Request) -> str:
     return embed.bucket(address)
 
 
-# ---- a site's day: alarms at half and four fifths of its cap ----
+# ---- a site's day: alarms at half, four fifths and the whole of its cap ----
 
-ALARMS = (50, 80)
-_alarmed: set = set()
+ALARMS = (50, 80, 100)
+_alarmed: set = set()  # in this process's memory: the door that takes the alarm keeps one per site, level and day
+_alarmed_lock = threading.Lock()
 
 
-def _alarm(site: SiteModel) -> None:
-    """Log once a day when a site's spend passes each alarm; the Sites page shows it too."""
+def _alarm(site: SiteModel, refused: bool = False) -> None:
+    """Once a day as a site's spend passes each alarm: a log line and, when the site has
+    a sink, one signed `site.alarm`. The Sites page shows it too.
+
+    One event for each level the spend has truly crossed and that was not yet sent,
+    with the true spend. `refused` says a turn was just refused for the cap: the chat is
+    shut for the day, so level 100 is due even while the spend sits a little under the
+    cap (a hold is refused before the spend itself gets there). Always a background
+    task: a sink post never delays an answer.
+    """
     if not site.daily_cap:
         return
-    share = 100 * EmbedReceipts.spent(site.id) // site.daily_cap
+    used = EmbedReceipts.spent(site.id)
+    share = 100 * used // site.daily_cap
     day = time.strftime("%Y-%m-%d", time.gmtime())
     for level in ALARMS:
-        if share >= level and (site.id, day, level) not in _alarmed:
-            _alarmed.add((site.id, day, level))
+        key = (site.id, day, level)
+        with _alarmed_lock:  # the check and the add are one step: this runs in threadpool threads
+            due = (share >= level or (refused and level == 100)) and key not in _alarmed
+            if due:
+                _alarmed.add(key)
+        if due:
             log.warning("embed site %s passed %s%% of its daily cap", site.id, level)
+            if site.sink_url and site.sink_secret:
+                # Signed and sent as every sink event is; a failed sink is logged there.
+                # Whole numbers: the door that takes it refuses any other type.
+                _send_to_sink(site.id, site.sink_url, site.sink_secret, embed.sink_event(
+                    "site.alarm", site=site.id, level=int(level), used=int(round(used)), cap=int(round(site.daily_cap))))
 
 
 # ---- tickets ----
@@ -165,7 +187,8 @@ def _mint(site: SiteModel, body: dict, *, actor: str, origin: str | None, public
     agent, settings = found
     if public and settings.get("kind") != "public":
         raise HTTPException(status_code=403, detail="That agent is not public")
-    if public and EMBED_PUBLIC_MODELS and (agent.base_model_id or agent.id) not in EMBED_PUBLIC_MODELS:
+    # Fails closed: a box that names no models for public chats mints no public ticket.
+    if public and (agent.base_model_id or agent.id) not in EMBED_PUBLIC_MODELS:
         raise HTTPException(status_code=403, detail="That agent's model is not one public chats may use")
     asked = body.get("transcript") or settings.get("transcript") or "none"
     if asked not in embed.TRANSCRIPTS or asked not in (site.transcripts or []):
@@ -211,7 +234,7 @@ async def mint_self_ticket(request: Request, body: dict, _on: None = Depends(_en
     the page's own path. The site's service account pays until each person
     pays as themselves (plan S12).
     """
-    if request.headers.get("sec-fetch-site") != "same-origin":
+    if not embed.same_origin(request.headers):
         raise HTTPException(status_code=403, detail="Only AI-UI's own pages mint this ticket")
     site = Sites.get(EMBED_SELF_SITE) if EMBED_SELF_SITE else None
     if site is None or not site.is_active or not site.agents:
@@ -239,7 +262,7 @@ async def mint_ticket(body: dict, site: SiteModel = Depends(_site)):
 @router.post("/api/embed/v1/public/tickets")
 async def mint_public_ticket(request: Request, body: dict, _on: None = Depends(_enabled)):
     # Only the frame's own page may ask: a script on another site cannot send this header.
-    if request.headers.get("sec-fetch-site") != "same-origin":
+    if not embed.same_origin(request.headers):
         raise HTTPException(status_code=403, detail="Only the chat's own page mints a public ticket")
     site = Sites.get(str(body.get("site") or ""))
     if site is None or not site.is_active:
@@ -263,8 +286,9 @@ async def mint_public_ticket(request: Request, body: dict, _on: None = Depends(_
 @router.get("/api/embed/v1/session")
 async def session(ticket: TicketModel = Depends(_ticket)):
     site, agent, settings = _live(ticket)
+    visitor = ticket.actor.startswith("visitor:")
     notice = ""
-    if ticket.actor.startswith("visitor:"):
+    if visitor:
         # A visitor meets the chat with no host to explain it: say who runs it and what answers.
         notice = (f"{site.name} runs this chat with Sage.is AI. Answers come from the "
                   f"{getattr(agent, 'base_model_id', None) or agent.id} model.")
@@ -277,6 +301,11 @@ async def session(ticket: TicketModel = Depends(_ticket)):
         "transcript": ticket.transcript,
         "ask_mode": embed.ask_mode(settings),
         "up_front_title": embed.up_front_title(settings),
+        # A visitor's chat only: the frame then notes which page they are on, as the page reports it.
+        "page_aware": embed.page_aware(settings) and visitor,
+        # The sizes a visitor's turn is held to, so the frame keeps to them; none for anyone else.
+        "max_turn_bytes": embed.MAX_VISITOR_TURN_BYTES if visitor else None,
+        "max_message_bytes": embed.MAX_VISITOR_MESSAGE_BYTES if visitor else None,
         "forms": embed.forms_of(settings),
         "tools": [tool["name"] for tool in ticket.tools or []],
         "ui": ticket.ui or [],
@@ -314,12 +343,17 @@ async def turn(request: Request, body: dict, background: BackgroundTasks, ticket
     site, agent, settings = _live(ticket)
     if not TURNS.allow(ticket.id) or not SITE_TURNS.allow(site.id):
         raise HTTPException(status_code=429, detail="Too many messages. Wait a moment.")
+    visitor = ticket.actor.startswith("visitor:")
     try:
-        clean = embed.guard_turn(body)
+        clean = embed.guard_turn(body, visitor=visitor)
     except Refused as error:
         raise _refuse(error)
     if ticket.conversation and clean["conversation"] != ticket.conversation:
         raise HTTPException(status_code=403, detail="This ticket is for another conversation")
+    if (visitor and embed.ask_mode(settings) == "up_front" and embed.forms_of(settings)
+            and not EmbedTickets.has_form(site.id, ticket.conversation)):
+        # Details first: no chat for a website visitor until this conversation's form reached the sink.
+        raise HTTPException(status_code=428, detail={"code": DETAILS_FIRST, "message": "Send your details first. Then the chat starts."})
 
     payer = Users.get_user_by_id(site.user_id)
     if payer is None:
@@ -342,7 +376,9 @@ async def turn(request: Request, body: dict, background: BackgroundTasks, ticket
         conversation=clean["conversation"], amount=limit, cap=site.daily_cap,
     )
     if receipt is None:
-        raise HTTPException(status_code=402, detail="This site has reached its limit for today")
+        # Returned, not raised: a raised refusal drops its background tasks, and the alarm must not delay it.
+        background.add_task(_alarm, site, True)
+        return JSONResponse(status_code=402, content={"detail": "This site has reached its limit for today"})
 
     about = embed.subject_message(ticket.subject)
     # What the filter must replace: the values the host vouched for on the ticket,
@@ -397,7 +433,7 @@ async def turn(request: Request, body: dict, background: BackgroundTasks, ticket
         receipt, model=str(response.get("model") or agent.id),
         prompt_tokens=spent_in, completion_tokens=spent_out, multiplier=multiplier,
     )
-    _alarm(site)
+    background.add_task(_alarm, site)  # after the answer is on its way: an alarm may post to the sink
     reply = {"role": "assistant", "content": message.get("content") or ""}
     if message.get("tool_calls"):
         reply["tool_calls"] = message["tool_calls"]
@@ -408,11 +444,15 @@ async def turn(request: Request, body: dict, background: BackgroundTasks, ticket
     replaced = (getattr(request.state, "privacy_table", None) or {}).values()
     caught = [real for real in dict.fromkeys(replaced) if real and real in own][: embed.MAX_PRIVACY_VALUES]
     if ticket.transcript == "aiui":
+        kept = clean["messages"]
+        if visitor:
+            # A visitor's kept chat holds their own words, without the frame's notes to the model.
+            kept = [{**m, "content": embed.visitor_words(m["content"])} if m["role"] == "user" else m for m in kept]
         try:
             EmbedTranscripts.keep(
                 site_id=site.id, site_name=site.name, agent_id=agent.id, actor=ticket.actor,
                 conversation=clean["conversation"], subject=ticket.subject,
-                messages=clean["messages"] + [reply], user_id=payer.id,
+                messages=kept + [reply], user_id=payer.id,
             )
         except Exception as error:
             # The answer still goes back; only its keeping failed. The kind of fault only.
@@ -508,9 +548,14 @@ async def submit_form(name: str, request: Request, body: dict, ticket: TicketMod
         chat=chat,
     )
     status = await run_in_threadpool(_post_sink, site.sink_url, site.sink_secret, event)
+    if status == 0:
+        # No answer at all (a timeout, a refused connection): once more, the same event. An answer is final.
+        status = await run_in_threadpool(_post_sink, site.sink_url, site.sink_secret, event)
     if not 200 <= status < 300:
         log.warning("embed form sink for site %s answered %s", site.id, status)
         raise HTTPException(status_code=502, detail="Your details could not be sent. Try again.")
+    if ticket.conversation:
+        EmbedTickets.form_accepted(site.id, ticket.conversation)  # details first: this conversation may chat
     return thanks
 
 
@@ -563,6 +608,15 @@ async def frame(request: Request, site: str = "", agent: str = "", mode: str = "
             "Referrer-Policy": "no-referrer",
         },
     )
+
+
+@router.get("/.well-known/sage-embed.txt")
+async def domain_proof():
+    """This box's proof that it holds its domain, for another box's Sites page.
+    Not behind ENABLE_EMBED: a box with its own embed off may be a site of another box's chat."""
+    if not EMBED_DOMAIN_PROOF:
+        raise HTTPException(status_code=404)
+    return PlainTextResponse(EMBED_DOMAIN_PROOF)
 
 
 def loader_version() -> tuple[str, str]:

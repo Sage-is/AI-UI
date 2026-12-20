@@ -768,9 +768,21 @@ EMBED_SELF_SITE = os.environ.get("EMBED_SELF_SITE", "").strip()
 # one the nearest trusted proxy saw; the left end is whatever a caller typed.
 # Behind CapRover's nginx, 1; behind Cloudflare and then CapRover, 2.
 # The models a public agent may answer with, comma-separated: pin the low-cost
-# ones before other people's sites carry the chat. Empty allows any.
+# ones before other people's sites carry the chat. Empty allows none: the box
+# mints no public ticket until it names a model.
 EMBED_PUBLIC_MODELS = [m.strip() for m in os.environ.get("EMBED_PUBLIC_MODELS", "").split(",") if m.strip()]
 try:
     EMBED_PROXY_HOPS = max(0, int(os.environ.get("EMBED_PROXY_HOPS", "1")))
 except ValueError:
     EMBED_PROXY_HOPS = 1
+# This box's own domain proof: the words another box's Sites page shows for it.
+# Set, GET /.well-known/sage-embed.txt answers them as plain text; unset, 404.
+# It answers whatever ENABLE_EMBED says, so a box with its own embed off can
+# still be a site of another box's chat.
+EMBED_DOMAIN_PROOF = os.environ.get("EMBED_DOMAIN_PROOF", "").strip()
+# The chat on the try.sage welcome page, served by another box: that box's
+# origin, and the site and agent it knows this page by. All three set, the page
+# loads this box's own copy of the loader and points it there; else no chat.
+WELCOME_CHAT_AIUI = os.environ.get("WELCOME_CHAT_AIUI", "").strip().rstrip("/")
+WELCOME_CHAT_SITE = os.environ.get("WELCOME_CHAT_SITE", "").strip()
+WELCOME_CHAT_AGENT = os.environ.get("WELCOME_CHAT_AGENT", "").strip()
