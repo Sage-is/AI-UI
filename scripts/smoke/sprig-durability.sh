@@ -20,8 +20,8 @@
 set -uo pipefail
 IMG="${1:-sage-is/ai-ui:develop}"
 NET="${SPRIG_SMOKE_NET:-sage-network}"; ROOT="sage-durability"; VOL="${ROOT}-data"
-PORT="${SPRIG_DURABILITY_PORT:-8097}"; BASE="http://localhost:${PORT}"
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/gate.sh"   # PASS/FAIL + ok/no/require
+PORT="${SPRIG_DURABILITY_PORT:-$(free_port)}"; BASE="http://localhost:${PORT}"
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/rootstock-net.sh" # netcurl: loopback calls, no curl in the image
 X(){ docker exec "$ROOT" sh -lc "$1"; }
 

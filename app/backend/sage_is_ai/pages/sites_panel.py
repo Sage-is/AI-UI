@@ -64,8 +64,8 @@ def _snippet(box: str, site_id: str, agent: dict) -> str:
     from sage_is_ai.routers.embed import loader_version
 
     version, integrity = loader_version()
-    lines = [f'<script src="{box}/embed/v1/loader-{version}.js" integrity="{integrity}" crossorigin="anonymous" '
-             f'data-site="{site_id}" data-agent="{agent["id"]}" defer></script>']
+    lines = [embed.loader_tag(f"{box}/embed/v1/loader-{version}.js", site_id, agent["id"],
+                              {"integrity": integrity, "crossorigin": "anonymous"})]
     for name in agent["forms"]:
         label = "Contact us" if name == "contact" else name.replace("_", " ").capitalize()
         lines.append(f'<button type="button" data-sage-form="{name}">{label}</button>')
@@ -73,6 +73,8 @@ def _snippet(box: str, site_id: str, agent: dict) -> str:
 
 
 def render_sites(request: Request, *, message: str = "", secret: str = "", secret_for: str = "") -> str:
+    from sage_is_ai import env
+
     box = str(request.base_url).rstrip("/")
     rows = []
     for site in Sites.all():
@@ -96,7 +98,7 @@ def render_sites(request: Request, *, message: str = "", secret: str = "", secre
         )
     return render(
         "sites.html", base=BASE, rows=rows, agents=embed_agents(), modes=embed.TRANSCRIPTS,
-        message=message, secret=secret, secret_for=secret_for,
+        message=message, secret=secret, secret_for=secret_for, no_public_model=not env.EMBED_PUBLIC_MODELS,
     )
 
 

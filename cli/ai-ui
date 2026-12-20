@@ -58,6 +58,8 @@ VERSION="$DEFAULT_SERVER_TAG"
 # Active image tag. Overridable per-invocation via `--tag X.Y.Z`.
 IMAGE_TAG="$DEFAULT_SERVER_TAG"
 IMAGE="$IMAGE_REGISTRY:$IMAGE_TAG"
+# --allow-downgrade on start or update: run a server older than the one here.
+ALLOW_DOWNGRADE=0
 
 # try.sage trial mode runs the same image with ENABLE_TRY_SAGE=true. Separate
 # container + volume so a workstation can keep its prod install around without
@@ -149,13 +151,15 @@ usage() {
 Usage: ai-ui <command> [options]
 
 Commands:
-  start [--port PORT] [--tag X.Y.Z]
+  start [--port PORT] [--tag X.Y.Z] [--allow-downgrade]
                         Pull image and start Sage AI UI (default port: $DEFAULT_PORT)
                         --tag pins a specific server version (default: $DEFAULT_SERVER_TAG)
+                        An older server than the one here needs --allow-downgrade
   stop                  Stop the running container (prod and trial)
   try   [--port PORT] [--tag X.Y.Z]
                         Start try.sage trial mode (BYO Groq key on first run)
-  update [--tag X.Y.Z]  Pull a tag (default latest) and restart
+  update [--tag X.Y.Z] [--allow-downgrade]
+                        Pull a tag (default latest) and restart
   dev   [--port PORT] [--dir DIR] [--where]
                         Clone and run in dev mode with hot reload. On Colima,
                         DIR must be in your home folder
@@ -330,18 +334,48 @@ print(f"Database backed up to {copy} ({copy.stat().st_size // 1000000} MB).")
   exit 1
 }
 
+# A server older than the one this box runs would open a database its migrations
+# already moved on. The schools ran 3.4.0 for a day while this command still
+# pinned 3.3.0, and a plain `ai-ui start` would have pulled it (2026-12-10).
+# The running version is the image's own label; no label, or no container,
+# and there is nothing to compare.
+refuse_downgrade() {
+  [[ "$ALLOW_DOWNGRADE" == 1 ]] && return 0
+  local running
+  running="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$CONTAINER" 2>/dev/null || true)"
+  [[ "$running" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$IMAGE_TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
+  version_older "$IMAGE_TAG" "$running" || return 0
+  echo "Error: this box runs Sage $running, and $IMAGE_TAG is older: its database has moved on. Upgrade this command (brew upgrade ai-ui), or pass --allow-downgrade if you mean it." >&2
+  exit 1
+}
+
+# Whether version X.Y.Z $1 is older than $2. Plain bash: sort -V differs between Macs.
+version_older() {
+  local -a a b
+  local i
+  IFS=. read -r -a a <<< "$1"
+  IFS=. read -r -a b <<< "$2"
+  for i in 0 1 2; do
+    (( 10#${a[i]} < 10#${b[i]} )) && return 0
+    (( 10#${a[i]} > 10#${b[i]} )) && return 1
+  done
+  return 1
+}
+
 cmd_start() {
   local port=$DEFAULT_PORT
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --port) port="$2"; shift 2 ;;
       --tag)  IMAGE_TAG="$2"; IMAGE="$IMAGE_REGISTRY:$IMAGE_TAG"; shift 2 ;;
+      --allow-downgrade) ALLOW_DOWNGRADE=1; shift ;;
       *) echo "Unknown option: $1"; usage; exit 1 ;;
     esac
   done
 
   offer_colima
   ensure_docker
+  refuse_downgrade
 
   echo "Pulling $IMAGE..."
   docker pull "$IMAGE"
@@ -350,9 +384,12 @@ cmd_start() {
   # Stop existing container if running
   docker rm -f "$CONTAINER" 2>/dev/null || true
 
+  # Back after a reboot or a VM restart, as School S's hand-made container was;
+  # without it a box stays down until someone runs this again (2026-12-10).
   echo "Starting Sage AI UI on port $port..."
   docker run -d \
     -p "$port:8080" \
+    --restart unless-stopped \
     "$HOST_ENTRY" \
     -e "$(runtime_entry)" \
     -v "$VOLUME:$DATA_MOUNT" \
@@ -675,9 +712,11 @@ cmd_update() {
       break
     fi
   done
+  [[ " $* " != *" --allow-downgrade "* ]] || ALLOW_DOWNGRADE=1
 
   offer_colima
   ensure_docker
+  refuse_downgrade  # before the pull and the stop: a refused update leaves Sage running
   echo "Pulling $IMAGE..."
   docker pull "$IMAGE"
   back_up_before_update

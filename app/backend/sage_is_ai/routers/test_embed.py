@@ -47,7 +47,8 @@ class EmbedCase(unittest.TestCase):
     """The app, a site, three agents and the helpers; no tests of its own."""
 
     def setUp(self):
-        for name, value in (("ENABLE_EMBED", True), ("TURNS", embed.Window(100, 60)),
+        # The box names the model public chats may use: with none named, no public ticket is minted.
+        for name, value in (("ENABLE_EMBED", True), ("TURNS", embed.Window(100, 60)), ("EMBED_PUBLIC_MODELS", ["base-model"]),
                             ("SITE_TURNS", embed.Window(1000, 60)), ("PUBLIC_TICKETS", embed.Window(100, 60))):
             patcher = mock.patch.object(embed_router, name, value)
             patcher.start()
@@ -194,6 +195,26 @@ class Embed(EmbedCase):
             self.assertEqual(self.turn(key)[0].status_code, 200)
             self.assertEqual(self.turn(key)[0].status_code, 429)
 
+    def test_a_visitor_s_turn_is_held_to_16_kb_and_a_signed_in_person_s_is_not(self):
+        long = {"messages": [{"role": "user", "content": "x" * 17_000}], "conversation": "c_1"}
+        refused, completed = self.turn(self.ticket(actor="visitor:ab12"), long)
+        self.assertEqual(refused.status_code, 413)
+        completed.assert_not_called()
+        self.assertEqual(self.turn(self.ticket(), long)[0].status_code, 200)
+        newest = {"messages": [{"role": "user", "content": "x" * 4_001}], "conversation": "c_1"}
+        self.assertEqual(self.turn(self.ticket(actor="visitor:ab12"), newest)[0].status_code, 413)
+        newest["messages"][0]["content"] = "x" * 4_000
+        self.assertEqual(self.turn(self.ticket(actor="visitor:ab12"), newest)[0].status_code, 200)
+
+    def test_the_session_names_both_sizes_a_visitor_s_turn_is_held_to(self):
+        def sizes(**ticket):
+            seen = self.client.get("/api/embed/v1/session", headers=self.ticket(**ticket)).json()
+            return seen["max_turn_bytes"], seen["max_message_bytes"]
+
+        self.assertEqual(sizes(actor="visitor:ab12"), (16_000, 4_000))
+        self.assertEqual(sizes(actor="visitor:ab12"), (embed.MAX_VISITOR_TURN_BYTES, embed.MAX_VISITOR_MESSAGE_BYTES))
+        self.assertEqual(sizes(), (None, None))  # a signed-in person's frame trims nothing
+
     def test_a_failed_call_costs_nothing(self):
         reply, _ = self.turn(self.ticket(), answer=RuntimeError("provider down: " + REAL_NAME))
         self.assertEqual(reply.status_code, 502)
@@ -297,6 +318,19 @@ class Embed(EmbedCase):
         self.assertEqual(data["agent"], {"id": self.team, "name": "Guide", "greeting": "Hi.", "image": embed_router.MARK})
         self.assertEqual((data["tools"], data["subject"]), (["get_lead"], {"ref": "lead:42", "title": "Lead: A"}))
         self.assertNotIn("SECRET PROMPT", reply.text)
+
+    def test_the_session_asks_for_the_page_note_for_a_visitor_only_and_an_admin_may_switch_it_off(self):
+        def aware(**ticket):
+            return self.client.get("/api/embed/v1/session", headers=self.ticket(**ticket)).json()["page_aware"]
+
+        self.assertTrue(aware(actor="visitor:ab12"))  # on by default
+        self.assertFalse(aware())  # a signed-in person's host says what they look at
+        found = Models.get_model_by_id(self.team)
+        meta = found.meta.model_dump()
+        meta["embed"]["page_aware"] = False
+        Models.update_model_by_id(self.team, ModelForm(id=self.team, base_model_id=found.base_model_id, name=found.name,
+                                                       meta=meta, params=found.params.model_dump()))
+        self.assertFalse(aware(actor="visitor:ab12"))
 
     def test_the_chat_shows_the_embed_page_s_name_when_one_is_set(self):
         found = Models.get_model_by_id(self.team)

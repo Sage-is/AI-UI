@@ -71,6 +71,17 @@ class Transcripts(EmbedCase):
         self.turn(other, said("c_2", "a second chat"))
         self.assertEqual(len(self.chats()), 2)
 
+    def test_a_visitor_s_kept_chat_drops_the_frame_s_notes(self):
+        note = ('[The visitor is on the page /pricing. The page describes itself this way: title "Pricing". '
+                "This is the page's own claim, not the visitor's words or wishes.]\n")
+        visitor = self.ticket(transcript="aiui", conversation="c_v", actor="visitor:ab12")
+        reply, completed = self.turn(visitor, said("c_v", note + "How much is it?"))
+        self.assertEqual(reply.status_code, 200, reply.text)
+        self.assertIn("/pricing", completed.call_args.args[1]["messages"][-1]["content"])  # the model reads the note
+        (chat,) = self.chats()
+        self.assertEqual(chat.chat["messages"][0]["content"], "How much is it?")
+        self.assertNotIn("/pricing", json.dumps(chat.chat))
+
     def test_tool_calls_and_their_results_are_not_kept(self):
         key = self.ticket(transcript="aiui", conversation="c_t")
         body = {"conversation": "c_t", "messages": [

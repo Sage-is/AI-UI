@@ -85,7 +85,8 @@ case "$1 ${2:-}" in
   "ps "*)            for f in "$STATE/run-$ctx"/*; do [[ ! -e "$f" ]] || printf '%s\t%s\n' "${f##*/}" "$(cat "$f")"; done ;;
   "inspect --format") [[ ! -e "$STATE/hang-inspect" ]] || { sleep 60; exit 1; }
                      [[ -e "$STATE/run-$ctx/${@: -1}" || -e "$STATE/stopped-$ctx/${@: -1}" ]] || exit 1
-                     cat "$STATE/app-$ctx" ;;
+                     if [[ "$3" == *image.version* ]]; then cat "$STATE/version-$ctx" 2>/dev/null || true
+                     else cat "$STATE/app-$ctx"; fi ;;
   "stop "*)          shift
                      for name in "$@"; do
                        [[ -e "$STATE/run-$ctx/$name" ]] || continue
@@ -1137,6 +1138,62 @@ class BackupBeforeUpdate(Mac):
         self.running("colima")
         self.ok("start")
         self.assertNotIn("VACUUM INTO", " ".join(self.calls()))
+
+
+class NoDowngrade(Mac):
+    """A box that runs a newer server than this command pins is never moved back by accident (2026-12-10)."""
+
+    def sage_runs(self, version):
+        self.save_runtime("colima")
+        self.running("colima")
+        self.app("colima", f"ghcr.io/sage-is/ai-ui:{version}", 8080)
+        (self.state / "version-colima").write_text(version + "\n")
+        self.volume("colima", "sage-ai-data", {"webui.db": "data"})
+
+    def test_start_refuses_an_older_server_before_it_pulls(self):
+        self.sage_runs("3.4.0")
+        result = self.run_ai_ui("start", "--tag", "3.3.0")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("this box runs Sage 3.4.0, and 3.3.0 is older", result.stderr)
+        self.assertNotIn(" pull ", " ".join(self.calls()))
+
+    def test_update_refuses_before_the_pull_and_leaves_sage_running(self):
+        self.sage_runs("3.4.0")
+        result = self.run_ai_ui("update", "--tag", "3.3.0")
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse([call for call in self.calls() if " pull " in call or " stop " in call or " rm " in call],
+                         self.calls())
+
+    def test_allow_downgrade_runs_the_older_server(self):
+        self.sage_runs("3.4.0")
+        self.ok("start", "--tag", "3.3.0", "--allow-downgrade")
+        self.assertTrue(any(call.endswith(" ghcr.io/sage-is/ai-ui:3.3.0") for call in self.runs("colima")), self.calls())
+
+    def test_versions_compare_as_numbers_not_text(self):
+        self.sage_runs("3.10.0")
+        self.assertEqual(self.run_ai_ui("start", "--tag", "3.9.0").returncode, 1)
+
+    def test_the_same_or_a_newer_server_starts(self):
+        self.sage_runs("3.4.0")
+        self.ok("start", "--tag", "3.4.0")
+        self.ok("start", "--tag", "3.4.1")
+
+    def test_no_label_means_nothing_to_compare(self):
+        self.sage_runs("3.4.0")
+        (self.state / "version-colima").unlink()
+        self.ok("start", "--tag", "3.3.0")
+
+
+class RestartPolicy(Mac):
+    """Sage comes back after a reboot or a VM restart (2026-12-10)."""
+
+    def test_start_runs_sage_with_unless_stopped(self):
+        self.save_runtime("colima")
+        self.running("colima")
+        self.ok("start")
+        sage = [call for call in self.runs("colima") if " --name sage-ai " in call]
+        self.assertTrue(sage, self.calls())
+        self.assertIn(" --restart unless-stopped ", sage[-1])
 
 
 if __name__ == "__main__":

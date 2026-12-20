@@ -18,11 +18,11 @@
 set -uo pipefail
 IMG="${1:-sage-is/ai-ui:develop}"
 NET="${SPRIG_SMOKE_NET:-sage-network}"; ROOT="sage-signing"; VOL="${ROOT}-data"
-PORT="${SPRIG_SIGNING_PORT:-8098}"; BASE="http://localhost:${PORT}"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/gate.sh"   # PASS/FAIL + ok/no/require
+PORT="${SPRIG_SIGNING_PORT:-$(free_port)}"; BASE="http://localhost:${PORT}"
 HERE="$(cd "$(dirname "$0")/../.." && pwd)"
 DEVKEY="$HERE/scripts/dev-keys/sprig-dev-TEST-ONLY.key"
 DEVPUB="$(sed -n 2p "$HERE/scripts/dev-keys/sprig-dev-TEST-ONLY.pub")"
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/gate.sh"   # PASS/FAIL + ok/no/require
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/oras.sh"   # ORAS_IMG
 
 cleanup(){

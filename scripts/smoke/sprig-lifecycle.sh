@@ -10,8 +10,8 @@
 set -uo pipefail
 IMG="${1:-sage-is/ai-ui:develop}"
 NET="${SPRIG_SMOKE_NET:-sage-network}"; ROOT="${SPRIG_SMOKE_NAME:-sage-sprig-smoke}"; VOL="${ROOT}-data"  # never sage-wolfi: that instance is kept, and this gate deletes its volume
-PORT="${SPRIG_SMOKE_PORT:-8099}"; BASE="http://localhost:${PORT}"
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/gate.sh"   # PASS/FAIL + ok/no/require
+PORT="${SPRIG_SMOKE_PORT:-$(free_port)}"; BASE="http://localhost:${PORT}"
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/test-admin.env"   # the ONE fresh-boot admin
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/rootstock-net.sh" # netcurl: loopback calls, no curl in the image
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/mount-tmp.sh"
