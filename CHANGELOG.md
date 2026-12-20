@@ -4,6 +4,50 @@ All notable changes to [Sage.is AI-UI](https://github.com/Sage-is/AI-UI) are doc
 
 ---
 
+## [3.5.0] — 2026-12-20
+
+### Security
+
+**No chat before the form, checked by the box**
+When an agent asks website visitors for their details first, only the browser held them to it. The box now refuses a visitor's message (428) until that conversation's form has reached the site's sink.
+
+**Public chats name their models**
+With `EMBED_PUBLIC_MODELS` empty, any model could answer the public. Now no public chat starts until the list names a model, and the Sites page says so.
+
+**A visitor's message has a size**
+A visitor's turn is at most 16,000 bytes and its newest message 4,000; the limit was 256 kB, so three large turns could use up a site's day. The frame drops the oldest exchanges to fit, so a long chat goes on.
+
+**The Sites pages take posts from their own pages only**
+The Sites and agent Embed forms refuse a post that another site's page sends with an admin's login. They need https or localhost, and a current browser.
+
+**A public form carries its consent line**
+A public agent's form without a consent line is refused at save.
+
+### Added
+
+**Alarms a person sees**
+A site's sink gets a signed `site.alarm` as the day's spend passes 50, 80 and 100 percent of its cap, and when the cap closes the chat.
+
+**The agent knows its page**
+The loader reads what a page declares on purpose: its path, its title and `<meta name="sage:about">`, or else its description. A website visitor's chat starts with one note of it, marked as the page's own claim. The agent's Embed page has the switch, on by default. No page text is read, and kept conversations drop the note.
+
+**A welcome page can carry another box's chat**
+`WELCOME_CHAT_AIUI`, `WELCOME_CHAT_SITE` and `WELCOME_CHAT_AGENT` put a chat on a trial's welcome page. `EMBED_DOMAIN_PROOF` serves the domain proof at `/.well-known/sage-embed.txt`, with the box's own embed off.
+
+### Fixed
+
+**A failed send keeps the form**
+When a site's sink gives no answer, the box tries once more, and the form comes back filled. A sink may see an event twice and must dedupe on its `id`.
+
+**`ai-ui` never starts an older server than the box runs**
+`ai-ui start` and `ai-ui update` refuse a server tag older than the running one, unless `--allow-downgrade`. `ai-ui start` also sets the container to come back after a reboot.
+
+### Upgrade notes
+
+- One migration adds `embed_ticket.form_at`. Back up first.
+- A box with a public agent must set `EMBED_PUBLIC_MODELS`, or its public chats stop.
+- The loader changed: copy a site's pinned snippet again from the Sites page.
+
 ## [3.4.0] — 2026-12-08
 
 ### Security
