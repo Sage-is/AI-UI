@@ -1,9 +1,15 @@
 """Guards before other people's sites: proof of the domain, the terms, a caller's
 true network, and the cap's alarms."""
 
+import json
 import types
 import unittest
 from unittest import mock
+
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.testclient import TestClient
 
 from sage_is_ai.models.models import ModelForm, Models
 from sage_is_ai.models.sites import Sites
@@ -11,6 +17,9 @@ from sage_is_ai.pages import sites_panel
 from sage_is_ai.routers import embed as embed_router
 from sage_is_ai.routers.test_embed import ORIGIN, EmbedCase
 from sage_is_ai.utils import embed
+
+SINK = "https://crm.example/intake/embed/"
+SINK_SECRET = "hsk_test_" + "b" * 32
 
 
 class Guards(EmbedCase):
@@ -137,6 +146,24 @@ class Guards(EmbedCase):
         with mock.patch.object(embed_router, "EMBED_PUBLIC_MODELS", ["base-model"]):
             self.assertEqual(self.public_ticket(self.site_id).status_code, 200)
 
+    def test_a_box_that_names_no_public_model_mints_no_public_ticket(self):
+        with mock.patch.object(embed_router, "EMBED_PUBLIC_MODELS", []):
+            refused = self.public_ticket(self.site_id)
+            self.assertEqual((refused.status_code, refused.json()["detail"]),
+                             (403, "That agent's model is not one public chats may use"))
+            self.assertEqual(self.ticket()["Authorization"][:10], "Bearer st_")  # a host's server still mints
+
+    def test_the_box_answers_its_own_domain_proof_from_one_setting(self):
+        unset = self.client.get("/.well-known/sage-embed.txt")
+        self.assertEqual(unset.status_code, 404)
+        self.assertNotIn("text/html", unset.headers["content-type"])  # its own 404, not the SPA shell
+        # With the box's own embed off too: it may be one more site of another box's chat.
+        with mock.patch.object(embed_router, "EMBED_DOMAIN_PROOF", "proof-words-123"), \
+                mock.patch.object(embed_router, "ENABLE_EMBED", False):
+            reply = self.client.get("/.well-known/sage-embed.txt")
+        self.assertEqual((reply.status_code, reply.text), (200, "proof-words-123"))
+        self.assertTrue(reply.headers["content-type"].startswith("text/plain"))
+
     def test_the_cap_s_alarms_sound_once_a_day_each(self):
         site = Sites.get(self.site_id).model_copy(update={"daily_cap": 100})
         embed_router._alarmed.clear()
@@ -147,6 +174,193 @@ class Guards(EmbedCase):
         self.assertEqual([line.split(":", 2)[-1] for line in said.output],
                          [f"embed site {self.site_id} passed 50% of its daily cap",
                           f"embed site {self.site_id} passed 80% of its daily cap"])
+
+    def alarmed(self, cap=100):
+        """The site with a sink and a small cap, and the list its sink events land in."""
+        Sites.update(self.site_id, {"sink_url": SINK, "sink_secret": SINK_SECRET, "daily_cap": cap})
+        embed_router._alarmed.clear()
+        sent = []
+        patcher = mock.patch.object(embed_router, "_post_sink", side_effect=lambda url, secret, event: sent.append(event) or 200)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return Sites.get(self.site_id), sent
+
+    def test_each_alarm_goes_to_the_site_s_sink_once_a_day(self):
+        site, sent = self.alarmed()
+        with mock.patch.object(embed_router.EmbedReceipts, "spent", return_value=85):
+            embed_router._alarm(site)
+            embed_router._alarm(site)
+        self.assertEqual([(event["level"], event["used"]) for event in sent], [(50, 85), (80, 85)])  # never a level not yet crossed
+        with mock.patch.object(embed_router.EmbedReceipts, "spent", return_value=104):
+            embed_router._alarm(site)
+            embed_router._alarm(site)
+        self.assertEqual([(event["level"], event["used"]) for event in sent], [(50, 85), (80, 85), (100, 104)])
+        for event in sent:
+            self.assertEqual(set(event), {"id", "at", "type", "site", "level", "used", "cap"})
+            self.assertEqual((event["type"], event["site"], event["cap"]), ("site.alarm", self.site_id, 100))
+        self.assertEqual(len({event["id"] for event in sent}), 3)
+
+    def test_threads_that_cross_a_level_together_sound_it_once(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        site, sent = self.alarmed()
+        with mock.patch.object(embed_router.EmbedReceipts, "spent", return_value=100), ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda _: embed_router._alarm(site), range(40)))
+        self.assertEqual(sorted(event["level"] for event in sent), [50, 80, 100])
+
+    def test_an_alarm_s_numbers_are_whole_numbers(self):
+        site, sent = self.alarmed()
+        with mock.patch.object(embed_router.EmbedReceipts, "spent", return_value=100.4):  # were credits ever fractional
+            embed_router._alarm(site.model_copy(update={"daily_cap": 100.0}))
+        self.assertEqual([(event["level"], event["used"], event["cap"]) for event in sent], [(50, 100, 100), (80, 100, 100), (100, 100, 100)])
+        for event in sent:
+            for name in ("level", "used", "cap"):
+                self.assertIs(type(event[name]), int, name)  # the door that takes it asks `type(value) is int`
+            self.assertIn(event["level"], (50, 80, 100))
+            again = json.loads(json.dumps(event, separators=(",", ":")))  # as it goes on the wire
+            self.assertEqual([type(again[name]) for name in ("level", "used", "cap")], [int, int, int])
+
+    def test_the_sites_page_says_when_no_public_model_is_named(self):
+        from sage_is_ai import env
+
+        page = types.SimpleNamespace(base_url="http://box.test/")
+        with mock.patch.object(env, "EMBED_PUBLIC_MODELS", []):
+            self.assertIn('data-cy="sites-no-public-model"', sites_panel.render_sites(page))
+            self.assertIn("Public chats are refused on every site until this box names a model", sites_panel.render_sites(page))
+        with mock.patch.object(env, "EMBED_PUBLIC_MODELS", ["small-model"]):
+            self.assertNotIn("sites-no-public-model", sites_panel.render_sites(page))
+
+    def test_an_alarm_is_signed_as_every_sink_event_is_and_a_failed_sink_is_only_logged(self):
+        class Answer:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *left):
+                return False
+
+        Sites.update(self.site_id, {"sink_url": SINK, "sink_secret": SINK_SECRET, "daily_cap": 100})
+        site = Sites.get(self.site_id)
+        embed_router._alarmed.clear()
+        with mock.patch.object(embed_router.EmbedReceipts, "spent", return_value=55), \
+                mock.patch("urllib.request.urlopen", return_value=Answer()) as opened:
+            embed_router._alarm(site)
+        (posted,) = (call.args[0] for call in opened.call_args_list)
+        self.assertEqual(posted.full_url, SINK)
+        self.assertEqual(posted.get_header("X-sage-signature"), embed.sign(SINK_SECRET, posted.data))
+        self.assertEqual((json.loads(posted.data)["type"], json.loads(posted.data)["level"]), ("site.alarm", 50))
+        embed_router._alarmed.clear()
+        with mock.patch.object(embed_router.EmbedReceipts, "spent", return_value=55), \
+                mock.patch.object(embed_router, "_post_sink", return_value=500), \
+                self.assertLogs(embed_router.log, level="WARNING") as said:
+            embed_router._alarm(site)  # nothing raised
+        self.assertIn(f"embed site.alarm for site {self.site_id}: the sink answered 500", said.output[-1])
+
+    def test_a_turn_sounds_the_alarms_after_it_settles_and_when_the_cap_refuses_it(self):
+        site, sent = self.alarmed(cap=1100)  # one hold of 1024 fits; a second does not
+        self.assertEqual(self.turn(self.ticket())[0].status_code, 200)  # 50 credits: under half
+        self.assertEqual(sent, [])
+        with mock.patch.object(embed_router.EmbedReceipts, "spent", return_value=600):
+            refused = self.turn(self.ticket())[0]
+        self.assertEqual((refused.status_code, refused.json()), (402, {"detail": "This site has reached its limit for today"}))
+        # The refusal sounds what the spend has truly crossed (half) and 100: the chat is shut
+        # for the day, and a person must hear it. Both carry the true spend.
+        self.assertEqual([(event["level"], event["used"]) for event in sent], [(50, 600), (100, 600)])
+        Sites.update(self.site_id, {"daily_cap": 0})
+        embed_router._alarmed.clear()
+        self.assertEqual(self.turn(self.ticket())[0].status_code, 200)  # no cap, no alarm
+        self.assertEqual(len(sent), 2)
+
+
+class OwnPages(unittest.TestCase):
+    """The Sites pages and the agent's embed page take a post only from this box's own pages."""
+
+    POSTS = ("/pages/admin/sites/add", "/pages/admin/sites/s1/save", "/pages/admin/sites/s1/rotate",
+             "/pages/admin/sites/s1/prove", "/pages/admin/agent-embed/save")
+
+    def setUp(self):
+        from sage_is_ai.pages import router as pages
+        from sage_is_ai.pages.auth import require_admin_page
+
+        app = FastAPI()
+        app.include_router(pages.router, prefix="/pages")
+        app.dependency_overrides[require_admin_page] = lambda: types.SimpleNamespace(id="u-1", role="admin")
+        self.client = TestClient(app)
+        self.pages = pages
+        self.done = mock.AsyncMock(return_value="done")
+        for patcher in (mock.patch.object(pages, "ENABLE_EMBED", True),
+                        mock.patch.object(pages, "_whole_page", return_value=HTMLResponse("done")),
+                        mock.patch.multiple(pages, add_site=self.done, save_site=self.done, rotate_site=self.done,
+                                            prove_site=self.done, save_agent_embed=self.done)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_post_from_another_site_or_a_sibling_domain_is_refused(self):
+        for path in self.POSTS:
+            for headers in ({}, {"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}):
+                refused = self.client.post(path, headers=headers)
+                self.assertEqual(refused.status_code, 403, (path, headers))
+                self.assertIn("need https or localhost, and a current browser", refused.json()["detail"])  # it says why
+        self.done.assert_not_awaited()
+        for path in self.POSTS:
+            self.assertEqual(self.client.post(path, headers={"Sec-Fetch-Site": "same-origin"}).status_code, 200, path)
+        self.assertEqual(self.done.await_count, len(self.POSTS))
+
+    def test_off_still_answers_404_first(self):
+        with mock.patch.object(self.pages, "ENABLE_EMBED", False):
+            for path in self.POSTS:
+                self.assertEqual(self.client.post(path).status_code, 404, path)
+
+
+class WelcomeChat(unittest.TestCase):
+    """The try.sage welcome page's chat, served by another box (pages/try_sage_panel.py)."""
+
+    HUB = {"WELCOME_CHAT_AIUI": "https://hub.example", "WELCOME_CHAT_SITE": "welcome", "WELCOME_CHAT_AGENT": 'guide"><b>'}
+
+    def tag(self, **settings):
+        from sage_is_ai import env
+        from sage_is_ai.pages import try_sage_panel
+
+        with mock.patch.multiple(env, **{**dict.fromkeys(self.HUB, ""), **settings}):
+            return try_sage_panel._chat_tag()
+
+    def test_all_three_settings_make_one_escaped_tag(self):
+        self.assertEqual(self.tag(), "")
+        for missing in self.HUB:
+            self.assertEqual(self.tag(**{**self.HUB, missing: ""}), "", missing)
+        tag = self.tag(**self.HUB)
+        self.assertRegex(tag, r'^<script src="/pages/_assets/embed/loader\.js\?v=[0-9a-f]{8}" ')
+        self.assertTrue(tag.endswith('data-aiui="https://hub.example" data-label="Ask Sage.is AI" data-title="Sage.is guide" '
+                                     'data-site="welcome" data-agent="guide&quot;&gt;&lt;b&gt;" defer></script>'), tag)
+
+    def test_the_page_carries_the_tag_before_the_body_ends(self):
+        from sage_is_ai import env
+        from sage_is_ai.pages import try_sage_panel
+
+        config = types.SimpleNamespace(BRANDING={}, WEBUI_URL="", TRY_SAGE_BANNER_TEXT="")
+        request = types.SimpleNamespace(query_params={}, headers={}, app=types.SimpleNamespace(state=types.SimpleNamespace(config=config)))
+        self.assertNotIn("data-aiui", try_sage_panel.render_try_sage(request))
+        with mock.patch.multiple(env, **self.HUB):
+            page = try_sage_panel.render_try_sage(request)
+        self.assertRegex(page, r'<script src="/pages/_assets/embed/loader\.js[^>]* defer></script>\s*</body>')
+
+    def test_the_box_serves_its_loader_copy_while_its_own_embed_is_off(self):
+        """The tag's address is the pages' own assets, which main.py mounts whatever
+        ENABLE_EMBED says; the embed's own loader route answers 404 while it is off."""
+        from sage_is_ai.pages import ASSETS_DIR
+
+        app = FastAPI()
+        app.include_router(embed_router.router)
+        app.mount("/pages/_assets", StaticFiles(directory=ASSETS_DIR))  # as main.py mounts it
+        client = TestClient(app)
+        address = self.tag(**self.HUB).split('"')[1]
+        with mock.patch.object(embed_router, "ENABLE_EMBED", False):
+            self.assertEqual(client.get("/embed/v1/loader.js").status_code, 404)
+            served = client.get(address)
+        self.assertEqual(served.status_code, 200)
+        self.assertIn("javascript", served.headers["content-type"])
+        self.assertEqual(served.content, (ASSETS_DIR / "embed" / "loader.js").read_bytes())
 
 
 if __name__ == "__main__":

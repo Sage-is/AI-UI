@@ -203,5 +203,9 @@
   {% if dev_reload_src %}
   <script defer src="{{ dev_reload_src }}"></script>
   {% endif %}
+  {# The Sage chat, served by another box: built and escaped by `_chat_tag` (try_sage_panel.py). #}
+  {% if chat_tag %}
+  {{ chat_tag | safe }}
+  {% endif %}
 </body>
 </html>

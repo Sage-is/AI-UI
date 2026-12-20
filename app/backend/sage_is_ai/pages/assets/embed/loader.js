@@ -66,6 +66,12 @@
 			: { marker: '', ref: '', title: '' };
 	}
 
+	// What the page says it is about: <meta name="sage:about">, else its description. Never its text.
+	function declared() {
+		var meta = document.querySelector('meta[name="sage:about"]') || document.querySelector('meta[name="description"]');
+		return meta ? String(meta.content || '') : '';
+	}
+
 	var seen = subject().marker;
 	function subjectChanged() {
 		var now = subject();
@@ -105,6 +111,8 @@
 				chrome: chrome,
 				tickets: urls.ticket ? 'host' : 'public',
 				page: location.origin + location.pathname,
+				title: String(document.title || '').slice(0, 200),
+				about: declared().slice(0, 500),
 				subject: { ref: now.ref, title: now.title }
 			});
 			if (shown) send('shown');

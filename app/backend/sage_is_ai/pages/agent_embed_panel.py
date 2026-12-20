@@ -32,7 +32,7 @@ def render_agent_embed(request: Request, agent_id: str, *, message: str = "") ->
         return render("agent-embed.html", base=BASE, agent=None, message="No such agent.")
     settings = {
         "enabled": False, "kind": "team", "display_name": "", "up_front_title": "", "greeting": "", "transcript": "host",
-        "max_tokens": 1024, "credit_multiplier": 1, "require_filter": True, "ask_mode": "never",
+        "max_tokens": 1024, "credit_multiplier": 1, "require_filter": True, "ask_mode": "never", "page_aware": True,
         **(agent.meta.model_dump().get("embed") or {}),
     }
     contact = embed.forms_of(settings).get("contact")
@@ -66,6 +66,13 @@ async def save_agent_embed(request: Request, form) -> str:
             "submit_label": "Send",
             "thanks": str(form.get("thanks") or "").strip()[:500] or "Thank you. We will be in touch.",
         }
+    if form.get("kind") == "public":
+        # Anyone may meet a public agent, so each of its forms says what the details are for.
+        bare = sorted(name for name, shown in embed.forms_of({"forms": forms}).items() if not shown["consent"]["text"])
+        if bare:
+            return render_agent_embed(
+                request, agent.id,
+                message=f"Not saved: a public agent's form needs a consent line. Write one for the {bare[0]} form.")
     meta["embed"] = {
         **kept,  # other keys this page does not draw stay as they are
         "forms": forms,
@@ -79,6 +86,7 @@ async def save_agent_embed(request: Request, form) -> str:
         "max_tokens": _number(form.get("max_tokens"), 1024, 64, 4096),
         "credit_multiplier": _number(form.get("credit_multiplier"), 1, 0, 100, float),
         "require_filter": form.get("require_filter") == "on",
+        "page_aware": form.get("page_aware") == "on",
     }
     params = agent.params.model_dump()
     params["system"] = str(form.get("system") or "")

@@ -21,6 +21,7 @@ from fastapi import Request
 from sage_is_ai.pages.i18n import locale_for, translator
 from sage_is_ai.pages.shell import asset_url
 from sage_is_ai.pages.templates import render
+from sage_is_ai.utils.embed import loader_tag
 
 __all__ = ["render_try_sage"]
 
@@ -45,6 +46,22 @@ _ROLES = (
         "next cohort starts fresh.",
     ),
 )
+
+
+def _chat_tag() -> str:
+    """The Sage chat on this page, served by another box: one script tag, or "".
+
+    The tag loads this box's own copy of the loader from the pages' assets, which
+    are served whatever ENABLE_EMBED says, and points it at the other box.
+    """
+    from sage_is_ai import env
+
+    if not (env.WELCOME_CHAT_AIUI and env.WELCOME_CHAT_SITE and env.WELCOME_CHAT_AGENT):
+        return ""
+    return loader_tag(
+        asset_url("embed/loader.js"), env.WELCOME_CHAT_SITE, env.WELCOME_CHAT_AGENT,
+        {"data-aiui": env.WELCOME_CHAT_AIUI, "data-label": "Ask Sage.is AI", "data-title": "Sage.is guide"},
+    )
 
 
 def render_try_sage(request: Request) -> str:
@@ -122,4 +139,5 @@ def render_try_sage(request: Request) -> str:
         ],
         slideshow_src=asset_url("try-sage-slideshow.js"),
         dev_reload_src=asset_url("dev-reload.js") if PAGES_RELOAD_DIRS else "",
+        chat_tag=_chat_tag(),
     )

@@ -75,7 +75,9 @@ A site with no server lets the frame mint for itself: `POST /api/embed/v1/public
 - the request is same-origin (`Sec-Fetch-Site`), and the agent is public and enabled for that site;
 - the site's owner has accepted the terms;
 - the site has proven each origin that is not a development host (`localhost`, a loopback address, `.localhost`, `.test`). Proof is a file at `/.well-known/sage-embed.txt` holding only the words the Sites page shows; a new origin is proven afresh;
-- the agent's model is one of `EMBED_PUBLIC_MODELS`, when the box names any.
+- the agent's model is one of `EMBED_PUBLIC_MODELS`. The list fails closed: a box that names no model mints no public ticket.
+
+An AI-UI box can be a site of another box's chat. It sets `EMBED_DOMAIN_PROOF` to the words the other box's Sites page shows. `GET /.well-known/sage-embed.txt` then answers them as plain text; unset, it answers 404. The route answers whatever `ENABLE_EMBED` says.
 
 Limits count by network (an IPv4 /24 or IPv6 /64), read from `X-Forwarded-For` `EMBED_PROXY_HOPS` places from the right, never its left end. Past a third of a network's hourly tickets, the answer is 428 with `{"challenge", "bits"}`. The frame finds a nonce whose SHA-256 over `<challenge>:<nonce>` starts with that many zero bits and asks again with `"pow": {"challenge", "nonce"}`. A challenge is bound to its network, lasts two minutes and works once.
 
@@ -112,6 +114,14 @@ AI-UI is a host of its own chat. An admin adds a site on the Sites page whose or
 - The actor is `aiui:<user id>`; the agent is the site's first; the subject is the page's path. The ticket carries no host tools, only `navigate` and `highlight`.
 - The site's service account pays until each person pays as themselves.
 
+The Sites pages and the agent's Embed page take a post only from this box's own pages (`Sec-Fetch-Site: same-origin`). Browsers send that header only over https or on localhost, so an admin works on those pages there; over plain http on any other address, or from an old browser, the posts answer 403 and say why.
+
+The try.sage welcome page can carry a chat that another box serves. Three settings, all needed: `WELCOME_CHAT_AIUI` (the origin of the box that serves the chat), `WELCOME_CHAT_SITE` and `WELCOME_CHAT_AGENT` (the site and agent that box knows this page by).
+
+- The page then ends with one script tag: this box's own copy of the loader, with `data-aiui`, `data-site`, `data-agent`, `data-label="Ask Sage.is AI"` and `data-title="Sage.is guide"`. Every value is escaped.
+- The copy is `/pages/_assets/embed/loader.js`, one of the pages' own assets. It is served while this box's own `ENABLE_EMBED` is off, so a release of the other box cannot break the button.
+- The other box lists this box's origin on that site and checks its domain proof (`EMBED_DOMAIN_PROOF`, above).
+
 ## The host's four endpoints
 
 All four are the host's own routes, called by the loader with the person's own session. Each refuses a cross-site request and a missing CSRF token.
@@ -144,7 +154,7 @@ Every message is `{"sage": "chat", "v": 1, "type", "id", "re", "body"}`, at most
 
 | From the loader | Body |
 | --- | --- |
-| `init` | The loader's capabilities, the mode, the subject's `ref` and `title`, `tickets` (`host` when the page has a ticket endpoint, else `public`), `page`, the page's address without its query, and `chrome`: `panel` when the loader draws the header, so the frame shows none, or `inline` |
+| `init` | The loader's capabilities, the mode, the subject's `ref` and `title`, `tickets` (`host` when the page has a ticket endpoint, else `public`), `page`, the page's address without its query, `title` and `about` (what the page declares about itself; see "The page note"), and `chrome`: `panel` when the loader draws the header, so the frame shows none, or `inline` |
 | `ticket` | `{"ticket", "expires_at"}` |
 | `subject` | The new `ref` and `title`, after the page changed |
 | `mcp` | The MCP answer, with any `card` reduced to its id and state |
@@ -168,11 +178,27 @@ Answer: `{"message": {"role": "assistant", "content", "tool_calls"}, "finish_rea
 
 `private` lists what the filter replaced in the frame's own messages this turn, such as a name a visitor gave in "I'm Rowan". The answer comes back with the real value, and the next turn resends that answer as history, so the frame adds these values to the `private` it sends from then on. It holds only words the frame sent; a value from the agent's prompt or the host's subject card is never listed. A kept chat (`aiui`, or `transcript.turn` at a sink) holds the person's own words, never the filter's stand-ins.
 
-Refusals: 401 for a bad or expired ticket (the frame sends `need.ticket`); 402 when the site's cap is reached; 409 as above; 413 for an oversize request; 429 over the rate.
+Refusals: 401 for a bad or expired ticket (the frame sends `need.ticket`); 402 when the site's cap is reached; 409 as above; 413 for an oversize request; 428 while a website visitor's details are still owed (see "Forms"); 429 over the rate.
 
-`GET /api/embed/v1/session`, with the ticket, tells the frame what it is showing: `{"agent": {"id", "name", "greeting"}, "transcript", "ask_mode", "up_front_title", "forms", "tools", "ui"}`. It names the tools; it never returns the agent's prompt.
+A turn is at most 256 kB, counted over its cleaned fields. A website visitor's turn (a `visitor:` ticket) is smaller, since the site pays for every byte: at most 16,000 bytes in all, and at most 4,000 for the newest `user` message. Both are counted as the frame can count them: the compact JSON of the cleaned turn, and the message's own text, in UTF-8.
+
+A visitor's chat never ends for its length. The frame resends the conversation with each turn, and leaves out the oldest exchanges (what the person said and all that answered it) until the turn fits. It refuses only a newest message that is too long by itself. The session names both sizes, so the frame holds no copy of them. In the `aiui` mode the kept chat is rewritten from what the frame sent, so a chat cut this way loses its oldest lines there too.
+
+`GET /api/embed/v1/session`, with the ticket, tells the frame what it is showing: `{"agent": {"id", "name", "greeting"}, "transcript", "ask_mode", "up_front_title", "page_aware", "max_turn_bytes", "max_message_bytes", "forms", "tools", "ui"}`. It names the tools; it never returns the agent's prompt. `page_aware` is true when the ticket is a visitor's and the agent's page switch is on. `max_turn_bytes` and `max_message_bytes` are the two sizes a visitor's turn is held to, and null for anyone else.
 
 The frame runs at most 6 tool rounds for one message from the person.
+
+## The page note
+
+An agent on a website knows which page the visitor is on, even a static page with no server. The switch is `meta.embed.page_aware`, on the agent's Embed page, on by default.
+
+- The loader reads three things the page declares on purpose: its path, its title (`document.title`) and the content of `<meta name="sage:about">`, or of the meta description when that is absent. It sends them in `init`.
+- When the session says `page_aware`, the frame puts one note ahead of the visitor's first message, inside that message: `The visitor is on the page /pricing. The page describes itself this way: title "…"; about "…". This is the page's own claim, not the visitor's words or wishes.` So the model reads the title and the description as what the page says of itself.
+- The note may hold only those three. The path keeps the characters `A-Z a-z 0-9 / _ . -`, at most 160; the title is at most 200 characters and the description 500. Control characters are removed, and square brackets become round ones.
+- The note never holds the page's text, its query string or fragment, a form's values, a cookie, or anything else on the page. No page text is read.
+- The note is part of a `user` message, so it carries a visitor's authority and never the system's. It passes the privacy filter like the visitor's own words.
+- Nothing about the page is stored on the ticket. A kept chat drops the note: the `transcript.turn` sent to a sink and a visitor's chat kept in the `aiui` mode hold the visitor's words without the frame's notes.
+- A signed-in host's signed subject marker works as before; the note is for `visitor:` tickets only.
 
 ## Tools, in MCP's shapes
 
@@ -200,14 +226,15 @@ The frame runs at most 6 tool rounds for one message from the person.
 ## Forms
 
 - An agent's forms live in its `meta.embed.forms`. `meta.embed.ask_mode` says when the lead form appears: `up_front`, `at_intent`, `at_reward` or `never`.
-- A form is `{"title", "fields", "consent": {"text"}, "privacy_url", "submit_label", "thanks"}`. AI-UI's agent page edits one form, `contact`; others travel as data in the agent's export.
+- A form is `{"title", "fields", "consent": {"text"}, "privacy_url", "submit_label", "thanks"}`. AI-UI's agent page edits one form, `contact`; others travel as data in the agent's export. A public agent's form must carry a consent line: the agent page refuses to save one without.
 - The frame draws a form in three ways: the model calls `show_form` (offered only when `ask_mode` is `at_intent` or `at_reward`), `up_front` shows it before the chat and holds the chat until it is filled in, and the form mode (`data-mode="form"`) shows the form alone. A page button with `data-sage-form="<name>"`, or `SageChat.form(name)`, opens the chat on that form.
 - In a chat, a form's `message` field is the chat's question. A `data-sage-form` button opens the chat on that field's label ("What can we help with?") and tells the agent the visitor wants a reply. After the agent's first answer, the frame offers the form as a button ("Leave your details for a reply"); the visitor opens it when ready, and the chat goes on either way. A visitor who has already said something gets the form at once. Once sent, a note says the details went, and the chat goes on. The form in a chat leaves the `message` field out, says "This chat is sent with your details.", and sends the chat in its place. The form mode keeps the field and sends no chat.
 - The turn tells the agent which forms it has and when to offer them, and never to ask for details in the chat.
-- `up_front` applies to website visitors only (public tickets). A signed-in person or a client's link is known already, and their chat starts at once. The visitor gives the form's fields except `message`, under the heading `up_front_title` (set on the Embed page; "Before we chat" when empty); the consent text shows as words above "Start the chat", with no box to tick. The form is sent with the visitor's first message, so the chat in `chat` holds that message, and the sink makes it the lead's topic. Until then nothing leaves the frame. If the sink refuses, the form comes back and the message is not answered. From then on the frame passes the given name, email and phone to the filter with every turn, so the visitor's own details never reach a model. The agent is told the visitor gave their details and the team will reply, and is offered no form.
+- `up_front` applies to website visitors only (public tickets). A signed-in person or a client's link is known already, and their chat starts at once. The visitor gives the form's fields except `message`, under the heading `up_front_title` (set on the Embed page; "Before we chat" when empty); the consent text shows as words above "Start the chat", with no box to tick. The form is sent with the visitor's first message, so the chat in `chat` holds that message, and the sink makes it the lead's topic. Until then nothing leaves the frame. If the sink refuses, the form comes back with what was typed still in it and the same submission `id`, and the message is not answered. From then on the frame passes the given name, email and phone to the filter with every turn, so the visitor's own details never reach a model. The agent is told the visitor gave their details and the team will reply, and is offered no form.
+- AI-UI enforces details first; the frame only draws it. A turn on a `visitor:` ticket of an agent with `up_front` and a form answers 428 with `{"detail": {"code": "details_first", "message"}}` until a form of that conversation has reached the sink. The frame then shows the form again. The acceptance belongs to the site and the conversation, and follows them onto each new ticket; a form dropped as a robot's, or one the sink refused, opens nothing. A `visitor:` ticket with no conversation never opens. Tickets for `user:`, `pass:` and `aiui:` actors are never held.
 - `POST /api/embed/v1/forms/<name>`, `Authorization: Bearer st_…`, with `{"id", "fields", "consent": true, "consent_by", "website": "", "page", "chat"}`. `consent_by` is `checkbox` (the default) or `notice` (words shown above the button, as `up_front` draws them). `id` names this submission, so a retry is the same one; `website` is a trap field people never see. `chat` is the words on screen, `[{"role": "user" or "assistant", "text"}]`.
 - AI-UI keeps the chat's last 40 lines, each cut to 2,000 characters, as `[{"role": "visitor" or "agent", "text"}]`. It comes from the visitor's browser, so a sink reads it as the visitor's account of the chat. A required `message` field is met by any line of the visitor's own.
-- AI-UI keeps only the form's own fields and checks each one, refuses a missing consent (422) and a caller over the limits (429), and answers a filled trap field or a form sent within 2 seconds of its conversation's first ticket with thanks while sending nothing. A site with no sink answers 409; a sink that fails answers 502, and the form keeps what was typed.
+- AI-UI keeps only the form's own fields and checks each one, refuses a missing consent (422) and a caller over the limits (429), and answers a filled trap field or a form sent within 2 seconds of its conversation's first ticket with thanks while sending nothing. A site with no sink answers 409; a sink that fails answers 502, and the form keeps what was typed. When the sink gives no answer at all (a timeout, a refused connection), AI-UI sends the same event once more; an answer, even an error, is final.
 - Field values never enter a model message, and the form route calls no model. The agent hears only "The visitor sent the contact form."
 
 ## Sinks
@@ -224,10 +251,12 @@ A sink is one address per site that takes what leaves a chat. AI-UI posts JSON t
 
 - The header `X-Sage-Signature: sha256=<hex>` is the HMAC-SHA256 of the raw body under the sink's secret.
 - A sink refuses a bad signature and drops an `id` it has seen. It may refuse an `at` far in the past.
+- An event may arrive twice: AI-UI sends a form again when the sink gave no answer, and the sink may have acted on the first. A sink must dedupe on `id`.
 - `page` is kept only when it is on one of the site's origins.
-- Events: `form.submitted` and `transcript.turn` now; `transcript.final` and `receipt.settled` are reserved.
+- Events: `form.submitted`, `transcript.turn` and `site.alarm` now; `transcript.final` and `receipt.settled` are reserved.
+- `site.alarm` says a site's spend for the day has passed a share of its cap: `{"id", "at", "type": "site.alarm", "site", "level", "used", "cap"}`. `level` is 50, 80 or 100; `used` and `cap` are credits. All three are JSON integers, never a decimal or a string, and a sink may refuse any other type. `used` is the true figure: one event for each level the spend has crossed and that was not yet sent, checked after a turn settles and when a turn is refused for the cap. Level 100 also means the chat is shut for the day: it is sent when a turn is refused for the cap. A hold is refused a little before the spend itself reaches the cap, so at level 100 `used` may sit under `cap`. Each level is sent once a day, by each process of the box, so a sink keeps one per site, level and day. It is signed and sent as every event is, after the answer is on its way, and a failed sink is logged, never shown.
 - `transcript.turn` is each finished turn of a website visitor's chat when the ticket's mode is `host` and the site has a sink: `{"id", "at", "type": "transcript.turn", "site", "agent", "actor", "conversation", "turn": {"at", "user", "assistant"}}`. `user` is the visitor's own words, without the frame's note to the model. A turn that ends in a tool call is not finished and is not sent. AI-UI sends it after the answer is on its way, and a failed sink is logged, never shown. The sink files it with the `form.submitted` of the same site and conversation; a turn with none is dropped (Trellis answers 202).
-- Trellis's sink is `POST /intake/embed/`, signed under its `INTAKE_SECRET`; it writes the lead through its one intake writer and owes the team a reply task. It files `transcript.turn` on that lead as one kept chat, listed on the lead as "a visitor on <site>".
+- Trellis's sink is `POST /intake/embed/`, signed under a secret of its own, `EMBED_SINK_SECRET`, not `INTAKE_SECRET`; it writes the lead through its one intake writer and owes the team a reply task. It files `transcript.turn` on that lead as one kept chat, listed on the lead as "a visitor on <site>".
 - `form.submitted` is sent while the person waits; when the sink fails, the form says so and keeps what was typed.
 
 ## Transcripts
@@ -246,7 +275,7 @@ Trellis, as a host, files each conversation as one JSON artifact on the records 
 
 ## Receipts
 
-AI-UI writes one receipt per turn: site, agent, actor, conversation, model, tokens in and out, credits, and its state (`held`, `settled` or `void`). It holds the agent's token limit before the call and settles on the real usage. A site has a cap per day; past it, turns answer 402. The box logs a warning once a day as a site passes half and four fifths of its cap, and the Sites page shows the same. Each site's receipts page lists its credits per day for two weeks and its last hundred calls. The site's own service account pays until people sign in themselves.
+AI-UI writes one receipt per turn: site, agent, actor, conversation, model, tokens in and out, credits, and its state (`held`, `settled` or `void`). It holds the agent's token limit before the call and settles on the real usage. A site has a cap per day; past it, turns answer 402. The box logs a warning once a day as a site passes half, four fifths and the whole of its cap, and sends the site's sink a `site.alarm` each time; the Sites page shows the same. Each site's receipts page lists its credits per day for two weeks and its last hundred calls. The site's own service account pays until people sign in themselves.
 
 ## What a conformance check must prove
 

@@ -4,6 +4,9 @@ it ships unstyled until the page is reviewed (docs/contracts/embed.md). #}
   {% if message %}
   <p role="status" data-cy="sites-message">{{ message }}</p>
   {% endif %}
+  {% if no_public_model %}
+  <p role="alert" data-cy="sites-no-public-model">Public chats are refused on every site until this box names a model for them, in <code>EMBED_PUBLIC_MODELS</code>.</p>
+  {% endif %}
   {% if secret %}
   <p data-cy="sites-secret-note">The secret for <strong>{{ secret_for }}</strong>. Put it in the site's server settings, never in a page:</p>
   <pre data-cy="sites-secret">{{ secret }}</pre>

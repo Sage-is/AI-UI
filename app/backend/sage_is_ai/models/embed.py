@@ -45,6 +45,7 @@ class EmbedTicket(Base):
     expires_at = Column(BigInteger, nullable=False)
     revoked = Column(Boolean, default=False)
     created_at = Column(BigInteger)
+    form_at = Column(BigInteger, nullable=True)  # when this conversation's form reached the sink
 
 
 class EmbedReceipt(Base):
@@ -108,6 +109,10 @@ class TicketsTable:
         token, stored = embed.new_token(embed.TICKET_PREFIX, ident)
         with get_db() as db:
             db.query(EmbedTicket).filter(EmbedTicket.expires_at < now - DAY).delete()
+            # A conversation's accepted form follows it onto each new ticket.
+            talk = bound.get("conversation")
+            form_at = (db.query(func.max(EmbedTicket.form_at)).filter_by(site_id=site_id, conversation=talk).scalar()
+                       if talk else None)
             db.add(
                 EmbedTicket(
                     id=ident,
@@ -119,6 +124,7 @@ class TicketsTable:
                     expires_at=now + ttl,
                     revoked=False,
                     created_at=now,
+                    form_at=form_at,
                     **bound,
                 )
             )
@@ -145,6 +151,21 @@ class TicketsTable:
                      .filter_by(site_id=site_id, conversation=conversation)
                      .order_by(EmbedTicket.created_at).first())
             return first[0] if first else None
+
+    def form_accepted(self, site_id: str, conversation: str) -> None:
+        """Mark every ticket of this conversation: its form reached the site's sink."""
+        with get_db() as db:
+            db.query(EmbedTicket).filter_by(site_id=site_id, conversation=conversation).update({"form_at": int(time.time())})
+            db.commit()
+
+    def has_form(self, site_id: str, conversation: Optional[str]) -> bool:
+        """Whether this conversation's form was accepted, on any of its tickets."""
+        if not conversation:
+            return False
+        with get_db() as db:
+            return (db.query(EmbedTicket.id)
+                    .filter(EmbedTicket.site_id == site_id, EmbedTicket.conversation == conversation,
+                            EmbedTicket.form_at.isnot(None)).first()) is not None
 
     def revoke_site(self, site_id: str) -> None:
         with get_db() as db:

@@ -14,6 +14,7 @@ import json
 import re
 import secrets
 import time
+from html import escape
 from urllib.parse import urlsplit
 from collections import defaultdict, deque
 from urllib.parse import urlparse
@@ -37,6 +38,8 @@ MAX_TTL = 600
 MAX_TOOLS = 32
 MAX_TOOLS_BYTES = 64_000
 MAX_TURN_BYTES = 256_000
+MAX_VISITOR_TURN_BYTES = 16_000  # a website visitor's turn: the site pays for every byte
+MAX_VISITOR_MESSAGE_BYTES = 4_000  # and, within it, the newest thing the visitor said
 MAX_MESSAGES = 200
 MAX_CARD = 1000
 MAX_PRIVACY_VALUES = 200
@@ -142,6 +145,18 @@ def origins(values) -> list[str]:
         if clean not in kept:
             kept.append(clean)
     return kept
+
+
+def same_origin(headers) -> bool:
+    """A request from one of this box's own pages. The browser sets Sec-Fetch-Site
+    itself; a script on another site cannot."""
+    return headers.get("sec-fetch-site") == "same-origin"
+
+
+def loader_tag(src: str, site_id: str, agent_id: str, attributes: dict | None = None) -> str:
+    """The loader's script tag, every value escaped. `attributes` sit between the address and the site."""
+    given = {"src": src, **(attributes or {}), "data-site": site_id, "data-agent": agent_id}
+    return "<script " + " ".join(f'{name}="{escape(str(value), quote=True)}"' for name, value in given.items()) + " defer></script>"
 
 
 def frame_ancestors(site_origins) -> str:
@@ -328,6 +343,11 @@ def ask_mode(settings: dict) -> str:
     return settings.get("ask_mode") if settings.get("ask_mode") in ASK_MODES else "never"
 
 
+def page_aware(settings: dict) -> bool:
+    """Whether a visitor's chat is told which page it is on. On until an admin switches it off."""
+    return settings.get("page_aware", True) is not False
+
+
 CHAT_LINES = 40
 CHAT_LINE_MAX = 2000
 
@@ -449,8 +469,14 @@ def _message(message) -> dict | None:
     return clean
 
 
-def guard_turn(body) -> dict:
-    """The five fields a turn may carry, cleaned. Every other field is dropped."""
+def turn_bytes(value) -> int:
+    """A size as the frame counts it too: compact JSON, in UTF-8."""
+    return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8", "surrogatepass"))
+
+
+def guard_turn(body, visitor: bool = False) -> dict:
+    """The five fields a turn may carry, cleaned. Every other field is dropped.
+    A website visitor's turn is held to the smaller sizes."""
     if not isinstance(body, dict):
         raise Refused(422, "A turn is a JSON object")
     conversation = body.get("conversation")
@@ -472,7 +498,13 @@ def guard_turn(body) -> dict:
         turn["temperature"] = temperature
     # Values a tool result named as private. A frame can only add to what is replaced.
     turn["private"] = guard_privacy({"values": body.get("private")})
-    if len(json.dumps(turn)) > MAX_TURN_BYTES:
+    if visitor:
+        # Both counted as the frame counts them: it leaves out the oldest exchanges until the turn
+        # fits, so only a newest message that is too long by itself is refused.
+        said = next((message["content"] for message in reversed(messages) if message["role"] == "user"), "")
+        if len(said.encode("utf-8", "surrogatepass")) > MAX_VISITOR_MESSAGE_BYTES or turn_bytes(turn) > MAX_VISITOR_TURN_BYTES:
+            raise Refused(413, "That message is too long")
+    elif len(json.dumps(turn)) > MAX_TURN_BYTES:
         raise Refused(413, "That message is too long")
     return turn
 
