@@ -68,6 +68,11 @@ POW_AFTER = max(1, EMBED_PUBLIC_TICKETS_PER_HOUR // 3)  # public tickets a netwo
 SITE_FORMS = embed.Window(EMBED_FORMS_PER_HOUR * 20, 3600)  # per site
 SINK_TIMEOUT = 8
 DETAILS_FIRST = "details_first"  # the code of the 428 a turn answers until the visitor's form is in
+# A provider refuses a model's malformed tool call with a 400. The same turn usually passes when asked again.
+TURN_TRIES = 3
+# What the box answers when a model or a sink could not. Never 502 or 504: a proxy in front of the box
+# (Cloudflare) replaces the body of those two with its own page, and the frame loses the sentence.
+COULD_NOT = 503
 
 
 # ---- who is calling ----
@@ -335,6 +340,24 @@ async def complete(request: Request, form: dict, payer, model: dict) -> dict:
     return await generate_chat_completion(request, form, user=payer, bypass_filter=True)
 
 
+async def answer(request: Request, form: dict, payer, model: dict) -> dict:
+    """The model's answer to one turn, asked again when the provider refuses a turn that carries tools.
+
+    A model sometimes writes a tool call its provider rejects (a 400). That is not the person's
+    doing, and the same turn usually passes on the next try, so it is asked up to TURN_TRIES
+    times. Any other refusal, and a turn without tools, is raised at once.
+    """
+    for left in range(TURN_TRIES - 1, -1, -1):
+        try:
+            # A fresh copy each time: the chat pipeline writes into the form it is given.
+            return await complete(request, copy.deepcopy(form), payer, model)
+        except HTTPException as error:
+            if error.status_code != 400 or not form.get("tools") or not left:
+                raise
+            log.warning("embed turn: the provider refused the model's answer (400); asking again, %s left", left)
+    raise AssertionError("unreachable")  # the last try returns or raises
+
+
 @router.post("/api/embed/v1/turn")
 async def turn(request: Request, body: dict, background: BackgroundTasks, ticket: TicketModel = Depends(_ticket)):
     from sage_is_ai.privacy import hooks as privacy
@@ -411,17 +434,17 @@ async def turn(request: Request, body: dict, background: BackgroundTasks, ticket
     # The stand-ins for this call live in memory: no real name goes into the shared table.
     request.state.privacy_memory = True
     try:
-        response = await complete(request, form, payer, model)
+        response = await answer(request, form, payer, model)
         message = response["choices"][0]["message"]
     except HTTPException as error:
         EmbedReceipts.void(receipt)
         log.warning("embed turn refused upstream: %s", error.status_code)
-        raise HTTPException(status_code=502, detail="The model could not answer. Try again.")
+        raise HTTPException(status_code=COULD_NOT, detail="The model could not answer. Try again.")
     except Exception as error:
         EmbedReceipts.void(receipt)
         # The kind of fault only: a provider's error text can carry the person's words.
         log.error("embed turn failed: %s", type(error).__name__)
-        raise HTTPException(status_code=502, detail="The model could not answer. Try again.")
+        raise HTTPException(status_code=COULD_NOT, detail="The model could not answer. Try again.")
 
     usage = response.get("usage") or {}
     spent_in, spent_out = int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)
@@ -553,7 +576,7 @@ async def submit_form(name: str, request: Request, body: dict, ticket: TicketMod
         status = await run_in_threadpool(_post_sink, site.sink_url, site.sink_secret, event)
     if not 200 <= status < 300:
         log.warning("embed form sink for site %s answered %s", site.id, status)
-        raise HTTPException(status_code=502, detail="Your details could not be sent. Try again.")
+        raise HTTPException(status_code=COULD_NOT, detail="Your details could not be sent. Try again.")
     if ticket.conversation:
         EmbedTickets.form_accepted(site.id, ticket.conversation)  # details first: this conversation may chat
     return thanks

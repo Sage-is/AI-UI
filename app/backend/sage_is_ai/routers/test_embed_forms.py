@@ -149,7 +149,7 @@ class Forms(EmbedCase):
         self.assertEqual(self.submit(key).status_code, 409)
         Sites.update(self.site_id, {"sink_url": SINK})
         with mock.patch.object(embed_router, "_post_sink", return_value=500):
-            self.assertEqual(self.submit(key).status_code, 502)
+            self.assertEqual(self.submit(key).status_code, 503)
 
     def test_a_sink_that_gives_no_answer_is_tried_once_more_and_an_answer_is_final(self):
         key = self.key()
@@ -158,11 +158,11 @@ class Forms(EmbedCase):
         first, second = (call.args[2] for call in posted.call_args_list)
         self.assertEqual(first, second)  # the same event, id and all, so the sink can drop a repeat
         with mock.patch.object(embed_router, "_post_sink", return_value=0) as posted:
-            self.assertEqual(self.submit(key).status_code, 502)
+            self.assertEqual(self.submit(key).status_code, 503)
         self.assertEqual(posted.call_count, 2)
         for answer in (400, 500):
             with mock.patch.object(embed_router, "_post_sink", return_value=answer) as posted:
-                self.assertEqual(self.submit(key).status_code, 502)
+                self.assertEqual(self.submit(key).status_code, 503)
             self.assertEqual(posted.call_count, 1)
 
     def test_too_many_forms_answer_429(self):
@@ -239,7 +239,7 @@ class Forms(EmbedCase):
         self.assertEqual((self.sent, self.turn(visitor)[0].status_code), ([], 428))
         self.aged("c_1")
         with mock.patch.object(embed_router, "_post_sink", return_value=500):
-            self.assertEqual(self.submit(visitor).status_code, 502)
+            self.assertEqual(self.submit(visitor).status_code, 503)
         self.assertEqual(self.turn(visitor)[0].status_code, 428)  # a form the sink refused opens nothing
         self.assertEqual(self.submit(visitor).status_code, 200)
         self.assertEqual(self.turn(visitor)[0].status_code, 200)
