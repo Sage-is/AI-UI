@@ -1,0 +1,133 @@
+{# One site's own page (sites_panel.render_site): Settings, Install and Receipts tabs.
+   The tabs are links, so they work without a script and Startr Swap moves between them.
+   Risky actions sit only here, at the foot of Settings, behind the site's id typed in. #}
+{% import "_sites_looks.html" as looks %}
+<section data-cy="site-page" data-site-id="{{ site.id }}">
+  <p style="--m:0 0 .5rem"><a href="{{ base }}" data-cy="site-back">← All sites</a></p>
+  <div style="--d:flex; --fw:wrap; --ai:baseline; --g:.3rem .75rem; --m:0 0 .75rem">
+    <h2 style="--size:1.1rem; --m:0">{{ site.name }}</h2>
+    <small style="--c:var(--muted); --ff:ui-monospace, monospace">{{ site.id }}</small>
+    {{ looks.status(row) }}
+  </div>
+
+  {% include "_sites_notes.html" %}
+  {% if secret %}
+  <div data-cy="sites-secret-note" style="{{ looks.card }}">
+    <p style="--m:0">This is the secret for <strong>{{ site.id }}</strong>. Put it in the site's server settings, never in a web page. You won't see it again.</p>
+    {{ looks.copy_block(secret, "sites-secret") }}
+    <p style="--m:.6rem 0 0"><a href="{{ base }}/{{ site.id }}" style="{{ looks.btn }}">I've saved it</a></p>
+  </div>
+  {% endif %}
+  {% if row.public_refusal %}<p role="alert" data-cy="sites-public-off">Public chats are off on this site. {{ row.public_refusal }}.</p>{% endif %}
+  {% if not site.is_active %}
+  <form method="post" action="{{ base }}/{{ site.id }}/switch" data-cy="sites-switch-on" style="{{ looks.card }}; --d:flex; --fw:wrap; --ai:center; --jc:space-between; --g:.5rem">
+    <input type="hidden" name="on" value="1">
+    <span>This site is switched off, so no chat can open on it.</span>
+    <button type="submit" style="{{ looks.btn }}">Switch on</button>
+  </form>
+  {% endif %}
+
+  <nav data-cy="site-tabs" style="--d:flex; --g:1.25rem; --bb:1px solid var(--line); --m:0 0 1rem">
+    {% for name in tabs %}
+    <a href="{{ base }}/{{ site.id }}?tab={{ name }}"{% if name == tab %} aria-current="page"{% endif %}
+       style="--p:.45rem 0; {% if name == tab %}--weight:600; --bb:2px solid currentColor{% else %}--c:var(--muted){% endif %}">{{ name | capitalize }}</a>
+    {% endfor %}
+  </nav>
+
+  {% if tab == "settings" %}
+  <form method="post" action="{{ base }}/{{ site.id }}/save" data-cy="sites-save">
+    <p><label>Name<br><input name="name" value="{{ site.name }}" required></label></p>
+    <p><label>Web addresses where the chat appears, one per line<br>
+      <textarea name="origins" rows="3">{{ row.origins }}</textarea></label></p>
+    {% include "_sites_choices.html" %}
+    <fieldset>
+      <legend>CRM connection</legend>
+      <p style="--size:.8rem; --c:var(--muted); --m:0 0 .5rem">Filled-in forms and chat leads are sent here.</p>
+      <p><label>CRM intake URL<br><input name="sink_url" type="url" value="{{ site.sink_url or '' }}" size="50" data-cy="sites-sink-url"></label></p>
+      <p><label>Shared secret, used to sign everything sent<br><input name="sink_secret" type="password" autocomplete="new-password" size="40" placeholder="{% if site.sink_secret %}Saved. Type a new one to replace it{% else %}Not set{% endif %}"></label></p>
+    </fieldset>
+    <p><label><input type="checkbox" name="terms" {% if site.terms_at %}checked{% endif %}> The site's owner has accepted the terms of use</label></p>
+    <p><button type="submit" style="{{ looks.btn }}">Save</button></p>
+  </form>
+
+  <section data-cy="sites-danger" style="{{ looks.card }}; --m:1.5rem 0 0; outline:1px solid #dc2626">
+    <h3 style="--size:.9rem; --m:0">Danger zone</h3>
+    {% if site.is_active %}
+    {{ looks.danger(base, site.id, "switch", "Switch off", "Ends every open chat now and stops new ones. You can switch it back on any time.", {"on": "0"}) }}
+    {% endif %}
+    {{ looks.danger(base, site.id, "rotate", "Make a new secret", "The old secret stops working right away. Chats won't open on the site until its server has the new one.") }}
+    {{ looks.danger(base, site.id, "delete", "Delete the site", "Removes the site, its secret and its settings, and ends every open chat. Its receipts are kept. You can't undo this.") }}
+  </section>
+
+  {% elif tab == "install" %}
+  <ol data-cy="site-install" style="--lis:none; --p:0; --m:0">
+    {% for step in row.steps %}
+    <li style="{{ looks.step }}">
+      {{ looks.mark(step.done, loop.index) }}
+      <div style="--fx:1; --minw:0">
+        <p style="--m:0"><strong>{{ step.label }}</strong> <small style="--c:var(--muted)">{{ "Done" if step.done else "To do" }}</small></p>
+        {% if not step.done and step.key == "model" %}
+        <p style="{{ looks.note }}">Add one to <code>EMBED_PUBLIC_MODELS</code> in the Sage.is AI server's settings.</p>
+        {% elif not step.done and step.key == "on" %}
+        <p style="{{ looks.note }}">Use the Switch on button above.</p>
+        {% elif not step.done and step.key != "proof" %}
+        <p style="{{ looks.note }}">Do this on the <a href="{{ base }}/{{ site.id }}?tab=settings">Settings</a> tab.</p>
+        {% endif %}
+        {% if step.key == "proof" and row.to_prove %}
+        <form method="post" action="{{ base }}/{{ site.id }}/prove" data-cy="sites-prove">
+          <p style="{{ looks.note }}">Put a file at <code>{{ row.proof_path }}</code> on {{ row.to_prove | join(", ") }}. It should hold only this line:</p>
+          {{ looks.copy_block(row.proof, "sites-proof") }}
+          <p style="--m:.5rem 0 0"><button type="submit" style="{{ looks.btn }}">Check now</button></p>
+        </form>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+    <li style="{{ looks.step }}">
+      {{ looks.mark(false, row.steps | length + 1) }}
+      <div style="--fx:1; --minw:0">
+        <p style="--m:0"><strong>Add the chat to the site's pages</strong></p>
+        {% if row.snippet %}
+        <p style="{{ looks.note }}">Paste this into every page that should show the chat.</p>
+        {{ looks.copy_block(row.snippet, "sites-snippet") }}
+        {% else %}
+        <p style="{{ looks.note }}">The code to paste shows up here once the site has a public agent. A site with only team agents opens its chats from its own server.</p>
+        {% endif %}
+      </div>
+    </li>
+  </ol>
+
+  {% else %}
+  <section data-cy="site-receipts">
+    <h3 style="--size:.9rem; --m:0 0 .5rem">Credits spent per day, last {{ receipt_days }} days</h3>
+    {% if days %}
+    <table data-cy="site-receipts-days" style="--w:100%; --m:0 0 1.25rem">
+      <thead><tr><th style="{{ looks.th }}">Day (UTC)</th><th style="{{ looks.th }}">Calls</th><th style="{{ looks.th }}">Credits</th><th style="{{ looks.th }}">Of the daily limit</th></tr></thead>
+      <tbody>
+        {% for date, calls, credits in days %}
+        <tr{% if date == day %} aria-current="date" style="--weight:600"{% endif %}><td style="--p:.4rem .6rem"><a href="{{ base }}/{{ site.id }}?tab=receipts&amp;day={{ date }}" data-cy="site-receipts-day">{{ date }}</a></td><td style="--p:.4rem .6rem">{{ calls }}</td><td style="--p:.4rem .6rem">{{ "{:,}".format(credits) }}</td>
+          <td style="--p:.4rem .6rem">{% if site.daily_cap %}<meter min="0" max="{{ site.daily_cap }}" value="{{ credits }}" low="{{ site.daily_cap // 2 }}" high="{{ site.daily_cap * 4 // 5 }}" optimum="0" style="--w:6rem; --va:middle"></meter> {{ 100 * credits // site.daily_cap }}%{% else %}no limit{% endif %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p style="{{ looks.note }}">Nothing spent in the last {{ receipt_days }} days.</p>
+    {% endif %}
+    {% if day %}
+    <h3 style="--size:.9rem; --m:0 0 .5rem">{{ receipts | length }} model calls on {{ day }} <small style="--weight:400">· <a href="{{ base }}/{{ site.id }}?tab=receipts">show the latest</a></small></h3>
+    {% else %}
+    <h3 style="--size:.9rem; --m:0 0 .5rem">The latest {{ receipts | length }} model calls <small style="--weight:400; --c:var(--muted)">· pick a day above to see only that day</small></h3>
+    {% endif %}
+    <div style="--ofx:auto">
+      <table data-cy="site-receipts-calls" style="--w:100%; --size:.8rem">
+        <thead><tr>{% for head in ("When (UTC)", "Agent", "Who", "Model", "In", "Out", "Credits", "State") %}<th style="{{ looks.th }}">{{ head }}</th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for when, receipt in receipts %}
+          <tr>{% for cell in (when, receipt.agent_id, receipt.actor, receipt.model or "", receipt.prompt_tokens, receipt.completion_tokens, receipt.credits, receipt.state) %}<td style="--p:.35rem .6rem; --ws:nowrap">{{ cell }}</td>{% endfor %}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+</section>

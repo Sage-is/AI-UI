@@ -2,6 +2,7 @@
 true network, and the cap's alarms."""
 
 import json
+import time
 import types
 import unittest
 from unittest import mock
@@ -11,6 +12,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
 
+from sage_is_ai.models.embed import EmbedReceipts
 from sage_is_ai.models.models import ModelForm, Models
 from sage_is_ai.models.sites import Sites
 from sage_is_ai.pages import sites_panel
@@ -20,6 +22,20 @@ from sage_is_ai.utils import embed
 
 SINK = "https://crm.example/intake/embed/"
 SINK_SECRET = "hsk_test_" + "b" * 32
+
+
+class _Form(dict):
+    """A posted form as the panel reads it: `get` for one value, `getlist` for checkboxes."""
+
+    def getlist(self, name):
+        value = self.get(name)
+        return list(value) if isinstance(value, (list, tuple)) else ([value] if value else [])
+
+
+def _save_form(site, **changes) -> _Form:
+    """The site's Settings form, posted back unchanged except for `changes`."""
+    return _Form({"name": site.name, "origins": "\n".join(site.origins), "agents": site.agents,
+                  "transcripts": site.transcripts, "daily_cap": str(site.daily_cap), **changes})
 
 
 class Guards(EmbedCase):
@@ -51,11 +67,11 @@ class Guards(EmbedCase):
         site_id = self.fresh(terms=True)
         token = Sites.proof_for(site_id)
         page = types.SimpleNamespace(base_url="http://box.test/")
-        with mock.patch.object(sites_panel, "render_sites", return_value="page"), \
+        with mock.patch.object(sites_panel, "render_site", return_value="page"), \
                 mock.patch.object(sites_panel, "fetch_proof", return_value="wrong words"):
             self._run(sites_panel.prove_site(page, site_id))
         self.assertIsNone(Sites.get(site_id).proven_at)
-        with mock.patch.object(sites_panel, "render_sites", return_value="page"), \
+        with mock.patch.object(sites_panel, "render_site", return_value="page"), \
                 mock.patch.object(sites_panel, "fetch_proof", return_value=token) as fetched:
             self._run(sites_panel.prove_site(page, site_id))
         fetched.assert_called_once_with(ORIGIN)
@@ -131,11 +147,97 @@ class Guards(EmbedCase):
         key = self.ticket()
         self.turn(key)
         self.turn(key)
-        page = sites_panel.render_receipts(self.site_id)
+        box = types.SimpleNamespace(base_url="http://box.test/")
+        page = sites_panel.render_site(box, self.site_id, tab="receipts")
         self.assertIn('data-cy="site-receipts-days"', page)
-        self.assertEqual(page.count("<td>settled</td>"), 2)
-        self.assertIn("<td>2</td><td>100</td>", page)  # two calls, 50 credits each
-        self.assertIn("No such site", sites_panel.render_receipts("nope"))
+        self.assertEqual(page.count(">settled</td>"), 2)
+        self.assertRegex(page, r">2</td><td[^>]*>100</td>")  # two calls, 50 credits each
+        self.assertIn("No such site", sites_panel.render_site(box, "nope", tab="receipts"))
+
+    def test_a_site_s_page_shows_its_secret_once_and_says_what_its_chat_still_needs(self):
+        box = types.SimpleNamespace(base_url="http://box.test/")
+        shown = sites_panel.render_site(box, self.site_id, secret="s3cret-once")
+        self.assertIn('data-cy="sites-secret"', shown)
+        self.assertIn("s3cret-once", shown)
+        again = sites_panel.render_site(box, self.site_id, tab="no-such-tab")  # an unknown tab is Settings
+        self.assertNotIn("s3cret-once", again)
+        self.assertIn('data-cy="sites-save"', again)
+        self.assertIn('data-cy="sites-rotate-confirm"', again)
+        install = sites_panel.render_site(box, self.site_id, tab="install")
+        self.assertIn('data-cy="site-install"', install)
+        self.assertNotIn('data-cy="sites-save"', install)
+
+    def test_a_risky_action_needs_the_site_s_id_typed_in(self):
+        box = types.SimpleNamespace(base_url="http://box.test/")
+        digest = Sites.get(self.site_id).secret_digest
+        for action in (sites_panel.rotate_site, sites_panel.switch_site, sites_panel.delete_site):
+            self._run(action(box, self.site_id, {"confirm": "not-the-id", "on": "0"}))
+        site = Sites.get(self.site_id)
+        self.assertIsNotNone(site)  # not deleted
+        self.assertTrue(site.is_active)  # not switched off
+        self.assertEqual(site.secret_digest, digest)  # no new secret
+        self._run(sites_panel.switch_site(box, self.site_id, {"on": "0", "confirm": self.site_id}))
+        self.assertFalse(Sites.get(self.site_id).is_active)
+        self._run(sites_panel.switch_site(box, self.site_id, {"on": "1"}))  # on needs no id: it harms nothing
+        self.assertTrue(Sites.get(self.site_id).is_active)
+        # The Settings form has no on/off box any more; before, a save without it switched the site off.
+        self._run(sites_panel.save_site(box, self.site_id, _save_form(Sites.get(self.site_id), name="Renamed")))
+        self.assertEqual(Sites.get(self.site_id).name, "Renamed")
+        self.assertTrue(Sites.get(self.site_id).is_active)
+
+    def test_a_site_has_one_keeper_and_shows_private_when_it_allowed_it(self):
+        box = types.SimpleNamespace(base_url="http://box.test/")
+        self.assertEqual(Sites.get(self.site_id).transcripts, ["host", "none"])  # allowed both, before radios
+        page = sites_panel.render_site(box, self.site_id)
+        self.assertRegex(page, r'value="none" required checked')  # Private, the old fallback, is picked
+        self.assertIn('data-cy="sites-keepers-note"', page)
+        self._run(sites_panel.save_site(box, self.site_id, _save_form(Sites.get(self.site_id), transcripts=["none"])))
+        self.assertEqual(Sites.get(self.site_id).transcripts, ["none"])
+        self.assertNotIn('data-cy="sites-keepers-note"', sites_panel.render_site(box, self.site_id))
+        refused = self._run(sites_panel.save_site(box, self.site_id, _save_form(Sites.get(self.site_id), transcripts=[])))
+        self.assertIn("Not saved: pick who keeps a copy of each chat", refused)
+        self.assertEqual(Sites.get(self.site_id).transcripts, ["none"])
+
+    def test_a_long_agent_list_gets_a_filter_and_puts_the_chosen_first(self):
+        box = types.SimpleNamespace(base_url="http://box.test/")
+        many = [{"id": f"agent-{n}", "name": f"Agent {n}", "kind": "team", "forms": []} for n in range(7)]
+        Sites.update(self.site_id, {"agents": ["agent-5"]})
+        with mock.patch.object(sites_panel, "embed_agents", return_value=many):
+            page = sites_panel.render_site(box, self.site_id)
+            self.assertIn('data-cy="sites-agents-filter"', page)
+            self.assertLess(page.index('value="agent-5"'), page.index('value="agent-0"'))  # the chosen one leads
+        with mock.patch.object(sites_panel, "embed_agents", return_value=many[:3]):
+            self.assertNotIn('data-cy="sites-agents-filter"', sites_panel.render_site(box, self.site_id))
+
+    def test_a_deleted_site_is_gone_and_its_receipts_stay(self):
+        self.turn(self.ticket())
+        box = types.SimpleNamespace(base_url="http://box.test/")
+        page = self._run(sites_panel.delete_site(box, self.site_id, {"confirm": self.site_id}))
+        self.assertIn(f"Deleted {self.site_id}", page)
+        self.assertIsNone(Sites.get(self.site_id))
+        self.assertEqual(len(EmbedReceipts.recent(self.site_id, 10)), 1)
+
+    def test_picking_a_day_shows_only_that_day_s_calls(self):
+        self.turn(self.ticket())
+        box = types.SimpleNamespace(base_url="http://box.test/")
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        self.assertEqual(self._calls(sites_panel.render_site(box, self.site_id, tab="receipts", day=today)), 1)
+        self.assertEqual(self._calls(sites_panel.render_site(box, self.site_id, tab="receipts", day="2001-01-01")), 0)
+        self.assertIn("pick a day", sites_panel.render_site(box, self.site_id, tab="receipts", day="not-a-day"))
+
+    @staticmethod
+    def _calls(page: str) -> int:
+        return page.count(">settled</td>")
+
+    def test_the_list_gives_each_site_one_status_word(self):
+        box = types.SimpleNamespace(base_url="http://box.test/")
+        Sites.update(self.site_id, {"is_active": False})
+        self.assertRegex(sites_panel.render_sites(box), r'data-cy="sites-status"[^>]*>○ Off<')
+        Sites.update(self.site_id, {"is_active": True})
+        row = sites_panel._row("http://box.test", Sites.get(self.site_id), sites_panel.embed_agents())
+        expected = "Ready" if not row["left"] else f"{len(row['left'])} step"
+        self.assertIn(expected, row["status"])
+        self.assertIn('data-cy="sites-table"', sites_panel.render_sites(box))
 
     def test_a_public_agent_answers_only_with_a_pinned_model(self):
         with mock.patch.object(embed_router, "EMBED_PUBLIC_MODELS", ["small-model"]):
@@ -226,7 +328,7 @@ class Guards(EmbedCase):
         page = types.SimpleNamespace(base_url="http://box.test/")
         with mock.patch.object(env, "EMBED_PUBLIC_MODELS", []):
             self.assertIn('data-cy="sites-no-public-model"', sites_panel.render_sites(page))
-            self.assertIn("Public chats are refused on every site until this box names a model", sites_panel.render_sites(page))
+            self.assertIn("Public chats are off on every site until you name a model", sites_panel.render_sites(page))
         with mock.patch.object(env, "EMBED_PUBLIC_MODELS", ["small-model"]):
             self.assertNotIn("sites-no-public-model", sites_panel.render_sites(page))
 
@@ -277,7 +379,8 @@ class OwnPages(unittest.TestCase):
     """The Sites pages and the agent's embed page take a post only from this box's own pages."""
 
     POSTS = ("/pages/admin/sites/add", "/pages/admin/sites/s1/save", "/pages/admin/sites/s1/rotate",
-             "/pages/admin/sites/s1/prove", "/pages/admin/agent-embed/save")
+             "/pages/admin/sites/s1/prove", "/pages/admin/sites/s1/switch", "/pages/admin/sites/s1/delete",
+             "/pages/admin/agent-embed/save")
 
     def setUp(self):
         from sage_is_ai.pages import router as pages
@@ -292,7 +395,8 @@ class OwnPages(unittest.TestCase):
         for patcher in (mock.patch.object(pages, "ENABLE_EMBED", True),
                         mock.patch.object(pages, "_whole_page", return_value=HTMLResponse("done")),
                         mock.patch.multiple(pages, add_site=self.done, save_site=self.done, rotate_site=self.done,
-                                            prove_site=self.done, save_agent_embed=self.done)):
+                                            prove_site=self.done, switch_site=self.done, delete_site=self.done,
+                                            save_agent_embed=self.done)):
             patcher.start()
             self.addCleanup(patcher.stop)
 
