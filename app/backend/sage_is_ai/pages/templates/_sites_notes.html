@@ -1,0 +1,7 @@
+{# What the Sites pages say above everything else: the last action's answer, and a box with no public model. #}
+{% if message %}
+<p role="status" data-cy="sites-message" style="--p:.6rem .8rem; --radius:.5rem; outline:1px solid var(--line); --m:0 0 1rem">{{ message }}</p>
+{% endif %}
+{% if no_public_model %}
+<p role="alert" data-cy="sites-no-public-model" style="--m:0 0 1rem">Public chats are off on every site until you name a model for them in <code>EMBED_PUBLIC_MODELS</code>.</p>
+{% endif %}

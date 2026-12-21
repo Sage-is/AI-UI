@@ -60,7 +60,9 @@ from sage_is_ai.pages.privacy_panel import (
     save_privacy,
 )
 from sage_is_ai.pages.features_panel import render_features, save_features
-from sage_is_ai.pages.sites_panel import add_site, prove_site, render_receipts, render_sites, rotate_site, save_site
+from sage_is_ai.pages.sites_panel import (
+    add_site, delete_site, prove_site, render_site, render_sites, rotate_site, save_site, switch_site,
+)
 from sage_is_ai.pages.agent_embed_panel import render_agent_embed, save_agent_embed
 from sage_is_ai.utils.embed import same_origin
 from sage_is_ai.pages.calendar_panel import render_calendar
@@ -244,11 +246,13 @@ def _whole_page(
 
 
 _INDEX_GROUP_S = "--size:.7rem; --weight:600; --tt:uppercase; --ls:.04em; --op:.7; --m:1.5rem 0 .5rem"
-_INDEX_LIST_S = "--m:0; --p:0; --d:flex; --fd:column; --g:.5rem; --lis:none"
-_INDEX_ITEM_S = "--d:block; --p:.7rem; --br:.6rem; --b:1px solid var(--line)"
+# Cards: one column on a phone, two from -sm, three from -lg. The border is an
+# outline, as on the Workshop's cards: `--b` collides with the kit's shorthand.
+_INDEX_LIST_S = "--m:0; --p:0; --lis:none; --d:grid; --g:.5rem; --gtc-sm:repeat(2, 1fr); --gtc-lg:repeat(3, 1fr)"
+_INDEX_ITEM_S = "--d:block; --h:100%; --p:.7rem .8rem; --br:.6rem; outline:1px solid var(--line)"
 _INDEX_NAME_S = "--size:.9rem; --weight:500"
-_INDEX_SUB_S = "--size:.72rem; --op:.7; --d:block; --m:.15rem 0 0"
-_INDEX_PATH_S = "--size:.68rem; --op:.55; --d:block; --ff:ui-monospace, monospace"
+_INDEX_SUB_S = "--size:.72rem; --c:var(--muted); --d:block; --m:.15rem 0 0"
+_INDEX_BACK_S = "--d:inline-block; --size:.8rem; --m:0 0 .5rem"
 
 
 def _index_item(path: str, title: str, subtitle: str, lang: str) -> str:
@@ -257,7 +261,6 @@ def _index_item(path: str, title: str, subtitle: str, lang: str) -> str:
         f' style="{_INDEX_ITEM_S}">'
         f'<span style="{_INDEX_NAME_S}">{escape(title)}</span>'
         f'<small style="{_INDEX_SUB_S}">{escape(subtitle)}</small>'
-        f'<small style="{_INDEX_PATH_S}">{escape(path)}</small>'
         f"</a></li>"
     )
 
@@ -329,10 +332,13 @@ async def pages_index(
     # Fragment endpoints (`…/panel`) and the reloader's event stream are left
     # out deliberately: one returns markup with no shell and the other never
     # finishes, so both are traps in a list you click through.
+    # The way back is not an `index-link`: the admin panel is the app, not a
+    # server-rendered page, and `pages-index.cy.ts` follows every index link.
     body = (
         '<section data-cy="pages-index">'
         + _dev_banner(_)
-        + _index_group(_("Admin pages"), admin_pages)
+        + f'<a data-cy="index-back" href="/admin" style="{_INDEX_BACK_S}">← {escape(_("Admin panel"))}</a>'
+        + _index_group(_("Admin"), admin_pages)
         + _index_group(_("Setup wizard"), setup_pages)
         + _index_group(_("Open to everyone"), everyone)
         + "</section>"
@@ -341,8 +347,8 @@ async def pages_index(
         render_page(
             request=request,
             title="Pages — Sage.is AI",
-            heading=_("Server-rendered pages"),
-            subheading=_("Every page this instance renders without a build step."),
+            heading=_("Pages"),
+            subheading=_("Every page an admin can open here, in one place."),
             body=body,
         ),
         headers=_page_headers(request),
@@ -478,15 +484,40 @@ async def sites_rotate(
     request: Request, site_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
     user=Depends(require_admin_page),
 ) -> HTMLResponse:
-    return _whole_page(request, "admin/sites", await rotate_site(request, site_id))
+    return _whole_page(request, "admin/sites", await rotate_site(request, site_id, await request.form()))
+
+
+@router.post("/admin/sites/{site_id}/switch", response_class=HTMLResponse)
+async def sites_switch(
+    request: Request, site_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
+    user=Depends(require_admin_page),
+) -> HTMLResponse:
+    return _whole_page(request, "admin/sites", await switch_site(request, site_id, await request.form()))
+
+
+@router.post("/admin/sites/{site_id}/delete", response_class=HTMLResponse)
+async def sites_delete(
+    request: Request, site_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
+    user=Depends(require_admin_page),
+) -> HTMLResponse:
+    return _whole_page(request, "admin/sites", await delete_site(request, site_id, await request.form()))
 
 
 @router.get("/admin/sites/{site_id}/receipts", response_class=HTMLResponse)
 async def sites_receipts(
     request: Request, site_id: str, _on: None = Depends(_embed_on), user=Depends(require_admin_page)
 ) -> HTMLResponse:
-    """One site's model calls and its credits per day."""
-    return _whole_page(request, "admin/sites", render_receipts(site_id))
+    """One site's model calls and its credits per day: its page, on the Receipts tab."""
+    return _whole_page(request, "admin/sites", render_site(request, site_id, tab="receipts"))
+
+
+@router.get("/admin/sites/{site_id}", response_class=HTMLResponse)
+async def site_page(
+    request: Request, site_id: str, tab: str = "settings", day: str = "", _on: None = Depends(_embed_on),
+    user=Depends(require_admin_page),
+) -> HTMLResponse:
+    """One site's own page: Settings, Install and Receipts tabs; `day` picks a day's calls."""
+    return _whole_page(request, "admin/sites", render_site(request, site_id, tab=tab, day=day))
 
 
 @router.post("/admin/sites/{site_id}/prove", response_class=HTMLResponse)
@@ -787,7 +818,7 @@ async def prompts_import(
 # copy of a heading is a heading that drifts — so they live here once and both
 # the route and the index read them.
 _PAGES: dict[str, tuple[str, str]] = {
-    "admin/sites": ("Sites", "The websites that may show this box's chat."),
+    "admin/sites": ("Sites", "Websites that can show a Sage.is AI chat."),
     "admin/agent-embed": ("Agent on other sites", "An agent's instructions, and how other sites may use it."),
     "admin/sprigs": (
         "Sprigs™",

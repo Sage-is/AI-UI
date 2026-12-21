@@ -4,6 +4,40 @@ All notable changes to [Sage.is AI-UI](https://github.com/Sage-is/AI-UI) are doc
 
 ---
 
+## [3.5.2] — 2026-12-21
+
+### Added
+
+**A Pages tab in the admin panel**
+The admin panel links to `/pages/`, which now lists every page as cards in three groups, with a link back to the admin panel.
+
+**The Sites page, rebuilt**
+Sites is a table with one status word per site: Ready, the steps left, or Off. Adding a site opens a short dialog. Each site has its own page with Settings, Install and Receipts tabs. Install numbers the steps and ticks the ones the box sees done, and the secret, the proof file and the snippet each have a Copy button. Receipts cover 30 days, and picking a day shows its calls.
+
+**A Danger zone for each site**
+Switching a site off, making a new secret and deleting a site sit at the foot of its Settings. Each needs the site's id typed in, and the server checks it too. A deleted site's receipts are kept.
+
+**A filter for a site's agents**
+Once more than five agents are available to websites, a filter box narrows the list. Agents the site already uses stay on top.
+
+### Changed
+
+**One keeper per site**
+"Who keeps a copy of each chat" is now one choice per site: Private (the default for a new site), the website, or Sage.is AI.
+
+**Plainer words**
+The Sites pages say "Sage.is AI" instead of "this box" and "CRM connection" instead of "sink".
+
+### Fixed
+
+**Saving a site leaves it on**
+Saving a site's settings no longer touches whether it is switched on. Switching is its own action now.
+
+### Upgrade notes
+
+- A site that allowed more than one keeper opens on Private when Private was among them, and says that saving keeps one. Before saving such a site, pick the mode its own server asks for: a host that asks for `host` needs "The website", or its chats are refused.
+- Browsers from before 2024 open the add dialog through a small script. With no script at all, the add form shows on the page.
+
 ## [3.5.1] — 2026-12-20
 
 ### Fixed

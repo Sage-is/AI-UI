@@ -1,0 +1,52 @@
+{# The Sites pages' shared looks: style strings and three small macros.
+   Use it with `{% import "_sites_looks.html" as looks %}`. Borders are outlines, not `--b`. #}
+{% set btn = "--d:inline-block; --p:.4rem .9rem; --radius:.5rem; outline:1px solid var(--line); --cur:pointer" %}
+{# The shadow stands in for a backdrop: `::backdrop` cannot be set from a style attribute. #}
+{% set dialog = "--p:1rem 1.1rem; --radius:.6rem; --w:min(34rem, calc(100% - 2rem)); --maxh:calc(100vh - 2rem); --ofy:auto; border:0; outline:1px solid var(--line); box-shadow:0 0 0 100vmax rgba(0,0,0,.35)" %}
+{% set card = "--p:1rem; --radius:.6rem; outline:1px solid var(--line); --m:0 0 1rem" %}
+{% set th = "--ta:left; --p:.5rem .6rem; --size:.72rem; --weight:600; --c:var(--muted); --bb:1px solid var(--line)" %}
+{% set td = "--d:block; --d-md:table-cell; --p:.1rem .2rem; --p-md:.6rem; --va:middle; --bb-md:1px solid var(--line)" %}
+{% set pre = "--ws:pre-wrap; --wb:break-all; --p:.6rem; --radius:.4rem; outline:1px solid var(--line); --size:.75rem; --m:.4rem 0 0" %}
+{% set note = "--m:.2rem 0 0; --size:.8rem; --c:var(--muted)" %}
+{% set step = "--d:flex; --g:.75rem; --ai:flex-start; --p:.7rem 0; --bb:1px solid var(--line)" %}
+
+{# One word for whether a site's public chat can run; the missing steps ride in the title. #}
+{% macro status(row) -%}
+<span data-cy="sites-status" title="{{ row.left | join(', ') or 'Ready' }}" style="--weight:600; --ws:nowrap{% if row.status == 'Off' %}; --c:var(--muted){% endif %}">
+  {%- if row.status == "Ready" %}● {% elif row.status == "Off" %}○ {% else %}◐ {% endif %}{{ row.status }}</span>
+{%- endmacro %}
+
+{# Today's spend against the day's cap. The meter turns at the two alarms, half and four fifths. #}
+{% macro spend(row, site) -%}
+{% if site.daily_cap %}<meter min="0" max="{{ site.daily_cap }}" value="{{ row.spent }}" low="{{ site.daily_cap // 2 }}"
+  high="{{ site.daily_cap * 4 // 5 }}" optimum="0" style="--w:6rem; --va:middle"></meter> {% endif %}
+<small>{{ "{:,}".format(row.spent) }} of {{ "{:,}".format(site.daily_cap) if site.daily_cap else "no limit" }}</small>
+{%- endmacro %}
+
+{# Text to paste somewhere else, with a Copy button (assets/copy.js copies the <pre> beside it). #}
+{% macro copy_block(text, hook) -%}
+<div>
+  <pre data-cy="{{ hook }}" style="{{ pre }}">{{ text }}</pre>
+  <button type="button" data-copy style="{{ btn }}; --p:.25rem .7rem; --size:.75rem; --mt:.35rem">Copy</button>
+</div>
+{%- endmacro %}
+
+{# A risky action: what it does, then the site's id typed in. The browser checks the id
+   (pattern) and the server checks it again (sites_panel._confirmed). #}
+{% macro danger(base, site_id, action, label, consequence, hidden={}) -%}
+<form method="post" action="{{ base }}/{{ site_id }}/{{ action }}" data-cy="sites-{{ action }}" style="--p:.75rem 0; --bb:1px solid var(--line)">
+  {% for name, value in hidden.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  <p style="--m:0"><strong>{{ label }}</strong></p>
+  <p style="{{ note }}; --m:.2rem 0 .5rem">{{ consequence }}</p>
+  <div style="--d:flex; --fw:wrap; --g:.5rem; --ai:center">
+    <input name="confirm" required pattern="{{ site_id }}" autocomplete="off" placeholder="Type {{ site_id }} to confirm" aria-label="Type {{ site_id }} to confirm" data-cy="sites-{{ action }}-confirm">
+    <button type="submit" style="{{ btn }}; --bgc:#b91c1c; --c:#fff">{{ label }}</button>
+  </div>
+</form>
+{%- endmacro %}
+
+{# A numbered step's mark: its number, or a tick once the box sees it done. #}
+{% macro mark(done, n) -%}
+<span aria-hidden="true" style="--fs:0; --w:1.6rem; --h:1.6rem; --radius:50%; --d:flex; --ai:center; --jc:center; --size:.8rem; --weight:600; outline:1px solid var(--line){% if not done %}; --c:var(--muted){% endif %}">
+  {%- if done %}✓{% else %}{{ n }}{% endif %}</span>
+{%- endmacro %}

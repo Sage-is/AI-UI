@@ -1,21 +1,38 @@
-{# The choices a site form shares: its agents, who may keep a chat, its cap. #}
+{# The choices a site form shares: its agents, who keeps a copy of each chat, its daily limit.
+   One keeper per site (sites_panel.KEEPERS). A site that allowed more than one shows Private
+   when it was among them, since a chat that did not ask fell back to it. #}
+{# The agents: chosen ones first, then the rest; a filter box (assets/filter.js) narrows a long list. #}
+{% set chosen = site.agents if site is defined else [] %}
+{% set list_id = "site-agents-" ~ (site.id if site is defined else "new") %}
 <fieldset>
-  <legend>Agents this site may use</legend>
+  <legend>Agents this site can use</legend>
   {% if not agents %}
-  <p>No agent is switched on for other sites yet. Open an agent's Embed page first.</p>
+  <p>No agent is available to websites yet. Turn one on from its Embed page first.</p>
+  {% elif agents | length > 5 %}
+  <p style="--m:0 0 .5rem"><input type="search" hidden data-filter="{{ list_id }}" data-filter-empty="{{ list_id }}-none"
+    placeholder="Search {{ agents | length }} agents" aria-label="Search agents" autocomplete="off" data-cy="sites-agents-filter" style="--w:100%"></p>
   {% endif %}
-  {% for agent in agents %}
-  <p><label><input type="checkbox" name="agents" value="{{ agent.id }}"
-    {% if site is defined and agent.id in site.agents %}checked{% endif %}> {{ agent.name }} ({{ agent.kind }})</label></p>
-  {% endfor %}
+  <div id="{{ list_id }}">
+    {% for agent in (agents | selectattr("id", "in", chosen) | list) + (agents | rejectattr("id", "in", chosen) | list) %}
+    <p data-filter-row><label><input type="checkbox" name="agents" value="{{ agent.id }}"
+      {% if agent.id in chosen %}checked{% endif %}> {{ agent.name }} ({{ agent.kind }})</label></p>
+    {% endfor %}
+    <p id="{{ list_id }}-none" hidden style="--c:var(--muted)">No agent matches.</p>
+  </div>
 </fieldset>
 <fieldset>
-  <legend>Who may keep a conversation</legend>
-  {% for mode in modes %}
-  <p><label><input type="checkbox" name="transcripts" value="{{ mode }}"
-    {% if (site is defined and mode in site.transcripts) or (site is not defined and mode != "aiui") %}checked{% endif %}>
-    {% if mode == "host" %}The site{% elif mode == "aiui" %}This box{% else %}Nobody{% endif %}</label></p>
+  <legend>Who keeps a copy of each chat</legend>
+  {% if site is not defined %}{% set keeper = keepers[0] %}
+  {% elif "none" in site.transcripts %}{% set keeper = "none" %}
+  {% else %}{% set keeper = site.transcripts | select("in", keepers) | first %}{% endif %}
+  {% for mode in keepers %}
+  <p><label><input type="radio" name="transcripts" value="{{ mode }}" required {% if mode == keeper %}checked{% endif %}>
+    {% if mode == "none" %}Private: no copy is kept{% elif mode == "host" %}The website{% else %}Sage.is AI, saved as a chat here{% endif %}</label></p>
   {% endfor %}
+  <p style="--size:.8rem; --c:var(--muted); --m:0">The website needs a server of its own to receive chats. A static site should pick Private or Sage.is AI.</p>
+  {% if site is defined and site.transcripts | length > 1 %}
+  <p role="note" data-cy="sites-keepers-note" style="--size:.8rem; --m:.4rem 0 0">This site allowed more than one choice before. Saving keeps only the one picked here.</p>
+  {% endif %}
 </fieldset>
-<p><label>Credits the site may spend in a day (0 for no limit)<br>
+<p><label>Daily credit limit (0 means no limit)<br>
   <input name="daily_cap" type="number" min="0" value="{{ site.daily_cap if site is defined else 200000 }}"></label></p>

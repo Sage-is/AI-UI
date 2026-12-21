@@ -255,7 +255,11 @@ def render_page(
     # is what confines it to `/pages/`; everything else it needs arrives as an
     # attribute or an event. Upstream home and the publishing rules are in the
     # file's own header.
-    scripts = ("startr-swap.js", *scripts)
+    #
+    # The Copy buttons, the popover shim and the filter boxes ride on every page for the same
+    # reason: a page reached by a swap never loads its own scripts. Each binds
+    # one listener on the document and does nothing where it is not needed.
+    scripts = ("startr-swap.js", "copy.js", "popover-shim.js", "filter.js", *scripts)
 
     scripts = (*scripts, "dev-reload.js") if PAGES_RELOAD_DIRS else scripts
 

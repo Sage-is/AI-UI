@@ -106,13 +106,16 @@
 								href="/admin/diagnostics">{$i18n.t('Diagnostics')}</a
 							>
 
-							<!-- A server-rendered page, not a SvelteKit route: reload to leave the SPA. -->
-							<a
-								style="--minw:fit-content; --p:0.4rem; --tn:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter 150ms cubic-bezier(0.4, 0, 0.2, 1)"
-								class="text-gray-300 dark:text-gray-600 hover:text-gray-700 dark:hover:text-white"
-								data-sveltekit-reload
-								href="/pages/admin/privacy">{$i18n.t('Privacy')}</a
-							>
+							<!-- Server-rendered pages, not SvelteKit routes: reload to leave the SPA.
+							     Pages is the index of every one, Sites included while embed is on. -->
+							{#each [['/pages/admin/privacy', $i18n.t('Privacy')], ['/pages/', $i18n.t('Pages')]] as [href, label]}
+								<a
+									style="--minw:fit-content; --p:0.4rem; --tn:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter 150ms cubic-bezier(0.4, 0, 0.2, 1)"
+									class="text-gray-300 dark:text-gray-600 hover:text-gray-700 dark:hover:text-white"
+									data-sveltekit-reload
+									{href}>{label}</a
+								>
+							{/each}
 						{/if}
 					</div>
 				</div>
