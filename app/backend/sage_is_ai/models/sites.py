@@ -201,6 +201,13 @@ class SitesTable:
             db.commit()
         return token
 
+    def delete(self, site_id: str) -> bool:
+        """Remove the site; its secret stops working with it. Its receipts stay, as the spend's record."""
+        with get_db() as db:
+            gone = db.query(Site).filter_by(id=site_id).delete()
+            db.commit()
+        return bool(gone)
+
     def verify(self, token: str) -> Optional[SiteModel]:
         """The active site this secret belongs to, else None."""
         parts = embed.split_token(embed.SITE_PREFIX, token)

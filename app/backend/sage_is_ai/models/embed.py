@@ -236,12 +236,16 @@ class ReceiptsTable:
             total[1] += int(credits or 0)
         return [(day, calls, credits) for day, (calls, credits) in sorted(totals.items(), reverse=True)]
 
-    def recent(self, site_id: str, limit: int = 20) -> list[ReceiptModel]:
+    def recent(self, site_id: str, limit: int = 20, since: Optional[int] = None,
+               until: Optional[int] = None) -> list[ReceiptModel]:
+        """The site's newest calls, optionally only those in [since, until)."""
         with get_db() as db:
-            rows = (
-                db.query(EmbedReceipt).filter_by(site_id=site_id)
-                .order_by(EmbedReceipt.created_at.desc()).limit(limit).all()
-            )
+            query = db.query(EmbedReceipt).filter_by(site_id=site_id)
+            if since is not None:
+                query = query.filter(EmbedReceipt.created_at >= since)
+            if until is not None:
+                query = query.filter(EmbedReceipt.created_at < until)
+            rows = query.order_by(EmbedReceipt.created_at.desc()).limit(limit).all()
             return [ReceiptModel.model_validate(row) for row in rows]
 
 
