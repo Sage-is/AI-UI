@@ -138,6 +138,9 @@ def render_changelog(
         more_label=_("Next page"),
         end_label=_("Continue"),
         empty=_("No release notes are available."),
+        dismiss_label=_("Don't show me this again until the next update")
+        if "/admin/" in base
+        else "",
         versions=[
             {
                 "version": str(version),
