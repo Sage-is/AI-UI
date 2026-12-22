@@ -2,6 +2,7 @@
 true network, and the cap's alarms."""
 
 import json
+import re
 import time
 import types
 import unittest
@@ -185,18 +186,19 @@ class Guards(EmbedCase):
         self.assertEqual(Sites.get(self.site_id).name, "Renamed")
         self.assertTrue(Sites.get(self.site_id).is_active)
 
-    def test_a_site_has_one_keeper_and_shows_private_when_it_allowed_it(self):
+    def test_a_save_keeps_every_keeper_a_site_allows(self):
+        # One site can serve a chat that asks for "none" and an agent set to "host": a save must keep both.
         box = types.SimpleNamespace(base_url="http://box.test/")
-        self.assertEqual(Sites.get(self.site_id).transcripts, ["host", "none"])  # allowed both, before radios
-        page = sites_panel.render_site(box, self.site_id)
-        self.assertRegex(page, r'value="none" required checked')  # Private, the old fallback, is picked
-        self.assertIn('data-cy="sites-keepers-note"', page)
-        self._run(sites_panel.save_site(box, self.site_id, _save_form(Sites.get(self.site_id), transcripts=["none"])))
-        self.assertEqual(Sites.get(self.site_id).transcripts, ["none"])
-        self.assertNotIn('data-cy="sites-keepers-note"', sites_panel.render_site(box, self.site_id))
+        ticked = r'name="transcripts" value="(\w+)" checked'
+        self.assertEqual(Sites.get(self.site_id).transcripts, ["host", "none"])
+        shown = re.findall(ticked, sites_panel.render_site(box, self.site_id))
+        self.assertEqual(sorted(shown), ["host", "none"])  # the page shows what the site allows
+        self._run(sites_panel.save_site(box, self.site_id, _save_form(Sites.get(self.site_id), transcripts=shown)))
+        self.assertEqual(Sites.get(self.site_id).transcripts, ["host", "none"])
         refused = self._run(sites_panel.save_site(box, self.site_id, _save_form(Sites.get(self.site_id), transcripts=[])))
-        self.assertIn("Not saved: pick who keeps a copy of each chat", refused)
-        self.assertEqual(Sites.get(self.site_id).transcripts, ["none"])
+        self.assertIn("Not saved: tick at least one choice", refused)
+        self.assertEqual(Sites.get(self.site_id).transcripts, ["host", "none"])
+        self.assertEqual(re.findall(ticked, sites_panel.render_sites(box)), ["none"])  # a new site starts Private
 
     def test_a_long_agent_list_gets_a_filter_and_puts_the_chosen_first(self):
         box = types.SimpleNamespace(base_url="http://box.test/")
