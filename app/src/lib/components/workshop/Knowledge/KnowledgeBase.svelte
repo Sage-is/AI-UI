@@ -21,24 +21,24 @@
 
 	import {
 		updateFileDataContentById,
-		uploadFile,
 		deleteFileById,
 		getFileById
 	} from '$lib/apis/files';
 	import {
-		addFileToKnowledgeById,
 		getKnowledgeById,
 		getKnowledgeBases,
 		removeFileFromKnowledgeById,
 		resetKnowledgeById,
 		updateFileFromKnowledgeById,
-		updateKnowledgeById
+		updateKnowledgeById,
+		uploadFileToKnowledge
 	} from '$lib/apis/knowledge';
 	import { blobToFile } from '$lib/utils';
 	import { documentReadingReady } from '$lib/utils/documentReading';
 
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Files from './KnowledgeBase/Files.svelte';
+	import Indexing from './KnowledgeBase/Indexing.svelte';
 	import AddFilesPlaceholder from '$lib/components/AddFilesPlaceholder.svelte';
 
 	import AddContentMenu from './KnowledgeBase/AddContentMenu.svelte';
@@ -68,6 +68,8 @@
 	let id = null;
 	let knowledge: Knowledge | null = null;
 	let query = '';
+	let indexing: Indexing;
+	let indexingFiles = [];
 
 	let showAddTextContentModal = false;
 	let showSyncConfirmModal = false;
@@ -183,28 +185,31 @@
 				metadata.ingestion_mode = ingestionMode;
 			}
 
-			const uploadedFile = await uploadFile(localStorage.token, file, Object.keys(metadata).length > 0 ? metadata : null).catch((e) => {
-				toast.error(`${e}`);
-				return null;
-			});
-
-			if (uploadedFile) {
-				console.log(uploadedFile);
-				knowledge.files = knowledge.files.map((item) => {
-					if (item.itemId === tempItemId) {
-						item.id = uploadedFile.id;
-					}
-
-					// Remove temporary item id
-					delete item.itemId;
-					return item;
-				});
-				await addFileHandler(uploadedFile.id);
-			} else {
-				toast.error($i18n.t('Failed to upload file.'));
-			}
+			// It answers once the file is stored; <Indexing> shows the rest.
+			const stored = await uploadFileToKnowledge(
+				localStorage.token,
+				id,
+				file,
+				Object.keys(metadata).length > 0 ? metadata : null
+			);
+			await indexing?.watch(stored);
 		} catch (e) {
-			toast.error(`${e}`);
+			toast.error(`${file.name}: ${e}`);
+		} finally {
+			knowledge.files = knowledge.files.filter((item) => item.itemId !== tempItemId);
+		}
+	};
+
+	// Only the files: the name may be half typed.
+	const filesAddedHandler = async (added) => {
+		const fresh = await getKnowledgeById(localStorage.token, id).catch(() => null);
+		if (!fresh) return;
+		const uploading = knowledge.files.filter((item) => item.itemId);
+		knowledge.files = [...fresh.files, ...uploading];
+		knowledge.data = fresh.data;
+		const here = new Set(fresh.files.map((file) => file.id));
+		for (const file of added.filter((file) => here.has(file.id))) {
+			toast.success(`${file.name}: ${$i18n.t('File added successfully.')}`);
 		}
 	};
 
@@ -389,23 +394,6 @@
 		}
 	};
 
-	const addFileHandler = async (fileId) => {
-		const updatedKnowledge = await addFileToKnowledgeById(localStorage.token, id, fileId).catch(
-			(e) => {
-				toast.error(`${e}`);
-				return null;
-			}
-		);
-
-		if (updatedKnowledge) {
-			knowledge = updatedKnowledge;
-			toast.success($i18n.t('File added successfully.'));
-		} else {
-			toast.error($i18n.t('Failed to add file.'));
-			knowledge.files = knowledge.files.filter((file) => file.id !== fileId);
-		}
-	};
-
 	const deleteFileHandler = async (fileId) => {
 		try {
 			console.log('Starting file deletion process for:', fileId);
@@ -425,16 +413,26 @@
 		}
 	};
 
+	let saving = false;
+
 	const updateFileContentHandler = async () => {
+		if (saving) return;
+		saving = true;
+		await saveFileContent().finally(() => (saving = false));
+	};
+
+	const saveFileContent = async () => {
 		const fileId = selectedFile.id;
 		const content = selectedFileContent;
 
 		// Clear the cache for this file since we're updating it
 		fileContentCache.delete(fileId);
 
-		const res = updateFileDataContentById(localStorage.token, fileId, content).catch((e) => {
+		// First the text, then the knowledge base that is built from it.
+		const res = await updateFileDataContentById(localStorage.token, fileId, content).catch((e) => {
 			toast.error(`${e}`);
 		});
+		if (!res) return;
 
 		const updatedKnowledge = await updateFileFromKnowledgeById(
 			localStorage.token,
@@ -774,6 +772,7 @@
 								<div>
 									<button
 										style="--as:center; --w:fit-content; --size:0.8rem; --py:0.2rem; --px:0.625rem; --dark-c:var(--color-gray-300); --hvr-dark-c:#fff; --hvr-bgc:rgb(0 0 0 / 0.05); --hvr-dark-bgc:rgb(255 255 255 / 0.05); --radius:0.5rem"
+										disabled={saving}
 										on:click={() => {
 											updateFileContentHandler();
 										}}
@@ -833,6 +832,7 @@
 								<div>
 									<button
 										style="--as:center; --w:fit-content; --size:0.8rem; --py:0.2rem; --px:0.625rem; --dark-c:var(--color-gray-300); --hvr-dark-c:#fff; --hvr-bgc:rgb(0 0 0 / 0.05); --hvr-dark-bgc:rgb(255 255 255 / 0.05); --radius:0.5rem"
+										disabled={saving}
 										on:click={() => {
 											updateFileContentHandler();
 										}}
@@ -911,6 +911,8 @@
 							</div>
 						</div>
 
+						<Indexing bind:this={indexing} bind:files={indexingFiles} {id} on:added={(e) => filesAddedHandler(e.detail)} />
+
 						{#if filteredItems.length > 0}
 							<div style="--d:flex; --ofy:auto; --h:100%; --w:100%; --size:0.6rem"
 	class="scrollbar-hidden">
@@ -929,7 +931,7 @@
 									}}
 								/>
 							</div>
-						{:else}
+						{:else if !indexingFiles.length}
 							<div style="--my:0.6rem; --d:flex; --fd:column; --jc:center; --ta:center; --c:var(--color-gray-500); --size:0.6rem">
 								<div>
 									{$i18n.t('No content found')}

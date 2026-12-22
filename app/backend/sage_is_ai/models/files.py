@@ -130,6 +130,10 @@ class FilesTable:
             except Exception:
                 return None
 
+    def get_ids_by_hash(self, hash: str) -> list[str]:
+        with get_db() as db:
+            return [id for (id,) in db.query(File.id).filter_by(hash=hash).all()]
+
     def get_file_metadata_by_id(self, id: str) -> Optional[FileMetadataResponse]:
         with get_db() as db:
             try:

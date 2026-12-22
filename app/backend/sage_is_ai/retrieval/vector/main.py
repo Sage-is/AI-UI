@@ -65,6 +65,11 @@ class VectorDBBase(ABC):
         """Query vectors from a collection using metadata filter."""
         pass
 
+    def vectors(self, collection_name: str, filter: Dict) -> list[tuple]:
+        """The (text, metadata, vector) of each matching row, so indexing can use a
+        vector again. A store that cannot say returns none and the text is embedded."""
+        return []
+
     @abstractmethod
     def get(self, collection_name: str) -> Optional[GetResult]:
         """Retrieve all vectors from a collection."""

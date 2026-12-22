@@ -48,7 +48,7 @@ describe('Upload readiness', () => {
 		cy.loginAdmin();
 		// The upload is answered here, so the spy firing proves the request left; the
 		// page handles the stub's error and the spec stores nothing.
-		cy.intercept({ method: 'POST', pathname: '/api/v1/files/' }, (req) => {
+		cy.intercept({ method: 'POST', pathname: '/api/v1/knowledge/*/files' }, (req) => {
 			upload();
 			req.reply({ statusCode: 500, body: { detail: 'spec stub' } });
 		});

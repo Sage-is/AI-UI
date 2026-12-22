@@ -88,7 +88,8 @@ def main():
                 kind = "indexed"
             elif "Duplicate content" in detail:  # its text is in the collection already
                 kind = "already"
-            elif status in (None, 502, 504, 524):  # a proxy cut the wait; the server usually finishes
+            # A proxy cut the wait and the server is still at it, now or from the last run.
+            elif status in (None, 502, 504, 524) or "being indexed already" in detail:
                 kind = "cut"
             else:
                 kind = "failed"
