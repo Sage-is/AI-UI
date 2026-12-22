@@ -1,6 +1,5 @@
 {# The choices a site form shares: its agents, who keeps a copy of each chat, its daily limit.
-   One keeper per site (sites_panel.KEEPERS). A site that allowed more than one shows Private
-   when it was among them, since a chat that did not ask fell back to it. #}
+   A site may allow several keepers: its chats can differ, and each ticket picks one. #}
 {# The agents: chosen ones first, then the rest; a filter box (assets/filter.js) narrows a long list. #}
 {% set chosen = site.agents if site is defined else [] %}
 {% set list_id = "site-agents-" ~ (site.id if site is defined else "new") %}
@@ -21,18 +20,13 @@
   </div>
 </fieldset>
 <fieldset>
-  <legend>Who keeps a copy of each chat</legend>
-  {% if site is not defined %}{% set keeper = keepers[0] %}
-  {% elif "none" in site.transcripts %}{% set keeper = "none" %}
-  {% else %}{% set keeper = site.transcripts | select("in", keepers) | first %}{% endif %}
+  <legend>Who may keep a copy of each chat</legend>
+  {% set allowed = site.transcripts if site is defined else ["none"] %}
   {% for mode in keepers %}
-  <p><label><input type="radio" name="transcripts" value="{{ mode }}" required {% if mode == keeper %}checked{% endif %}>
+  <p><label><input type="checkbox" name="transcripts" value="{{ mode }}" {% if mode in allowed %}checked{% endif %}>
     {% if mode == "none" %}Private: no copy is kept{% elif mode == "host" %}The website{% else %}Sage.is AI, saved as a chat here{% endif %}</label></p>
   {% endfor %}
-  <p style="--size:.8rem; --c:var(--muted); --m:0">The website needs a server of its own to receive chats. A static site should pick Private or Sage.is AI.</p>
-  {% if site is defined and site.transcripts | length > 1 %}
-  <p role="note" data-cy="sites-keepers-note" style="--size:.8rem; --m:.4rem 0 0">This site allowed more than one choice before. Saving keeps only the one picked here.</p>
-  {% endif %}
+  <p style="--size:.8rem; --c:var(--muted); --m:0">Each chat uses one of the choices ticked here. Tick more than one when the site runs chats that need different ones. A chat that asks for a choice you haven't ticked won't open.</p>
 </fieldset>
 <p><label>Daily credit limit (0 means no limit)<br>
   <input name="daily_cap" type="number" min="0" value="{{ site.daily_cap if site is defined else 200000 }}"></label></p>
