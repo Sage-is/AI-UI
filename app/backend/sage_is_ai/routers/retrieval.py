@@ -2357,11 +2357,23 @@ def process_files_batch(
     errors: List[BatchProcessFilesResult] = []
     collection_name = form_data.collection_name
 
+    # The same rule as process_file. The files are read from the database, never
+    # from the request: a caller could name anybody's file and rewrite its text.
+    files = [Files.get_file_by_id(file.id) for file in form_data.files]
+    if not (
+        can_write_collection(user, collection_name)
+        and all(file and file_allows(user, file) for file in files)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
+        )
+
     # Prepare all documents first
     all_docs: List[Document] = []
-    for file in form_data.files:
+    for file in files:
         try:
-            text_content = file.data.get("content", "")
+            text_content = (file.data or {}).get("content", "")
 
             docs: List[Document] = [
                 Document(
@@ -2378,7 +2390,6 @@ def process_files_batch(
 
             hash = calculate_sha256_string(text_content)
             Files.update_file_hash_by_id(file.id, hash)
-            Files.update_file_data_by_id(file.id, {"content": text_content})
 
             all_docs.extend(docs)
             results.append(BatchProcessFilesResult(file_id=file.id, status="prepared"))
