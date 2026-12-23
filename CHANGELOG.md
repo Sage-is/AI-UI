@@ -4,6 +4,18 @@ All notable changes to [Sage.is AI-UI](https://github.com/Sage-is/AI-UI) are doc
 
 ---
 
+## [3.5.4] — 2026-12-23
+
+### Security
+
+**Indexing several files at once checks who owns them**
+A signed-in person who knew the id of another person's file could read or change its text, or add to a knowledge base that was not theirs. The batch routes now follow the same rule as the single-file route. Update if people you do not know can sign in.
+
+### Fixed
+
+**Generated images are saved again**
+A picture made by an image engine, or by code run in a chat, was not stored.
+
 ## [3.5.3] — 2026-12-23
 
 ### Added
