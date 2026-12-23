@@ -761,7 +761,7 @@ def append_empty_text_block(content_blocks):
     )
 
 
-def upload_b64_images_in_text(request, text, metadata, user):
+async def upload_b64_images_in_text(request, text, metadata, user):
     """Replace each data:image/png;base64 line with an uploaded-image link."""
     lines = text.split("\n")
     for idx, line in enumerate(lines):
@@ -770,7 +770,7 @@ def upload_b64_images_in_text(request, text, metadata, user):
             # Extract base64 image data from the line
             image_data, content_type = load_b64_image_data(line)
             if image_data is not None:
-                image_url = upload_image(
+                image_url = await upload_image(
                     request,
                     image_data,
                     content_type,
@@ -2309,14 +2309,14 @@ async def process_chat_response(
                                     stdout = output.get("stdout", "")
 
                                     if isinstance(stdout, str):
-                                        output["stdout"] = upload_b64_images_in_text(
+                                        output["stdout"] = await upload_b64_images_in_text(
                                             request, stdout, metadata, user
                                         )
 
                                     result = output.get("result", "")
 
                                     if isinstance(result, str):
-                                        output["result"] = upload_b64_images_in_text(
+                                        output["result"] = await upload_b64_images_in_text(
                                             request, result, metadata, user
                                         )
                         except Exception as e:

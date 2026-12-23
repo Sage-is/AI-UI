@@ -23,6 +23,7 @@ from sage_is_ai.models.knowledge import (
 )
 from sage_is_ai.models.files import Files, FileModel, FileMetadataResponse
 from sage_is_ai.models.users import Users
+from sage_is_ai.retrieval.utils import file_allows
 from sage_is_ai.retrieval.vector import factory
 from sage_is_ai.retrieval.vector.factory import require_vector_db
 from sage_is_ai.routers.files import process_upload, upload_file
@@ -905,7 +906,7 @@ def add_files_to_knowledge_batch(
     files: List[FileModel] = []
     for form in form_data:
         file = Files.get_file_by_id(form.file_id)
-        if not file:
+        if not file or not file_allows(user, file):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"File {form.file_id} not found",
