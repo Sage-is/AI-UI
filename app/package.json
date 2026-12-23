@@ -1,6 +1,6 @@
 {
 	"name": "WEB-AI-Sage-WebUI",
-	"version": "3.5.2",
+	"version": "3.5.3",
 	"private": true,
 	"scripts": {
 		"dev": "bun run pyodide:fetch && vite dev --host",
