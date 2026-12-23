@@ -13,7 +13,7 @@
     <span data-app-version="{{ version }}"> &middot; v{{ version }}</span>
   </p>
   <div data-cy="changelog-body" tabindex="0"
-       style="--maxh:24rem; --ofy:auto; outline:1px solid var(--line); --br:.5rem; --p:.75rem">
+       style="--maxh:min(24rem, 38vh); --ofy:auto; outline:1px solid var(--line); --br:.5rem; --p:.75rem">
     {% for entry in versions %}
     <article data-version="{{ entry.version }}">
       <h2 style="--size:1.05rem; --weight:600; --m:1.25rem 0 .35rem">v{{ entry.version }} - {{ entry.date }}</h2>
@@ -40,9 +40,14 @@
     <p style="--op:.7">{{ empty }}</p>
     {% endfor %}
   </div>
-  <form method="post" action="{{ base }}/seen{{ lang }}" data-pager-row style="--m:1rem 0 0">
+  <form id="changelog-seen" method="post" action="{{ base }}/seen{{ lang }}" data-pager-row style="--m:1rem 0 0">
     <button data-cy="changelog-continue" type="submit"
             data-label-more="{{ more_label }} &darr;" data-label-end="{{ end_label }} &rarr;"
             style="--p:.45rem 1rem; --br:999px; outline:1px solid var(--line); --cur:pointer">{{ end_label }} &rarr;</button>
   </form>
+  {% if dismiss_label %}
+  {# Only an admin gets these notes unasked, so only an admin gets the tick. The
+     dialog (SetupDialog.svelte) posts this form when it is closed any other way. #}
+  <p style="--m:.75rem 0 0; --size:.85rem"><label style="--cur:pointer"><input type="checkbox" name="seen" value="on" checked form="changelog-seen" data-cy="changelog-dismiss"> {{ dismiss_label }}</label></p>
+  {% endif %}
 </section>

@@ -1,7 +1,19 @@
 from typing import List, Optional
 from pydantic import BaseModel
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+    status,
+)
+import asyncio
+import hashlib
 import logging
+import threading
 
 from sage_is_ai.models.knowledge import (
     Knowledges,
@@ -10,9 +22,12 @@ from sage_is_ai.models.knowledge import (
     KnowledgeUserResponse,
 )
 from sage_is_ai.models.files import Files, FileModel, FileMetadataResponse
+from sage_is_ai.models.users import Users
 from sage_is_ai.retrieval.vector import factory
 from sage_is_ai.retrieval.vector.factory import require_vector_db
+from sage_is_ai.routers.files import process_upload, upload_file
 from sage_is_ai.routers.retrieval import (
+    PROGRESS,
     process_file,
     ProcessFileForm,
     process_files_batch,
@@ -173,6 +188,9 @@ async def create_new_knowledge(
             detail=ERROR_MESSAGES.UNAUTHORIZED,
         )
 
+    # Files come through their own routes, which check them: a list sent here could
+    # name anybody's.
+    form_data.data = None
     knowledge = Knowledges.insert_new_knowledge(user.id, form_data)
 
     if knowledge:
@@ -235,7 +253,9 @@ async def reindex_knowledge_files(request: Request, user=Depends(get_verified_us
                     await process_file(
                         request,
                         ProcessFileForm(
-                            file_id=file.id, collection_name=knowledge_base.id
+                            file_id=file.id,
+                            collection_name=knowledge_base.id,
+                            reuse=False,  # this route is the repair
                         ),
                         user=user,
                     )
@@ -325,6 +345,9 @@ async def update_knowledge_by_id(
             detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
         )
 
+    # The files have routes of their own. A page's copy of the list is as old as the
+    # page: saving a new name with it dropped files added since.
+    form_data.data = knowledge.data
     knowledge = Knowledges.update_knowledge_by_id(id=id, form_data=form_data)
     if knowledge:
         file_ids = knowledge.data.get("file_ids", []) if knowledge.data else []
@@ -339,6 +362,188 @@ async def update_knowledge_by_id(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=ERROR_MESSAGES.ID_TAKEN,
         )
+
+
+############################
+# Files added in the background
+############################
+
+# A knowledge base's data holds two lists: `file_ids`, the files it has, and
+# `pending`, those uploaded to it and not indexed yet. `pending` outlives a restart;
+# _JOBS does not, so a pending file without a job was cut off. Nothing restarts by
+# itself: a file that brings the box down would do it again at every boot.
+# One worker only, the default: a second one would call the first one's jobs cut off.
+_LISTS = threading.Lock()
+_JOBS: dict[str, dict] = {}
+_TASKS: set = set()
+
+
+def _lists(knowledge) -> dict:
+    data = knowledge.data or {}
+    return {
+        **data,
+        "file_ids": list(data.get("file_ids") or []),
+        "pending": list(data.get("pending") or []),
+    }
+
+
+def _edit_lists(id: str, *, add=None, wait=None, drop=None, if_pending=False):
+    """Move one file between the lists, on a fresh read: others edit them too."""
+    with _LISTS:
+        knowledge = Knowledges.get_knowledge_by_id(id=id)
+        if not knowledge:
+            return None
+        data = _lists(knowledge)
+        file_id = add or wait or drop
+        if if_pending and file_id not in data["pending"]:
+            return None
+        for name in ("file_ids", "pending"):
+            data[name] = [f for f in data[name] if f != file_id]
+        if add or wait:
+            data["file_ids" if add else "pending"].append(file_id)
+        return Knowledges.update_knowledge_data_by_id(id=id, data=data)
+
+
+def _knowledge_for(id: str, user, access: str = "write"):
+    knowledge = Knowledges.get_knowledge_by_id(id=id)
+    if not knowledge or (
+        knowledge.user_id != user.id
+        and not has_access(user.id, access, knowledge.access_control)
+        and user.role != "admin"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ERROR_MESSAGES.ACCESS_PROHIBITED if knowledge else ERROR_MESSAGES.NOT_FOUND,
+        )
+    return knowledge
+
+
+def _refuse_twin(knowledge, sha256: str) -> None:
+    """Say at once when this knowledge base has the same file, or is getting it."""
+    lists = _lists(knowledge)
+    for name, words in (
+        ("file_ids", ERROR_MESSAGES.FILE_IN_KNOWLEDGE),
+        ("pending", ERROR_MESSAGES.FILE_COMING_TO_KNOWLEDGE),
+    ):
+        for file in Files.get_file_metadatas_by_ids(lists[name]):
+            if (file.meta or {}).get("sha256") == sha256:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=words)
+
+
+async def _index_job(request: Request, id: str, file_id: str, user) -> None:
+    def expected():
+        """Removing the file or resetting the knowledge base calls the job off."""
+        knowledge = Knowledges.get_knowledge_by_id(id=id)
+        return knowledge and file_id in _lists(knowledge)["pending"]
+
+    try:
+        file = Files.get_file_by_id(file_id)
+        # Its own collection first, unless an earlier run finished that.
+        if file and not file.meta.get("collection_name"):
+            await process_upload(request, file, user)
+        if expected():
+            file = Files.get_file_by_id(file_id)
+            if not file or not file.data:
+                raise ValueError(ERROR_MESSAGES.FILE_NOT_PROCESSED)
+            form = ProcessFileForm(file_id=file_id, collection_name=id)
+            await process_file(request, form, user=user)
+            if not _edit_lists(id, add=file_id, if_pending=True):
+                factory.VECTOR_DB_CLIENT.delete(
+                    collection_name=id, filter={"file_id": file_id}
+                )
+        _JOBS.pop(file_id, None)
+    except Exception as e:
+        log.exception(e)
+        if expected():
+            _JOBS[file_id] = {"error": str(getattr(e, "detail", None) or e)}
+        else:  # removed meanwhile: nobody is waiting for it
+            _JOBS.pop(file_id, None)
+
+
+def _start_job(request: Request, id: str, file_id: str, user) -> None:
+    _JOBS[file_id] = {}
+    task = asyncio.create_task(_index_job(request, id, file_id, user))
+    _TASKS.add(task)  # asyncio keeps only a weak reference
+    task.add_done_callback(_TASKS.discard)
+
+
+class IndexingFile(BaseModel):
+    id: str
+    name: str
+    state: str  # "indexing", "failed", "interrupted"
+    done: int = 0
+    total: int = 0
+    error: str = ""
+
+
+@router.get("/{id}/indexing", response_model=list[IndexingFile])
+async def get_indexing_files(id: str, user=Depends(get_verified_user)):
+    pending = _lists(_knowledge_for(id, user, "read"))["pending"]
+    out = []
+    for file in Files.get_file_metadatas_by_ids(pending):
+        job = _JOBS.get(file.id)
+        error = (job or {}).get("error", "")
+        done, total = PROGRESS.get(file.id, (0, 0))
+        out.append(
+            IndexingFile(
+                id=file.id,
+                name=(file.meta or {}).get("name") or "",
+                state="interrupted" if job is None else "failed" if error else "indexing",
+                done=done,
+                total=total,
+                error=error,
+            )
+        )
+    return out
+
+
+@router.get("/{id}/same/{sha256}", response_model=bool)
+async def check_same_file(id: str, sha256: str, user=Depends(get_verified_user)):
+    """409, with the words to show, when the file need not be sent at all."""
+    _refuse_twin(_knowledge_for(id, user), sha256)
+    return True
+
+
+@router.post("/{id}/files", response_model=IndexingFile)
+async def upload_file_to_knowledge(
+    request: Request,
+    id: str,
+    file: UploadFile = File(...),
+    metadata: Optional[str] = Form(None),
+    user=Depends(get_verified_user),
+):
+    """Store a file and answer at once; it is read and indexed in the background."""
+    require_vector_db()
+    _knowledge_for(id, user)
+    digest = await asyncio.to_thread(hashlib.file_digest, file.file, "sha256")
+    sha256 = digest.hexdigest()
+    file.file.seek(0)
+    _refuse_twin(_knowledge_for(id, user), sha256)
+    item = await upload_file(
+        request, file, metadata=metadata, process=False, user=user
+    )
+    Files.update_file_metadata_by_id(item.id, {"sha256": sha256})
+    _edit_lists(id, wait=item.id)
+    _start_job(request, id, item.id, user)
+    return IndexingFile(id=item.id, name=item.filename, state="indexing")
+
+
+@router.post("/{id}/indexing/{file_id}", response_model=bool)
+async def retry_indexing_file(
+    request: Request, id: str, file_id: str, user=Depends(get_verified_user)
+):
+    require_vector_db()
+    if file_id not in _lists(_knowledge_for(id, user))["pending"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.NOT_FOUND
+        )
+    if _JOBS.get(file_id) != {}:  # {} is a job that is running
+        # As the person who uploaded it: until it is in, only they may read it, and
+        # any editor may press the button.
+        file = Files.get_file_by_id(file_id)
+        owner = Users.get_user_by_id(file.user_id) if file else None
+        _start_job(request, id, file_id, owner or user)
+    return True
 
 
 ############################
@@ -404,38 +609,16 @@ async def add_file_to_knowledge_by_id(
             detail=str(e),
         )
 
-    if knowledge:
-        data = knowledge.data or {}
-        file_ids = data.get("file_ids", [])
-
-        if form_data.file_id not in file_ids:
-            file_ids.append(form_data.file_id)
-            data["file_ids"] = file_ids
-
-            knowledge = Knowledges.update_knowledge_data_by_id(id=id, data=data)
-
-            if knowledge:
-                files = Files.get_file_metadatas_by_ids(file_ids)
-
-                return KnowledgeFilesResponse(
-                    **knowledge.model_dump(),
-                    files=files,
-                )
-            else:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=ERROR_MESSAGES.DEFAULT("knowledge"),
-                )
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=ERROR_MESSAGES.DEFAULT("file_id"),
-            )
-    else:
+    knowledge = _edit_lists(id, add=form_data.file_id)
+    if not knowledge:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=ERROR_MESSAGES.NOT_FOUND,
         )
+    return KnowledgeFilesResponse(
+        **knowledge.model_dump(),
+        files=Files.get_file_metadatas_by_ids(knowledge.data["file_ids"]),
+    )
 
 
 @router.post("/{id}/file/update", response_model=Optional[KnowledgeFilesResponse])
@@ -541,6 +724,14 @@ def remove_file_from_knowledge_by_id(
             detail=ERROR_MESSAGES.NOT_FOUND,
         )
 
+    # First, or write access to one knowledge base could delete anybody's file.
+    listed = _lists(knowledge)
+    if form_data.file_id not in listed["file_ids"] + listed["pending"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=ERROR_MESSAGES.DEFAULT("file_id"),
+        )
+
     # Remove content from the vector database
     try:
         factory.VECTOR_DB_CLIENT.delete(
@@ -564,38 +755,16 @@ def remove_file_from_knowledge_by_id(
     # Delete file from database
     Files.delete_file_by_id(form_data.file_id)
 
-    if knowledge:
-        data = knowledge.data or {}
-        file_ids = data.get("file_ids", [])
-
-        if form_data.file_id in file_ids:
-            file_ids.remove(form_data.file_id)
-            data["file_ids"] = file_ids
-
-            knowledge = Knowledges.update_knowledge_data_by_id(id=id, data=data)
-
-            if knowledge:
-                files = Files.get_file_metadatas_by_ids(file_ids)
-
-                return KnowledgeFilesResponse(
-                    **knowledge.model_dump(),
-                    files=files,
-                )
-            else:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=ERROR_MESSAGES.DEFAULT("knowledge"),
-                )
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=ERROR_MESSAGES.DEFAULT("file_id"),
-            )
-    else:
+    knowledge = _edit_lists(id, drop=form_data.file_id)
+    if not knowledge:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=ERROR_MESSAGES.NOT_FOUND,
+            detail=ERROR_MESSAGES.DEFAULT("knowledge"),
         )
+    return KnowledgeFilesResponse(
+        **knowledge.model_dump(),
+        files=Files.get_file_metadatas_by_ids(knowledge.data["file_ids"]),
+    )
 
 
 ############################
@@ -757,17 +926,11 @@ def add_files_to_knowledge_batch(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
     # Add successful files to knowledge base
-    data = knowledge.data or {}
-    existing_file_ids = data.get("file_ids", [])
-
-    # Only add files that were successfully processed
-    successful_file_ids = [r.file_id for r in result.results if r.status == "completed"]
-    for file_id in successful_file_ids:
-        if file_id not in existing_file_ids:
-            existing_file_ids.append(file_id)
-
-    data["file_ids"] = existing_file_ids
-    knowledge = Knowledges.update_knowledge_data_by_id(id=id, data=data)
+    for r in result.results:
+        if r.status == "completed":
+            _edit_lists(id, add=r.file_id)
+    knowledge = Knowledges.get_knowledge_by_id(id=id)
+    existing_file_ids = _lists(knowledge)["file_ids"]
 
     # If there were any errors, include them in the response
     if result.errors:

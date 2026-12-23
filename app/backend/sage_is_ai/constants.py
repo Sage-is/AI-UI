@@ -113,6 +113,12 @@ class ERROR_MESSAGES(str, Enum):
     DUPLICATE_CONTENT = (
         "Duplicate content detected. Please provide unique content to proceed."
     )
+    FILE_IN_KNOWLEDGE = "This file is already in this knowledge base."
+    FILE_COMING_TO_KNOWLEDGE = "This file is being added to this knowledge base now."
+    ALREADY_INDEXING = "This file is being indexed already. Please wait for it to finish."
+    CHANGED_WHILE_INDEXING = (
+        "This file was changed or removed while it was being indexed."
+    )
     FILE_NOT_PROCESSED = "Extracted content is not available for this file. Please ensure that the file is processed before proceeding."
 
 

@@ -121,6 +121,20 @@ class ChromaClient(VectorDBBase):
         except:  # noqa: E722
             return None
 
+    def vectors(self, collection_name: str, filter: dict) -> list[tuple]:
+        try:
+            result = self.client.get_collection(name=collection_name).get(
+                where=filter, include=["documents", "metadatas", "embeddings"]
+            )
+            return [
+                (text, metadata, [float(x) for x in vector])
+                for text, metadata, vector in zip(
+                    result["documents"], result["metadatas"], result["embeddings"]
+                )
+            ]
+        except Exception:  # no such collection: nothing to use again
+            return []
+
     def get(self, collection_name: str) -> Optional[GetResult]:
         # Get all the items in the collection.
         collection = self.client.get_collection(name=collection_name)

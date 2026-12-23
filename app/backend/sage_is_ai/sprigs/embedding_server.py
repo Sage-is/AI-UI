@@ -251,6 +251,7 @@ def main() -> None:
     parser.add_argument("--pooling", default="mean", choices=["mean", "cls"])
     args = parser.parse_args()
 
+    os.nice(10)  # indexing gives way to the app: pages and chats win the CPU
     threading.Thread(
         target=_load,
         args=(args.backend, args.model, args.dim, args.pooling),

@@ -252,4 +252,9 @@ done
 rm -f /tmp/wsmoke-add
 [ "$ADD_CODE" = "200" ] || fail "add-to-KB returned ${ADD_CODE} (expected 200) — this is the original regression"
 
-echo "[smoke] PASS — wizard install + embedding + file index all green for $IMAGE"
+# 9. A long file must not freeze the box (2026-12-21). It kills and restarts the
+# container, so it comes last.
+echo "[smoke] indexing a long file"
+SAGE_TOKEN="$TOKEN" python3 "$(dirname "$0")/index-load.py" "$BASE" "$CONTAINER" || fail "the long-file check failed"
+
+echo "[smoke] PASS — wizard install + embedding + file index + long file all green for $IMAGE"

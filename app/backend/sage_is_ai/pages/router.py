@@ -1006,9 +1006,11 @@ async def setup_changelog_seen(
     the response is the panel, so no client-side model can drift from the
     server's — but "Continue" means continue, and handing back the notes you
     just finished reading would be a dead end. 303 rather than 302, so the
-    browser follows with GET and a reload does not re-post.
+    browser follows with GET and a reload does not re-post. Unticked, the notes
+    come back at the next login.
     """
-    await mark_changelog_read(request, user)
+    if (await request.form()).get("seen"):
+        await mark_changelog_read(request, user)
     return RedirectResponse(
         _next_setup_url("changelog", lang_query(request)), status_code=303
     )

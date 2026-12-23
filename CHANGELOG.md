@@ -4,6 +4,46 @@ All notable changes to [Sage.is AI-UI](https://github.com/Sage-is/AI-UI) are doc
 
 ---
 
+## [3.5.3] — 2026-12-23
+
+### Added
+
+**Progress while a file is indexed**
+Adding a file to a knowledge base answers at once. The file's row shows how far it has got, and you can leave the page.
+
+**A file cut off by a restart can go on**
+It reads "Stopped before it finished" and offers Try again. The parts already saved are kept.
+
+**"Don't show me this again until the next update"**
+What's New has a tick box for admins, on from the start. It counts however the window is closed.
+
+### Changed
+
+**The same text is indexed once**
+A knowledge base, or another person's copy of the same file, uses the index that is already there. A file that a knowledge base already has is refused before it is sent.
+
+**Small files go first**
+Files are indexed one at a time, and the one with the least left goes first.
+
+### Fixed
+
+**A very long file no longer stops the site**
+Reading and indexing a document ran where every request is answered, so one long file could take a site down for minutes. That work now runs beside it.
+
+**Edits made while a file is indexed are kept**
+Editing, deleting or resetting a file during indexing was undone when it finished.
+
+**A site keeps every keeper it allows**
+In 3.5.2, saving a site that allowed more than one keeper dropped all but one. The choices are tick boxes again. A new site starts on Private.
+
+**The AI Engine retries its settings save**
+A busy database could make a model that had just been unpacked read as broken.
+
+### Upgrade notes
+
+- The routes that create and update a knowledge base ignore `data`. A program that sent its file list there must use the file routes instead.
+- A site saved on 3.5.2 may have lost a keeper. Open it and tick the ones it needs.
+
 ## [3.5.2] — 2026-12-21
 
 ### Added

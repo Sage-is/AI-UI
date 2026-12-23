@@ -12,7 +12,7 @@ async function api(url: string, token: string, method = 'GET', body?: any, conte
 			},
 			...(body && { body: JSON.stringify(body) })
 		});
-		
+
 		if (!res.ok) throw await res.json();
 		return res.json();
 	} catch (err: any) {
@@ -61,6 +61,51 @@ export const addFileToKnowledgeById = async (token: string, id: string, fileId: 
 	api(`${WEBUI_API_BASE_URL}/knowledge/${id}/file/add`, token, 'POST', {
 		file_id: fileId
 	}, `addFileToKnowledgeById(${id}, ${fileId})`);
+
+export type IndexingFile = {
+	id: string;
+	name: string;
+	state: 'indexing' | 'failed' | 'interrupted';
+	done: number;
+	total: number;
+	error: string;
+};
+
+/** Files uploaded to a knowledge base that are not in it yet. */
+export const getIndexingFiles = async (token: string, id: string): Promise<IndexingFile[]> =>
+	api(`${WEBUI_API_BASE_URL}/knowledge/${id}/indexing`, token, 'GET', null, `getIndexingFiles(${id})`);
+
+export const retryIndexingFile = async (token: string, id: string, fileId: string) =>
+	api(`${WEBUI_API_BASE_URL}/knowledge/${id}/indexing/${fileId}`, token, 'POST', null, `retryIndexingFile(${id}, ${fileId})`);
+
+/**
+ * Store a file and return; it is read and indexed in the background. The file is
+ * fingerprinted here first, so one this knowledge base has already is never sent.
+ * Throws the server's words. `crypto.subtle` needs https or localhost; without it
+ * the server makes the same check after the upload.
+ */
+export const uploadFileToKnowledge = async (
+	token: string,
+	id: string,
+	file: File,
+	metadata?: object | null
+): Promise<IndexingFile> => {
+	if (crypto?.subtle) {
+		const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()));
+		const sha256 = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+		await api(`${WEBUI_API_BASE_URL}/knowledge/${id}/same/${sha256}`, token, 'GET', null, 'checkSameFile');
+	}
+	const data = new FormData();
+	data.append('file', file);
+	if (metadata) data.append('metadata', JSON.stringify(metadata));
+	const res = await fetch(`${WEBUI_API_BASE_URL}/knowledge/${id}/files`, {
+		method: 'POST',
+		headers: { Accept: 'application/json', authorization: `Bearer ${token}` },
+		body: data
+	});
+	if (!res.ok) throw (await res.json().catch(() => null))?.detail ?? res.statusText;
+	return res.json();
+};
 
 export const updateFileFromKnowledgeById = async (token: string, id: string, fileId: string) =>
 	api(`${WEBUI_API_BASE_URL}/knowledge/${id}/file/update`, token, 'POST', {
