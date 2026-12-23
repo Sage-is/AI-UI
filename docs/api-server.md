@@ -145,6 +145,7 @@ To send a file's whole text instead of the matching parts, add `context: "full"`
 - Use the model id exactly as listed by `/api/models`. A connection prefix can be part of the id, and non-admins see only models they can use.
 - The chat route runs the privacy filter. Before a message leaves for a hosted model, the filter swaps names and other private values for stand-ins. It puts the real values back in the answer. The filter is on by default for external connections, and admins set it at `/pages/admin/privacy`.
 - To hide a value the filter does not know, name it in the request: `"privacy": {"known": [{"kind": "surname", "value": "Silva"}]}`.
+- To insist on the filter, add `"require": true` to the same field. The box then refuses the call with a 409 when the filter would not run, and nothing goes out unfiltered. Add `"memory": true` to keep the real values out of the box's shared map. See [privacy.md](privacy.md#insisting-on-the-filter).
 - **Warning:** the raw `/openai/...` and `/ollama/...` routes skip the privacy filter. Send every chat through `/api/chat/completions`.
 - Leave out `chat_id`, `id`, and `session_id`. If you send all three, the reply holds only a task id, and the answer goes to the web UI instead of your program. Without them, you get a plain OpenAI reply, and nothing is saved to chat history.
 - When the box finds matching parts in your files, a streamed answer starts with a `sources` event that has no `choices`. Skip any chunk without `choices`. A non-streamed reply puts `sources` at the top level.
@@ -159,6 +160,8 @@ To send a file's whole text instead of the matching parts, add `context: "full"`
 | 403 `Not authenticated` | The request carried no key. | Send `Authorization: Bearer $SAGE_API_KEY`. |
 | 403 `Use of API key is not enabled in the environment.` | An admin has turned API keys off. | Ask an admin to turn on Enable API Key. |
 | 403 on a chat | Your account may not use that model. | Pick an id from your own `/api/models` list. |
+| 409 with `requires the privacy filter` | The call sent `"require": true`, and the filter does not cover all of it. | The reply says why. An admin turns the filter on at `/pages/admin/privacy`. |
+| 400 naming `privacy` | The `privacy` field has an unknown key or a wrong type. | Use `known`, `require` and `memory` as [privacy.md](privacy.md#insisting-on-the-filter) shows them. |
 | 401 | The box does not know the key. | Copy your current key. A new key replaces the old one. |
 | 400 | The model id is not known. | Copy the id exactly from `/api/models`. |
 | 503 | Knowledge-base routes are not ready because the vector-chroma Sprig is missing. | Ask an admin to install the vector-chroma Sprig. |

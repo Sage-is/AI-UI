@@ -207,8 +207,9 @@ async def _generate_chat_completion(
 
     model = models[model_id]
 
-    from sage_is_ai.privacy import hooks as privacy
+    from sage_is_ai.privacy import hooks as privacy, insist
 
+    insist.cover(request, model)
     if privacy.active_for(request, model):
         form_data = privacy.outbound(request, form_data)
         request.state.privacy_active = True

@@ -440,6 +440,9 @@ from sage_is_ai.utils.embeddings import generate_embeddings
 from sage_is_ai.utils.middleware import process_chat_payload, process_chat_response
 from sage_is_ai.utils.access_control import has_access, is_restricted
 from sage_is_ai.utils.chat_guards import refuse_foreign_chat
+from sage_is_ai.utils.misc import get_available_models
+from sage_is_ai.utils.task import resolve_task_model_id
+from sage_is_ai.privacy import insist
 from sage_is_ai.utils import embed as embed_contract
 from sage_is_ai.env import ENABLE_EMBED
 
@@ -1553,15 +1556,19 @@ async def _endpoint_unreachable_handler(request, exc: EndpointUnreachable):
 app.mount("/ws", socket_app)
 
 
-app.include_router(ollama.router, prefix="/ollama", tags=["ollama"])
-app.include_router(openai.router, prefix="/openai", tags=["openai"])
+# Routes that reach a model past the privacy filter, or take no `privacy` field:
+# a call that sends one asking for `require` or `memory` is refused there.
+UNFILTERED = [Depends(insist.refuse_here)]
+
+app.include_router(ollama.router, prefix="/ollama", tags=["ollama"], dependencies=UNFILTERED)
+app.include_router(openai.router, prefix="/openai", tags=["openai"], dependencies=UNFILTERED)
 
 
 app.include_router(pipelines.router, prefix="/api/v1/pipelines", tags=["pipelines"])
-app.include_router(tasks.router, prefix="/api/v1/tasks", tags=["tasks"])
-app.include_router(images.router, prefix="/api/v1/images", tags=["images"])
+app.include_router(tasks.router, prefix="/api/v1/tasks", tags=["tasks"], dependencies=UNFILTERED)
+app.include_router(images.router, prefix="/api/v1/images", tags=["images"], dependencies=UNFILTERED)
 
-app.include_router(audio.router, prefix="/api/v1/audio", tags=["audio"])
+app.include_router(audio.router, prefix="/api/v1/audio", tags=["audio"], dependencies=UNFILTERED)
 app.include_router(sprigs.router, prefix="/api/v1/retrieval/sprigs", tags=["sprigs"])
 app.include_router(retrieval.router, prefix="/api/v1/retrieval", tags=["retrieval"])
 
@@ -1717,7 +1724,7 @@ async def get_base_models(request: Request, user=Depends(get_admin_user)):
 ##################################
 
 
-@app.post("/api/embeddings")
+@app.post("/api/embeddings", dependencies=UNFILTERED)
 async def embeddings(
     request: Request, form_data: dict, user=Depends(get_verified_user)
 ):
@@ -1778,6 +1785,7 @@ async def chat_completion(
 
     # Before anything is written: the error path below writes into the chat too.
     refuse_foreign_chat(form_data.get("chat_id"), user)
+    insist.read(request, form_data.get("privacy"))
 
     metadata = {}
     try:
@@ -1815,7 +1823,8 @@ async def chat_completion(
             "files": form_data.get("files", None),
             "features": form_data.get("features", {}),
             "variables": form_data.get("variables", {}),
-            # Known values an API client wants pseudonymized too, e.g. surnames.
+            # Known values an API client wants pseudonymized too, e.g. surnames;
+            # `insist.read` above took its `require` and `memory`.
             "privacy": form_data.pop("privacy", None),
             "model": model,
             "direct": model_item.get("direct", False),
@@ -1833,6 +1842,13 @@ async def chat_completion(
 
         request.state.metadata = metadata
         form_data["metadata"] = metadata
+
+        # Before any side call leaves: the model asked for, and the one that
+        # writes the title and tags once the answer is out, too late to refuse.
+        insist.cover(request, model)
+        if insist.required(request) and any((tasks or {}).values()):
+            models = get_available_models(request)
+            insist.cover(request, models[resolve_task_model_id(request, model["id"], models)])
 
         form_data, metadata, events = await process_chat_payload(
             request, form_data, user, metadata, model
@@ -1876,6 +1892,8 @@ async def chat_completion(
                 },
             )
 
+        if isinstance(e, insist.Refused):
+            raise
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
@@ -1887,7 +1905,7 @@ generate_chat_completions = chat_completion
 generate_chat_completion = chat_completion
 
 
-@app.post("/api/chat/completed")
+@app.post("/api/chat/completed", dependencies=UNFILTERED)
 async def chat_completed(
     request: Request, form_data: dict, user=Depends(get_verified_user)
 ):
@@ -1906,7 +1924,7 @@ async def chat_completed(
         )
 
 
-@app.post("/api/chat/actions/{action_id}")
+@app.post("/api/chat/actions/{action_id}", dependencies=UNFILTERED)
 async def chat_action(
     request: Request, action_id: str, form_data: dict, user=Depends(get_verified_user)
 ):

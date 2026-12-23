@@ -48,6 +48,7 @@ from sage_is_ai.utils.payload import (
 )
 from sage_is_ai.utils.auth import get_admin_user, get_verified_user
 from sage_is_ai.utils.access_control import has_access, is_restricted
+from sage_is_ai.privacy import hooks as privacy_hooks, insist
 
 from sage_is_ai.diagnostics import (
     EndpointUnreachable,
@@ -1381,6 +1382,10 @@ async def generate_chat_completion(
 
             payload = apply_model_params_to_body_ollama(params, payload)
             payload = apply_model_system_prompt_to_body(system, payload, metadata, user)
+            # As in routers/openai.py, for a caller who insists on the filter.
+            # Anyone else's system prompt still leaves as written.
+            if insist.required(request):
+                payload = privacy_hooks.outbound_system(request, payload)
 
         # Check if user has access to the model
         if not bypass_filter and is_restricted(user):
