@@ -4,10 +4,14 @@ import os
 import shutil
 import asyncio
 import subprocess
+import threading
 
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime
+from functools import partial
 from typing import List, Optional
 
 from fastapi import (
@@ -170,7 +174,7 @@ def get_ef(
                 model_kwargs=SENTENCE_TRANSFORMERS_MODEL_KWARGS,
             )
         except Exception as e:
-            log.debug(f"Error loading SentenceTransformer: {e}")
+            log.error(f"Error loading SentenceTransformer: {e}")
 
     return ef
 
@@ -1242,7 +1246,102 @@ async def update_rag_config(
 ####################################
 
 
+# Indexing runs in its own few threads. On the event loop it froze every page and
+# the health check, and Docker replaced the container (2026-10-24, 2026-12-21). In
+# the shared pool, a class's waiting uploads would starve every other sync route.
+# Its threads mostly wait for a turn; reading files is real work and has its own few.
+_INDEX_POOL = ThreadPoolExecutor(max_workers=32, thread_name_prefix="index")
+_READ_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="read")
+# Chunks embedded and saved per turn, so a restart loses one turn at most.
+_SAVE_EVERY = 8
+
+
+class _Turns:
+    """One file embeds at a time, the one with the least left first: a small upload
+    slips between a long file's turns, and long ones finish one after another
+    instead of all together at the end. Side by side is no faster (measured)."""
+
+    def __init__(self):
+        self._changed = threading.Condition()
+        self._left: dict = {}
+        self._busy = False
+        self._count = 0
+
+    def join(self, left: int) -> int:
+        with self._changed:
+            self._count += 1
+            self._left[self._count] = left
+            return self._count
+
+    @contextmanager
+    def turn(self, ticket: int, left: int):
+        def mine():
+            first = min(self._left, key=lambda t: (self._left[t], t))
+            return not self._busy and first == ticket
+
+        with self._changed:
+            self._left[ticket] = left
+            self._changed.wait_for(mine)
+            self._busy = True
+        try:
+            yield
+        finally:
+            with self._changed:
+                self._busy = False
+                self._changed.notify_all()
+
+    def leave(self, ticket: int) -> None:
+        with self._changed:
+            self._left.pop(ticket, None)
+            self._changed.notify_all()
+
+
+_TURNS = _Turns()
+# file id -> (chunks saved, chunks in all), while the file is being saved.
+PROGRESS: dict = {}
+# (collection, hash) of the files being indexed now: a retry must not run beside the first.
+_INDEXING: dict = {}
+
+
+async def _in_pool(pool, func, *args, **kwargs):
+    return await asyncio.get_running_loop().run_in_executor(
+        pool, partial(func, *args, **kwargs)
+    )
+
+
+def _still_wanted(file_id: str, digest: str, collection_name: str) -> bool:
+    """Whether the file still holds this text and its collection still exists. People
+    edit and delete while a long file is indexed; its next save must not undo that."""
+    file = Files.get_file_by_id(file_id)
+    return bool(file and file.hash == digest) and (
+        collection_name.startswith("file-")
+        or Knowledges.get_knowledge_by_id(collection_name) is not None
+    )
+
+
+def _is_whole(rows: list[dict]) -> bool:
+    """Whether these chunks' metadata add up to a finished file. Rows without a
+    count were saved in one go, before chunks were saved turn by turn."""
+    return any("chunks" not in row for row in rows) or (
+        bool(rows) and len(rows) >= rows[0]["chunks"]
+    )
+
+
 def save_docs_to_vector_db(
+    request: Request, docs, collection_name, metadata: Optional[dict] = None, **options
+) -> bool:
+    key, mine = (collection_name, (metadata or {}).get("hash")), object()
+    if key[1] and _INDEXING.setdefault(key, mine) is not mine:
+        raise ValueError(ERROR_MESSAGES.ALREADY_INDEXING)
+    try:
+        return _save_docs(request, docs, collection_name, metadata, **options)
+    finally:
+        if _INDEXING.get(key) is mine:
+            del _INDEXING[key]
+            PROGRESS.pop(metadata.get("file_id"), None)
+
+
+def _save_docs(
     request: Request,
     docs,
     collection_name,
@@ -1251,6 +1350,8 @@ def save_docs_to_vector_db(
     split: bool = True,
     add: bool = False,
     user=None,
+    wanted=lambda: True,
+    reuse: bool = True,
 ) -> bool:
     def _get_docs_info(docs: list[Document]) -> str:
         docs_info = set()
@@ -1272,8 +1373,11 @@ def save_docs_to_vector_db(
         f"save_docs_to_vector_db: document {_get_docs_info(docs)} {collection_name}"
     )
 
-    # Check if entries with the same hash (metadata.hash) already exist
-    if metadata and "hash" in metadata:
+    # Check if entries with the same hash (metadata.hash) already exist. A file cut
+    # off halfway left some of its chunks: this run finishes it.
+    digest = (metadata or {}).get("hash")
+    partial_ids = []
+    if digest:
         result = factory.VECTOR_DB_CLIENT.query(
             collection_name=collection_name,
             filter={"hash": metadata["hash"]},
@@ -1281,9 +1385,10 @@ def save_docs_to_vector_db(
 
         if result is not None:
             existing_doc_ids = result.ids[0]
-            if existing_doc_ids:
+            if existing_doc_ids and _is_whole(result.metadatas[0]):
                 log.info(f"Document with hash {metadata['hash']} already exists")
                 raise ValueError(ERROR_MESSAGES.DUPLICATE_CONTENT)
+            partial_ids = existing_doc_ids or []
 
     if split:
         _require_text_splitters()
@@ -1364,6 +1469,7 @@ def save_docs_to_vector_db(
         {
             **doc.metadata,
             **(metadata if metadata else {}),
+            **({"chunks": len(docs)} if digest else {}),
             "embedding_config": json.dumps(
                 {
                     "engine": request.app.state.config.RAG_EMBEDDING_ENGINE,
@@ -1385,11 +1491,25 @@ def save_docs_to_vector_db(
             ):
                 metadata[key] = str(value)
 
+    ticket = None
     try:
+        # Vectors already held for these files, here or from the upload itself, are
+        # used again: embedding is the slow part, and each chunk needs it once.
+        file_ids = {m["file_id"] for m in metadatas if m.get("file_id")}
+        known = {}
+        sources = [(f"file-{i}", {"file_id": i}) for i in file_ids]
+        if partial_ids:
+            sources.append((collection_name, {"hash": digest}))
+        for name, where in sources if reuse else []:
+            for text, row, vector in factory.VECTOR_DB_CLIENT.vectors(name, where):
+                known[(text, row.get("embedding_config"))] = vector
+
         if factory.VECTOR_DB_CLIENT.has_collection(collection_name=collection_name):
             log.info(f"collection {collection_name} already exists")
 
-            if overwrite:
+            # A file's own collection holds one text: another one, or half of one, is
+            # replaced. `known` already holds what can be used again.
+            if overwrite or (digest and not add):
                 factory.VECTOR_DB_CLIENT.delete_collection(
                     collection_name=collection_name
                 )
@@ -1431,31 +1551,129 @@ def save_docs_to_vector_db(
             ),
         )
 
-        embeddings = embedding_function(
-            list(map(lambda x: x.replace("\n", " "), texts)),
-            prefix=RAG_EMBEDDING_CONTENT_PREFIX,
-            user=user,
-        )
-
-        items = [
-            {
-                "id": str(uuid.uuid4()),
-                "text": text,
-                "vector": embeddings[idx],
-                "metadata": metadatas[idx],
-            }
-            for idx, text in enumerate(texts)
+        # A hashed file's ids follow from its content, so a second run lands on the
+        # same rows.
+        ids = [
+            str(
+                uuid.uuid5(uuid.NAMESPACE_OID, f"{collection_name}/{digest}/{i}/{text}")
+                if digest
+                else uuid.uuid4()
+            )
+            for i, text in enumerate(texts)
         ]
+        # Cut under older chunk settings. By hash: Qdrant's client cannot delete by id.
+        if add and set(partial_ids) - set(ids):
+            factory.VECTOR_DB_CLIENT.delete(
+                collection_name=collection_name, filter={"hash": digest}
+            )
 
-        factory.VECTOR_DB_CLIENT.insert(
-            collection_name=collection_name,
-            items=items,
+        vectors = [
+            known.get((text, metadatas[i]["embedding_config"]))
+            for i, text in enumerate(texts)
+        ]
+        # An engine set to bigger batches keeps them.
+        step = max(_SAVE_EVERY, request.app.state.config.RAG_EMBEDDING_BATCH_SIZE)
+        # The same text uploaded by someone else is embedded already, or is right now
+        # and finishes first: its saved vectors serve. Only the vectors are used, for
+        # text this caller brought along, so nobody sees another person's file.
+        twins = (
+            [i for i in Files.get_ids_by_hash(digest) if i not in file_ids]
+            if digest and reuse
+            else []
         )
+
+        def borrow(missing):
+            for twin in twins:
+                for text, row, vector in factory.VECTOR_DB_CLIENT.vectors(
+                    f"file-{twin}", {"file_id": twin}
+                ):
+                    known[(text, row.get("embedding_config"))] = vector
+                for i in missing:
+                    vectors[i] = known.get((texts[i], metadatas[i]["embedding_config"]))
+                missing = [i for i in missing if vectors[i] is None]
+                if not missing:
+                    break
+            return missing
+
+        def rows(numbers):
+            return [
+                {
+                    "id": ids[i],
+                    "text": texts[i],
+                    "vector": vectors[i],
+                    "metadata": metadatas[i],
+                }
+                for i in numbers
+            ]
+
+        items = []
+        ticket = _TURNS.join(vectors.count(None)) if None in vectors else None
+        saving = metadatas[0].get("file_id") if digest else None
+        if saving:
+            PROGRESS[saving] = (0, len(texts))
+        for start in range(0, len(texts), step):
+            turn = range(start, min(start + step, len(texts)))
+            missing = [i for i in turn if vectors[i] is None]
+            if missing:
+                with _TURNS.turn(ticket, vectors.count(None)):
+                    if twins:
+                        borrow([i for i, v in enumerate(vectors) if v is None])
+                        missing = [i for i in turn if vectors[i] is None]
+                    if missing:
+                        made = embedding_function(
+                            [texts[i].replace("\n", " ") for i in missing],
+                            prefix=RAG_EMBEDDING_CONTENT_PREFIX,
+                            user=user,
+                        )
+                        for i, vector in zip(missing, made):
+                            vectors[i] = vector
+            items += rows(turn)
+            if digest:
+                if not wanted():
+                    raise ValueError(ERROR_MESSAGES.CHANGED_WHILE_INDEXING)
+                factory.VECTOR_DB_CLIENT.upsert(
+                    collection_name=collection_name, items=items
+                )
+                items = []
+            if saving:
+                PROGRESS[saving] = (turn[-1] + 1, len(texts))
+        # Saving the same edit twice, or a reindex, clears rows under a running save.
+        # Put back what went missing before calling the file finished.
+        if digest:
+            held = factory.VECTOR_DB_CLIENT.query(
+                collection_name=collection_name, filter={"hash": digest}
+            )
+            here = set(held.ids[0]) if held and held.ids else set()
+            lost = [i for i in range(len(texts)) if ids[i] not in here]
+            if lost and not wanted():
+                raise ValueError(ERROR_MESSAGES.CHANGED_WHILE_INDEXING)
+            for start in range(0, len(lost), step):
+                factory.VECTOR_DB_CLIENT.upsert(
+                    collection_name=collection_name,
+                    items=rows(lost[start : start + step]),
+                )
+        # Without a hash nothing could tell a half-saved text from a whole one.
+        if items:
+            factory.VECTOR_DB_CLIENT.insert(
+                collection_name=collection_name, items=items
+            )
 
         return True
     except Exception as e:
         log.exception(e)
+        # A failed add leaves nothing searchable in a knowledge base that does not
+        # list the file. The upload's own vectors stay, so a retry is still quick.
+        if digest and add:
+            try:
+                factory.VECTOR_DB_CLIENT.delete(
+                    collection_name=collection_name, filter={"hash": digest}
+                )
+            except Exception as gone:  # some stores refuse an unknown collection
+                log.debug(gone)
         raise e
+    finally:
+        if ticket:
+            _TURNS.leave(ticket)
 
 
 class ProcessFileForm(BaseModel):
@@ -1465,6 +1683,7 @@ class ProcessFileForm(BaseModel):
     ingestion_mode: Optional[str] = None  # "plain", "ai_parsed"
     ai_model: Optional[str] = None  # Override admin default model
     ai_prompt: Optional[str] = None  # Override admin default prompt
+    reuse: bool = True  # False embeds everything again, for a repair
 
 
 @router.post("/process/file")
@@ -1520,11 +1739,24 @@ async def process_file(
             # Check if the file has already been processed and save the content
             # Usage: /knowledge/{id}/file/add, /knowledge/{id}/file/update
 
-            result = factory.VECTOR_DB_CLIENT.query(
-                collection_name=f"file-{file.id}", filter={"file_id": file.id}
+            result = await _in_pool(
+                _READ_POOL,
+                factory.VECTOR_DB_CLIENT.query,
+                collection_name=f"file-{file.id}",
+                filter={"file_id": file.id},
             )
 
-            if result is not None and len(result.ids[0]) > 0:
+            # Read again: an edit may have landed during that wait, and writing the
+            # old text back would undo it.
+            file = Files.get_file_by_id(file.id)
+            if not file:
+                raise ValueError(ERROR_MESSAGES.CHANGED_WHILE_INDEXING)
+
+            if (
+                result is not None
+                and _is_whole(result.metadatas[0])
+                and result.metadatas[0][0].get("hash") == file.hash
+            ):
                 docs = [
                     Document(
                         page_content=result.documents[0][idx],
@@ -1581,8 +1813,12 @@ async def process_file(
                     DOCUMENT_INTELLIGENCE_KEY=request.app.state.config.DOCUMENT_INTELLIGENCE_KEY,
                     MISTRAL_OCR_API_KEY=request.app.state.config.MISTRAL_OCR_API_KEY,
                 )
-                docs = loader.load(
-                    file.filename, file.meta.get("content_type"), file_path
+                docs = await _in_pool(
+                    _READ_POOL,
+                    loader.load,
+                    file.filename,
+                    file.meta.get("content_type"),
+                    file_path,
                 )
 
                 docs = [
@@ -1662,7 +1898,9 @@ async def process_file(
 
         if not request.app.state.config.BYPASS_EMBEDDING_AND_RETRIEVAL:
             try:
-                result = save_docs_to_vector_db(
+                result = await _in_pool(
+                    _INDEX_POOL,
+                    save_docs_to_vector_db,
                     request,
                     docs=docs,
                     collection_name=collection_name,
@@ -1673,6 +1911,8 @@ async def process_file(
                     },
                     add=(True if form_data.collection_name else False),
                     user=user,
+                    wanted=lambda: _still_wanted(file.id, hash, collection_name),
+                    reuse=form_data.reuse,
                 )
 
                 if result:

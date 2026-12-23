@@ -22,7 +22,10 @@ flipped to ready). False means "nothing delivered — use the legacy path".
 
 from __future__ import annotations
 
+import asyncio
 import logging
+
+from sqlalchemy.exc import OperationalError
 
 log = logging.getLogger(__name__)
 
@@ -84,9 +87,18 @@ async def ensure_embedding(app) -> bool:
             # Inside the try: point_embedding_at persists config, and a
             # failure here must fall through (visibly) instead of escaping
             # into _download's handler and marking unrelated components error.
-            point_embedding_at(app, handle)
+            # Unpacking a 560 MB model keeps the disk so busy that SQLite's 5 s wait
+            # runs out, and the model was then called broken (2026-12-22): ask again.
+            for left in range(5, -1, -1):
+                try:
+                    point_embedding_at(app, handle)
+                    break
+                except OperationalError:
+                    if not left:
+                        raise
+                    await asyncio.sleep(2)
         except Exception as e:  # noqa: BLE001 — arch refusal / registry down
-            log.info(
+            log.warning(
                 "embedding Sprig™ '%s' unavailable (%s); trying next candidate "
                 "or the legacy install.",
                 name,

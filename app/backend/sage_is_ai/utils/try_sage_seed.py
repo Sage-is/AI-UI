@@ -36,6 +36,8 @@ import uuid
 from datetime import timedelta
 from typing import Any, Optional
 
+from fastapi.concurrency import run_in_threadpool
+
 log = logging.getLogger(__name__)
 
 # Where the agent definition + KB source files live. Resolved relative to
@@ -795,7 +797,8 @@ async def seed_try_sage(app) -> None:
 
         kb_id: Optional[str] = None
         if slug in _AGENTS_WITH_KB:
-            kb_id = _ensure_kb(app, admin_user.id, slug)
+            # In a thread: embedding on the event loop froze the box.
+            kb_id = await run_in_threadpool(_ensure_kb, app, admin_user.id, slug)
 
         _ensure_agent(admin_user.id, agent_def, kb_id=kb_id)
 

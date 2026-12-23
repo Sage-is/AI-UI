@@ -165,7 +165,19 @@
 	async function closed() {
 		if (!opened) return;
 		opened = false;
+		// Closed with the X or Esc, "Don't show me this again" still counts: it is
+		// ticked from the start. Read before `show` unmounts the panel.
+		const tick = content?.querySelector<HTMLInputElement>('input[name="seen"]:checked');
+		const seen = tick?.form && { url: tick.form.action, body: new FormData(tick.form) };
 		show = false;
+		if (seen) {
+			await fetch(seen.url, {
+				method: 'POST',
+				body: seen.body,
+				credentials: 'same-origin',
+				redirect: 'manual'
+			}).catch(() => null);
+		}
 		// The server owns `setupCompleted` and the changelog read marker now, so
 		// this re-reads them rather than writing what it assumes was stored. The
 		// modal set both locally and posted them, which is two sources of truth

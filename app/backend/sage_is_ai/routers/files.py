@@ -18,6 +18,7 @@ from fastapi import (
     status,
     Query,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 from sage_is_ai.constants import ERROR_MESSAGES
 from sage_is_ai.env import SRC_LOG_LEVELS
@@ -95,6 +96,35 @@ async def upload_file_route(
     return await upload_file(request, file, metadata=metadata, process=process, user=user)
 
 
+async def process_upload(request: Request, file: FileModel, user) -> None:
+    """Read, or transcribe, and index a stored upload into its own collection."""
+    options = file.meta.get("data") or {}
+    content_type = file.meta.get("content_type")
+    form = ProcessFileForm(
+        file_id=file.id,
+        ingestion_mode=options.get("ingestion_mode"),
+        ai_model=options.get("ai_model"),
+        ai_prompt=options.get("ai_prompt"),
+    )
+    config = request.app.state.config
+    if not content_type:
+        log.info("The file has no type, but trying to process anyway")
+    else:
+        spoken = getattr(config, "STT_SUPPORTED_CONTENT_TYPES", None) or []
+        if not any(t.strip() for t in spoken):
+            spoken = ["audio/*", "video/webm"]
+        if any(fnmatch(content_type, t) for t in spoken):
+            path = Storage.get_file(file.path)
+            result = await run_in_threadpool(transcribe, request, path, options)
+            form = ProcessFileForm(file_id=file.id, content=result.get("text", ""))
+        elif (
+            content_type.startswith(("image/", "video/"))
+            and config.CONTENT_EXTRACTION_ENGINE != "external"
+        ):
+            return
+    await process_file(request, form, user=user)
+
+
 async def upload_file(
     request: Request,
     file: UploadFile,
@@ -166,56 +196,7 @@ async def upload_file(
         )
         if process:
             try:
-                if file.content_type:
-                    stt_supported_content_types = getattr(
-                        request.app.state.config, "STT_SUPPORTED_CONTENT_TYPES", []
-                    )
-
-                    if any(
-                        fnmatch(file.content_type, content_type)
-                        for content_type in (
-                            stt_supported_content_types
-                            if stt_supported_content_types
-                            and any(t.strip() for t in stt_supported_content_types)
-                            else ["audio/*", "video/webm"]
-                        )
-                    ):
-                        file_path = Storage.get_file(file_path)
-                        result = transcribe(request, file_path, file_metadata)
-
-                        await process_file(
-                            request,
-                            ProcessFileForm(file_id=id, content=result.get("text", "")),
-                            user=user,
-                        )
-                    elif (not file.content_type.startswith(("image/", "video/"))) or (
-                        request.app.state.config.CONTENT_EXTRACTION_ENGINE == "external"
-                    ):
-                        await process_file(
-                            request,
-                            ProcessFileForm(
-                                file_id=id,
-                                ingestion_mode=file_metadata.get("ingestion_mode"),
-                                ai_model=file_metadata.get("ai_model"),
-                                ai_prompt=file_metadata.get("ai_prompt"),
-                            ),
-                            user=user,
-                        )
-                else:
-                    log.info(
-                        f"File type {file.content_type} is not provided, but trying to process anyway"
-                    )
-                    await process_file(
-                        request,
-                        ProcessFileForm(
-                            file_id=id,
-                            ingestion_mode=file_metadata.get("ingestion_mode"),
-                            ai_model=file_metadata.get("ai_model"),
-                            ai_prompt=file_metadata.get("ai_prompt"),
-                        ),
-                        user=user,
-                    )
-
+                await process_upload(request, file_item, user)
                 file_item = Files.get_file_by_id(id=id)
             except Exception as e:
                 log.exception(e)

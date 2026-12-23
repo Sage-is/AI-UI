@@ -45,20 +45,20 @@ def _lines(text) -> list[str]:
     return [line.strip() for line in str(text or "").replace(",", "\n").splitlines() if line.strip()]
 
 
-# Who keeps a copy of each chat: one per site, picked by radio button, Private first.
-# A chat that names no mode takes the site's one (routers/embed.py, the ticket).
+# Who may keep a copy of a site's chats. A site can run chats that need different keepers,
+# so it allows a set and each ticket picks one of them (routers/embed.py).
 KEEPERS = ("none", "host", "aiui")
 
 
 def _fields(form) -> dict:
-    keeper = [mode for mode in form.getlist("transcripts") if mode in KEEPERS][:1]
-    if not keeper:
-        raise ValueError("pick who keeps a copy of each chat")
+    keepers = [mode for mode in form.getlist("transcripts") if mode in KEEPERS]
+    if not keepers:
+        raise ValueError("tick at least one choice for who may keep a copy of each chat")
     return {
         "name": form.get("name") or "",
         "origins": _lines(form.get("origins")),
         "agents": form.getlist("agents"),
-        "transcripts": keeper,
+        "transcripts": keepers,
         "daily_cap": int(form.get("daily_cap") or 0) if str(form.get("daily_cap") or "0").isdigit() else 0,
         "sink_url": form.get("sink_url") or "",
         # Blank keeps the secret already set: the page never shows it back.
