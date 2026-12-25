@@ -173,6 +173,16 @@ def _css_color(value) -> str:
     return v if v and _CSS_COLOR.match(v) else ""
 
 
+def _site_name(request: Request) -> str:
+    """The name in the browser's tab, by the app's own rule (routes/+layout.svelte):
+    the admin's title, else WEBUI_NAME."""
+    from sage_is_ai.env import WEBUI_NAME
+
+    branding = getattr(getattr(request.app.state, "config", None), "BRANDING", None)
+    title = branding.get("title") if isinstance(branding, dict) else ""
+    return title or getattr(request.app.state, "WEBUI_NAME", WEBUI_NAME)
+
+
 def brand_props(request: Request) -> str:
     """The admin's branding colours as custom properties ("--primary:#123;…"), or "".
 
@@ -290,7 +300,7 @@ def render_page(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>{escape(title)}</title>
+  <title>{escape(title)} — {escape(_site_name(request))}</title>
   <!-- First-party framework, loaded before our own sheet so page rules win.
        The vendored 1.5.0 release with its integrity hash (3.3.0): no third-party
        request on a page load, and a swapped file fails closed. Layout that must

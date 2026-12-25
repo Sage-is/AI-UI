@@ -245,7 +245,7 @@ def _whole_page(
     return HTMLResponse(
         render_page(
             request=request,
-            title=f"{heading} — Sage.is AI",
+            title=heading,
             heading=heading,
             subheading=subheading,
             scripts=scripts,
@@ -356,7 +356,7 @@ async def pages_index(
     return HTMLResponse(
         render_page(
             request=request,
-            title="Pages — Sage.is AI",
+            title="Pages",
             heading=_("Pages"),
             subheading=_("Every page an admin can open here, in one place."),
             body=body,
@@ -1072,7 +1072,7 @@ def _setup_page(
     return HTMLResponse(
         render_page(
             request=request,
-            title=f"{heading} — Sage.is AI",
+            title=heading,
             heading=heading,
             subheading=subheading,
             scripts=scripts,
@@ -1138,7 +1138,7 @@ async def changelog_page(
     return HTMLResponse(
         render_page(
             request=request,
-            title=f"{heading} — Sage.is AI",
+            title=heading,
             heading=heading,
             subheading=subheading,
             scripts=("changelog-pager.js",),
@@ -1169,7 +1169,7 @@ def home_page(request: Request, user=Depends(require_page_user)) -> HTMLResponse
     return HTMLResponse(
         render_page(
             request=request,
-            title=f"{heading} — Sage.is AI",
+            title=heading,
             heading=heading,
             subheading=subheading,
             # The only script on the page, and it swaps one word. See
@@ -1199,7 +1199,7 @@ def calendar_page(
     return HTMLResponse(
         render_page(
             request=request,
-            title=f"{heading} — Sage.is AI",
+            title=heading,
             heading=heading,
             subheading=subheading,
             body=render_calendar(request, user, month),
@@ -1228,7 +1228,7 @@ async def settings_calendar_page(
     return HTMLResponse(
         render_page(
             request=request,
-            title=f"{heading} — Sage.is AI",
+            title=heading,
             heading=heading,
             subheading=subheading,
             body=render_settings_calendar(request, user),
@@ -1246,7 +1246,7 @@ async def settings_calendar_save(
     return HTMLResponse(
         render_page(
             request=request,
-            title=f"{heading} — Sage.is AI",
+            title=heading,
             heading=heading,
             subheading=subheading,
             body=await save_settings_calendar(request, user, dict(form)),

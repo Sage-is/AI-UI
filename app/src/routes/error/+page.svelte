@@ -37,10 +37,6 @@
 							href="https://github.com/Sage-is/AI-UI#how-to-install-"
 							target="_blank">{$i18n.t('See readme.md for instructions')}</a
 						>
-						{$i18n.t('or')}
-						<a style="--weight:600; --td:underline" href="https://discord.gg/NkbYZJpX6D" target="_blank"
-							>{$i18n.t('join our Discord for help.')}</a
-						>
 					</div>
 
 					<div style="--mt:1.5rem; --mx:auto; --pos:relative; --w:fit-content"

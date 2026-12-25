@@ -107,7 +107,7 @@ WEBUI_NAME = os.environ.get("WEBUI_NAME", "Sage.is AI")
 if WEBUI_NAME != "Sage.is AI":
     WEBUI_NAME += " (Sage.is AI)"
 
-WEBUI_FAVICON_URL = "https://sage.is/favicon.png"
+WEBUI_FAVICON_URL = ""  # set by CUSTOM_NAME alone (config.py)
 
 TRUSTED_SIGNATURE_KEY = os.environ.get("TRUSTED_SIGNATURE_KEY", "")
 

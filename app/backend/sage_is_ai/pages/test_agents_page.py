@@ -100,6 +100,18 @@ class PageCase(unittest.TestCase):
         return [unescape(re.search(r'(?:href|action)="([^"]*)"', tag).group(1)) for tag in tags]
 
 
+class Title(PageCase):
+    def test_the_tab_says_the_name_this_box_was_given(self):
+        def tab():
+            return unescape(re.search(r"<title>(.*?)</title>", self.page()).group(1))
+
+        self.assertEqual(tab(), "Agents — Sage.is AI")
+        self.app.state.WEBUI_NAME = "Ours"
+        self.assertEqual(tab(), "Agents — Ours")
+        self.app.state.config.BRANDING = {"title": "Desk & Co"}
+        self.assertEqual(tab(), "Agents — Desk & Co")
+
+
 class Archive(PageCase):
     def test_an_archived_agent_leaves_every_list_for_everyone(self):
         gone, kept = self.agent("Old Helper", tags=["old"], team_favorite=True), self.agent("Helper", tags=["now"])

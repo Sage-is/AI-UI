@@ -5,7 +5,7 @@
 	import { onDestroy, onMount, tick, getContext } from 'svelte';
 	import { goto } from '$app/navigation';
 
-	import { chatId, showSidebar, socket, user, settings } from '$lib/stores';
+	import { chatId, showSidebar, socket, user, settings, WEBUI_NAME } from '$lib/stores';
 	import { getSpaceById, getSpaceMessages, getSpaceParticipants, sendMessage } from '$lib/apis/spaces';
 
 	import Messages from './Messages.svelte';
@@ -269,7 +269,7 @@
 </script>
 
 <svelte:head>
-	<title>#{space?.name ?? 'Space'} • Sage.is AI</title>
+	<title>#{space?.name ?? 'Space'} • {$WEBUI_NAME}</title>
 </svelte:head>
 
 <div

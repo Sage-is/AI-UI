@@ -28,7 +28,6 @@
 	import Badge from '$lib/components/common/Badge.svelte';
 				import About from '$lib/components/chat/Settings/About.svelte';
 	import Banner from '$lib/components/common/Banner.svelte';
-	import Markdown from '$lib/components/chat/Messages/Markdown.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 
 	const i18n = getContext('i18n');
@@ -468,28 +467,4 @@
 	</div>
 
 	<Pagination bind:page count={total} perPage={30} />
-{/if}
-
-{#if !$config?.license_metadata}
-	{#if total > 50}
-		<div style="--size:0.8rem">
-			<Markdown
-				content={`
-> [!NOTE]
-> # **Hey there! 👋**
->
-> It looks like you have over 50 users — that usually falls under organizational usage.
->
-> Sage.is AI is proudly open source and completely free, with no hidden limits — and we'd love to keep it that way. 🌱
->
-> By supporting the project through sponsorship or an enterprise license, you’re not only helping us stay independent, you’re also helping us ship new features faster, improve stability, and grow the project for the long haul. With an *enterprise license*, you also get additional perks like dedicated support, customization options, and more — all at a fraction of what it would cost to build and maintain internally.
->
-> Your support helps us stay independent and continue building great tools for everyone. 💛
->
-> - 👉 **[Click here to learn more about enterprise licensing](https://docs.sage.is/license)**
-> - 👉 *[Click here to sponsor the project on GitHub](https://github.com/sponsors/Sage-is/)*
-`}
-			/>
-		</div>
-	{/if}
 {/if}

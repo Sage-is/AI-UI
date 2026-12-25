@@ -46,7 +46,7 @@ def _post(name: str, url: str, message: str, event_data: dict) -> bool:
                     {
                         "activityTitle": message,
                         "activitySubtitle": f"{name} ({VERSION}) - {action}",
-                        "activityImage": WEBUI_FAVICON_URL,
+                        **({"activityImage": WEBUI_FAVICON_URL} if WEBUI_FAVICON_URL else {}),
                         "facts": facts,
                         "markdown": True,
                     }
