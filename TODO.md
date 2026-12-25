@@ -31,6 +31,16 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [x] [WE] `ai-ui start` runs the container with `--restart unless-stopped`; dev and try modes stay as they are. `make cli_tests` 85 OK, 7 new; ships in 3.4.1
   - [ ] Known gap: once `ai-ui stop` removes the container, its version is gone and the guard cannot see it
 
+- [ ] **Sites by program: an admin's own program lists, adds and changes embedding sites through a small API** #embed #security (Alexander, 2026-12-25): branch `feature/sites-by-program`, ships in 3.6.0
+  - [x] [WE] Sites keys: made and ended on the Sites page, shown once, kept as a digest, good for `/api/embed/v1/sites` only; no key, no API (404)
+  - [x] [WE] List, read, add, change, new secret; no delete; terms, the domain proof and who may keep a copy stay with a person
+  - [x] [WE] One set of checks for the page and the API (`models/sites.py`); one record of every change, shown on the Sites page
+  - [x] [WE] The Install tab says the domain check is for public chats only
+  - [x] [WE] Checked (2026-12-25): 34 new tests, ten unit modules 207 OK; on a running box the key opened none of 458 other routes, and no secret reached a log
+  - [ ] [WE] Check the upgrade on a Postgres box before release: tested on SQLite only
+  - [ ] [WE] Dark mode: the Sites pages' links are dark purple on navy, from before this card
+  - [ ] [MANUALLY] Review the Sites page's new parts, then merge
+
 - [ ] **Sage chat: one embeddable chat built in AI-UI, with Trellis as its first host** #embed #security (Alexander, 2026-12-07): plan at SilverBullet `Plans/sage-chat`; branch `feature/sage-chat`; phases S0 to S10 run in one session, S11 to S13 wait
   - [x] [WE] S0 hardening (2026-12-07): a chat request names only its own chat, sockets and tools (`utils/chat_guards.py`); no other origin calls the API with a login unless `CORS_ALLOW_ORIGIN` names it (`utils/cors.py`, audit H6); a route's own security header stays; 17 new tests, the unit gate 51 OK
   - [x] [WE] S1 contract (2026-12-07): `docs/contracts/embed.md` version 1 (MCP shapes, four blocks, sink events, the handshake, a host's four endpoints, the conformance list); the charter's `embed` row and decisions 10 and 11

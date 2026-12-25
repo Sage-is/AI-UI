@@ -137,6 +137,64 @@ jq -n --arg model "$SAGE_MODEL" --arg kb "$KNOWLEDGE_ID" '{model: $model, messag
 
 To send a file's whole text instead of the matching parts, add `context: "full"` to its item: `{type: "file", id: $file, context: "full"}`.
 
+## Set up embedding sites from a program
+
+An embedding site is a website that shows this box's chat. An admin usually sets one up at `/pages/admin/sites`. Your own program can do the same through five addresses.
+
+1. Make a key. As an admin, open `/pages/admin/sites`, go to Keys for programs, type a name for your program and click Make a key. The key looks like `sp_...` and shows once. Your personal `sk-...` key does not work here, and this key works nowhere else.
+
+2. Tell your shell where the box is and what the key is. Paste the key when the command waits. Nothing shows on screen.
+
+   ```sh
+   export SAGE_URL="https://your-box.example.com" && read -rs SAGE_SITES_KEY && export SAGE_SITES_KEY
+   ```
+
+3. Add a site. The answer holds the site's secret, this once. This command sends the secret straight to your secret store and never prints it. `save-secret my-shop` stands for your own command that reads a secret from standard input. If the box refuses, the reason prints and nothing is sent on.
+
+   ```sh
+   jq -n '{id: "my-shop", name: "My shop", origins: ["https://shop.example.com"], agents: ["shop-guide"], daily_cap: 50000}' \
+     | curl -sS --config <(printf 'header = "Authorization: Bearer %s"\n' "$SAGE_SITES_KEY") -H "Content-Type: application/json" -d @- "$SAGE_URL/api/embed/v1/sites" \
+     | jq -r 'if .secret then .secret else (.detail | tostring | halt_error) end' \
+     | save-secret my-shop
+   ```
+
+| Address | What it does |
+| --- | --- |
+| `GET /api/embed/v1/sites` | Lists every site, as `{"sites": [...]}`. |
+| `GET /api/embed/v1/sites/<id>` | Reads one site. |
+| `POST /api/embed/v1/sites` | Adds a site. Answers 201 with the site and its `secret`. |
+| `PATCH /api/embed/v1/sites/<id>` | Changes the fields you send and no others. Answers with the site. |
+| `POST /api/embed/v1/sites/<id>/secret` | Makes a new secret, and answers with it. The old one stops at once. |
+
+These are the fields you may send:
+
+| Field | Value |
+| --- | --- |
+| `id` | Lowercase letters, digits and dashes. Only when you add a site; it never changes. |
+| `name` | Text, up to 80 characters. |
+| `origins` | The web addresses that show the chat, like `["https://shop.example.com"]`. |
+| `agents` | Agent ids. Each agent must already be switched on for websites, on its Embed page. |
+| `daily_cap` | Credits the site may spend in a day. `0` means no limit. A new site starts at 200,000. |
+| `is_active` | `true` or `false`. Switching a site off ends its open chats at once. |
+| `sink_url`, `sink_secret` | Where filled-in forms go, and the secret that signs them. Answers never show `sink_secret`, only `sink_secret_set`. |
+
+- **Some things need a person.** A program cannot accept the terms (`terms`), prove a domain (`proven`) or choose who may keep a copy of each chat (`transcripts`). An answer shows all three, and sending one is refused. A new site starts with no copies kept. There is no delete.
+- **A public chat still needs both the terms and the proof.** A new web address needs a fresh proof, so a public chat stops until a person has checked it.
+- **A refused request changes nothing.** The answer names the field or agent that was wrong. An unknown field is refused too.
+- **Adding twice is safe.** A second add with the same `id` answers 409, changes nothing and holds no secret. If you lost the first secret, ask for a new one.
+- **Every change is recorded**, with the key that made it. The Sites page shows the latest ones.
+- **To stop a program**, end its key on the Sites page. Give each program its own key, so you can end one without the others.
+
+| Status | What it means |
+| --- | --- |
+| 401 | The key is missing, wrong or ended. The answer does not say which. |
+| 403 | You sent a field that only a person may set. |
+| 404 | There is no such site. When every address answers 404, no key was ever made, or `ENABLE_EMBED` is off. |
+| 409 | A site with that `id` already exists. |
+| 422 | A field is unknown, or its value is wrong. The answer names it. |
+| 429 | Ten wrong keys came from your network in a minute. Wait a minute. |
+| 503 | The box could not save the change. Try again. |
+
 ## Before you ship
 
 - A key has its owner's role and model permissions. It does not grant extra access. A person has one key, and creating a replacement key replaces the old one.
