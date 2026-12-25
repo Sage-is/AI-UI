@@ -20,7 +20,7 @@
 	}
 
 	$: availableModels = ($models ?? []).filter(
-		(m) => !agents.find((a) => a.model_id === m.id)
+		(m) => !m?.info?.meta?.hidden && !agents.find((a) => a.model_id === m.id)
 	);
 
 	const addAgent = () => {

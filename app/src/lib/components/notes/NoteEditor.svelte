@@ -793,7 +793,7 @@ Provide the enhanced notes in markdown format. Use markdown syntax for headings,
 		}
 
 		if (!selectedModelId) {
-			selectedModelId = $models.at(0)?.id || '';
+			selectedModelId = $models.find((model) => !model?.info?.meta?.hidden)?.id || '';
 		}
 
 		const dropzoneElement = document.getElementById('note-editor');

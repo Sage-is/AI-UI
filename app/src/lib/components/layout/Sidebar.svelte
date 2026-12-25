@@ -786,7 +786,7 @@
 			{#if ($models ?? []).length > 0 && ($settings?.pinnedModels ?? []).length > 0}
 				<div style="--mt:0.125rem">
 					{#each $settings.pinnedModels as modelId (modelId)}
-						{@const model = $models.find((model) => model.id === modelId)}
+						{@const model = $models.find((model) => model.id === modelId && !model?.info?.meta?.hidden)}
 						{#if model}
 							<div
 								style="--px:0.4rem; --d:flex; --jc:center; --c:var(--color-gray-800); --dark-c:var(--color-gray-200)"
