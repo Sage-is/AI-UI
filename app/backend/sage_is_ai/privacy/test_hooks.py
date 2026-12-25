@@ -85,6 +85,67 @@ class ConnectionKinds(unittest.TestCase):
             self.assertFalse(on({"connections": {"0": True}}, model=model))
 
 
+class AgentsFollowTheirBase(unittest.TestCase):
+    """An agent carries no connection of its own, so every agent was filed under
+    connection "0" and that one switch decided for all of them (2026-12-25)."""
+
+    BASE = {"id": "far/x", "urlIdx": 3, "owned_by": "openai"}
+
+    @staticmethod
+    def _agent(ident, base, **extra):
+        return {"id": ident, "owned_by": "openai", "preset": True, "info": {"id": ident, "base_model_id": base}, **extra}
+
+    def _on(self, saved, model, *others, hidden=()):
+        request = req(saved)
+        request.app.state.MODELS = {m["id"]: m for m in (model, *others)}
+        request.app.state.BASE_MODELS = list(hidden) or None
+        return hooks.active_for(request, model)
+
+    def test_its_base_s_connection_decides_and_never_connection_0(self):
+        agent = self._agent("helper", "far/x")
+        self.assertTrue(self._on({"connections": {"0": False}}, agent, self.BASE))
+        self.assertFalse(self._on({"connections": {"3": False}}, agent, self.BASE))
+        self.assertFalse(self._on(None, agent, {**self.BASE, "connection_type": "local"}))
+
+    def test_an_ollama_base_decides_by_its_own_switch_with_or_without_its_tag(self):
+        ollama = {"id": "llama3:7b", "owned_by": "ollama", "ollama": {"urls": [1]}}
+        for base in ("llama3:7b", "llama3"):
+            agent = self._agent("helper", base, owned_by="ollama")
+            self.assertTrue(self._on({"connections": {"ollama:1": True}}, agent, ollama))
+            self.assertFalse(self._on(None, agent, ollama))
+
+    def test_its_own_override_wins_then_its_base_s(self):
+        agent = self._agent("helper", "far/x")
+        self.assertFalse(self._on({"models": {"far/x": False}}, agent, self.BASE))
+        self.assertTrue(self._on({"models": {"far/x": False, "helper": True}}, agent, self.BASE))
+
+    def test_an_agent_on_an_agent_ends_at_the_real_model(self):
+        first, second = self._agent("first", "second"), self._agent("second", "far/x")
+        self.assertFalse(self._on({"connections": {"3": False}}, first, second, self.BASE))
+        self.assertFalse(self._on({"models": {"second": False}}, first, second, self.BASE))
+
+    def test_a_missing_base_or_a_loop_keeps_the_filter_on(self):
+        off = {"default_external": False, "connections": {"0": False}}
+        self.assertTrue(self._on(off, self._agent("helper", "gone")))
+        self.assertTrue(self._on(off, self._agent("a", "b"), self._agent("b", "a")))
+        self.assertTrue(self._on(off, self._agent("me", "me")))
+        self.assertTrue(on(off, self._agent("helper", "gone")))  # no model list at all
+
+    def test_a_base_switched_off_in_the_admin_panel_still_names_the_connection(self):
+        # Disabling a base takes it off MODELS while its agents go on working.
+        agent = self._agent("helper", "far/x")
+        self.assertFalse(self._on({"connections": {"3": False}}, agent, hidden=[self.BASE]))
+
+    def test_an_agent_on_a_pipe_is_not_filtered(self):
+        pipe = {"id": "p", "pipe": {"type": "pipe"}}
+        self.assertFalse(self._on({"connections": {"0": True}}, self._agent("helper", "p"), pipe))
+
+    def test_a_direct_connection_s_model_never_borrows_an_admin_connection(self):
+        # Its dict comes from the browser, so nothing it says about a base is followed.
+        mine = self._agent("mine", "far/x", direct=True)
+        self.assertTrue(self._on({"connections": {"3": False}}, mine, self.BASE))
+
+
 class PassThroughPath(unittest.TestCase):
     """Privacy off for a request: the chat path's calls change nothing."""
 

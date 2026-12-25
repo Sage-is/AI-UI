@@ -74,13 +74,34 @@ def connection_key(model: dict) -> str:
     return str(0 if idx is None else idx)
 
 
+def _model_called(request, base_id: str) -> dict | None:
+    """The entry an agent's base id names. Ollama's may leave off the tag, as in
+    get_all_models. A base an admin switched off is only in the provider list."""
+    state = request.app.state
+    served = [*(getattr(state, "MODELS", None) or {}).values(), *(getattr(state, "BASE_MODELS", None) or [])]
+    untagged = [m for m in served if m.get("owned_by") == "ollama" and m["id"].split(":")[0] == base_id]
+    return next(iter([m for m in served if m["id"] == base_id] + untagged), None)
+
+
 def active_for(request, model: dict) -> bool:
     cfg = config(request)
     if not cfg.get("enabled", True):
         return False
-    override = (cfg.get("models") or {}).get(model.get("id"))
-    if override is not None:
-        return bool(override)
+    seen = set()
+    while True:
+        override = (cfg.get("models") or {}).get(model.get("id"))
+        if override is not None:
+            return bool(override)
+        # An agent names its base and no connection: its base's rule decides, and
+        # an agent on an agent is followed to the end. A direct model's dict comes
+        # from the browser, so what it says about a base is not followed.
+        base = None if model.get("direct") else (model.get("info") or {}).get("base_model_id")
+        if not base:
+            break
+        seen.add(model.get("id"))
+        model = _model_called(request, base)
+        if model is None or model.get("id") in seen:
+            return True  # no base to ask, or a loop: keep the filter on
     # An arena picks a model, whose own call is checked; a pipe is code on the box.
     if model.get("owned_by") == "arena" or model.get("pipe"):
         return False

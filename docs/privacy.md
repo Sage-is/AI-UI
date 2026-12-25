@@ -9,6 +9,7 @@ The privacy filter pseudonymizes what leaves for a hosted model and puts the rea
 - Local or external is the connection's own setting in Admin → Connections. OpenAI-style connections default to external and Ollama connections to local, so mark an Ollama on a hosted box as external.
 - People's own direct connections share one switch, apart from the admin's connections.
 - A per-model override beats any connection switch.
+- An agent follows its base model: the base's connection, and the base's override when the agent has none of its own. If the base cannot be found, the filter stays on.
 - The filter covers answers, reasoning and tool-call arguments, streamed or not.
 
 ## The key
