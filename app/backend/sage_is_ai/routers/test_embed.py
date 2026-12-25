@@ -422,6 +422,7 @@ class Embed(EmbedCase):
         self.assertEqual(reply.status_code, 200)
         self.assertIn("javascript", reply.headers["content-type"])
         self.assertIn("event.isTrusted", reply.text)
+        self.assertIn("wordOf(block.submit_label)", reply.text)  # a card's button may carry the host's own word
 
 
 if __name__ == "__main__":

@@ -215,12 +215,12 @@ An agent on a website knows which page the visitor is on, even a static page wit
 
 | Block | Drawn by | Fields |
 | --- | --- | --- |
-| `card` | The host page | `id`, `title`, `summary`, `lines` (each `{"label", "value"}`), `warning`, `expires_at`, `text` |
+| `card` | The host page | `id`, `title`, `summary`, `lines` (each `{"label", "value"}`), `warning`, `submit_label`, `expires_at`, `text` |
 | `form` | The frame | `name`, `title`, `fields` (`name`, `label`, `type`, `required`, `max`), `consent` (`text`), `privacy_url`, `submit_label`, `text` |
 | `choice` | The frame | `id`, `prompt`, `options` (`id`, `label`), `text`. Reserved. |
 | `link` | The frame | `href`, `label`, `text`. Reserved. |
 
-- **A card writes as a signed-in person, so only the host page draws it.** The loader draws it from the host's own `summary`, never from the model's words. Apply needs a real click (`event.isTrusted`) and works once. The frame hears only the result. A card that follows text from outside the team, such as an email, says so in `warning`.
+- **A card writes as a signed-in person, so only the host page draws it.** The loader draws it from the host's own `summary`, never from the model's words. Apply needs a real click (`event.isTrusted`) and works once. `submit_label` is optional: the host's own word for that button, such as `Send` when a website visitor asks the team for something. It is plain text, one line, cut to 40 characters; without it, or with anything that is not text, the button says "Apply". It changes the word only: the loader still posts `"action": "apply"`, and a loader from before this field shows "Apply". The frame hears only the result. A card that follows text from outside the team, such as an email, says so in `warning`.
 - **A form takes only the person's own answer, so the frame draws it.** Field types are `text`, `email`, `tel`, `textarea` and `checkbox`. A form is a short field list, not a schema language. It always carries a consent line.
 - Every block carries `text`, shown by a frame that does not know the block.
 
