@@ -248,11 +248,11 @@ PAGE_SIZE = 24
 AgentVerb = Literal[
     "toggle", "clone", "delete",
     "archive", "restore", "star", "unstar", "team", "unteam",
-    "label", "move",
+    "label", "unlabel", "move",
 ]  # fmt: skip
 
-# What can be done to the open folder. Undo is here for a label and a move too:
-# all four write tags, so one undo puts tags back.
+# What can be done to the open folder. Undo is here for one agent's label too: they
+# all write tags, so one undo puts tags back.
 FolderVerb = Literal["rename", "delete", "undo"]
 
 # What Undo sends back: each agent's tags before and after the change it undoes.
@@ -333,13 +333,15 @@ async def render_agents(
     undo: str = "",
     was: dict | None = None,
     was_in: str = "",
+    moved: bool = False,
     ask: tuple[str, str] = ("", ""),
 ) -> str:
     """Build the context; `templates/agents.html` decides how it looks.
 
     `was` is what an Undo of tags sends back, and `was_in` the folder it returns to
-    when the change took the reader out of it. `ask` is a question to put, and what
-    it is about."""
+    when the change took the reader out of it. `moved` has the address bar follow, for
+    an action that may land them elsewhere. `ask` is a question to put, and what it is
+    about."""
     _ = translator(request)
     lang = lang_query(request)
     locale = lang.split("=", 1)[1]
@@ -439,7 +441,8 @@ async def render_agents(
             "name": path.rpartition("/")[2],
             "shown": shown(path),
             "depth": path.count("/"),
-            "count": held[path],
+            # Nothing, not a 0, for a folder that only holds other folders.
+            "count": held[path] or "",
             "href": url(tag=path),
             "current": path == tag,
         }
@@ -454,6 +457,7 @@ async def render_agents(
         was=json.dumps(was) if was else "",
         ask=_question(_, *ask, user=user, seen=seen, folders=folders, tag=tag),
         state=state,
+        address=f"{base}{state}" if moved else "",
         query=query,
         tag=tag,
         view=view,
@@ -468,6 +472,7 @@ async def render_agents(
         rename_hint=_("Rename or move this folder"),
         delete_folder_hint=_("Delete this folder; its agents stay"),
         label_label=_("Label as"),
+        unlabel_label=_("Remove from this folder"),
         move_label=_("Move to"),
         views=[
             {
@@ -585,6 +590,9 @@ def _question(_, kind: str, about: str, *, user, seen, folders, tag) -> dict:
         }[kind]
         return {
             "kind": kind,
+            # Its menu has closed over the entry that was pressed; the menu's button
+            # is what a reader can come back to.
+            "return": f"agents-menu-{agent.id}",
             "title": _(title, {"name": agent.name}),
             "action": f"{kind}/{quote(agent.id)}",
             "choices": [
@@ -635,6 +643,7 @@ def _question(_, kind: str, about: str, *, user, seen, folders, tag) -> dict:
         )
     return {
         "kind": kind,
+        "return": f"agents-folder-{'delete' if kind == 'delete' else 'rename'}",
         "title": title,
         "note": note,
         "facts": facts,
@@ -649,6 +658,16 @@ def _question(_, kind: str, about: str, *, user, seen, folders, tag) -> dict:
         "danger": kind == "delete",
         "cancel": _("Cancel"),
     }
+
+
+async def _standing(user, folder: str) -> str:
+    """This folder if it still stands, else the nearest one above it that does, or
+    nothing: that is All."""
+    listed = await _visible(user)
+    left = tree(m for m in listed if not getattr(m.meta, "hidden", False))
+    while folder and folder not in left:
+        folder = parent(folder)
+    return folder
 
 
 async def run_action(
@@ -681,6 +700,7 @@ async def run_action(
 
     _ = translator(request)
     to, was, ask = clean(to), {}, ("", "")
+    here = place["tag"]
 
     async def _toggle():
         agent = await toggle_model_by_id(request=request, id=agent_id, user=user)
@@ -753,14 +773,18 @@ async def run_action(
         await create_new_model(request=request, form_data=form, user=user)
         return _("Cloned {{name}}", {"name": agent_id})
 
-    async def _file(change, said: str) -> str:
-        """Put the agent in folder `to`, or ask which when none is named."""
-        nonlocal was, ask
+    async def _mine():
         agent = await _find(user, agent_id)
         if not _can_edit(user, agent):
             raise HTTPException(
                 status.HTTP_403_FORBIDDEN, ERROR_MESSAGES.ACCESS_PROHIBITED
             )
+        return agent
+
+    async def _file(change, said: str) -> str:
+        """Put the agent in folder `to`, or ask which when none is named."""
+        nonlocal was, ask
+        agent = await _mine()
         if not to:
             ask = (verb, agent_id)
             return ""
@@ -777,8 +801,24 @@ async def run_action(
             "{{name}} is now also in {{folder}}.",
         )
 
+    async def _unlabel():
+        nonlocal was
+        agent = await _mine()
+        was = await update_tags(
+            request,
+            user,
+            [agent_id],
+            lambda _id, names: rewrite(names, here, "", below=False) if here else names,
+        )
+        if not was:
+            return _("{{name}} is not in this folder.", {"name": agent.name})
+        place["tag"] = await _standing(user, here)
+        return _(
+            "{{name}} is out of {{folder}}.",
+            {"name": agent.name, "folder": shown(here)},
+        )
+
     async def _move():
-        here = place["tag"]
         if here not in folders_of(await _find(user, agent_id)):
             return _("Open a folder this agent is in, then move it.")
         return await _file(
@@ -802,6 +842,7 @@ async def run_action(
         "team": lambda: _team(True, "{{name}} is a team favorite."),
         "unteam": lambda: _team(False, "{{name}} is no longer a team favorite."),
         "label": _label,
+        "unlabel": _unlabel,
         "move": _move,
     }
     _check_verbs(handlers)
@@ -817,6 +858,8 @@ async def run_action(
         message=message,
         undo="folders/undo" if was else undo,
         was=was,
+        was_in=here,
+        moved=verb == "unlabel" and bool(was),
         ask=ask,
         **place,
     )
@@ -841,14 +884,6 @@ async def run_folder_action(
     def page(message: str = "", **more):
         return render_agents(request, user, message=message, **{**place, **more})
 
-    async def landed(at: str) -> str:
-        """The nearest folder that still exists, or All."""
-        listed = await _visible(user)
-        standing = tree(m for m in listed if not getattr(m.meta, "hidden", False))
-        while at and at not in standing:
-            at = parent(at)
-        return at
-
     if verb == "undo":
         try:
             back = _WAS.validate_json(was)
@@ -866,7 +901,7 @@ async def run_folder_action(
             said += " " + _(
                 "Changed since, and left as they are: {{count}}.", {"count": kept}
             )
-        return await page(said, tag=await landed(folder))
+        return await page(said, tag=await _standing(user, folder), moved=True)
 
     models = await _visible(user)
     mine, left = _reach(user, [*models, *_chat_only(user, models)], folder)
@@ -905,7 +940,8 @@ async def run_folder_action(
         undo="folders/undo" if done else "",
         was=done,
         was_in=folder,
-        tag=await landed(to or parent(folder)),
+        tag=await _standing(user, to or parent(folder)),
+        moved=True,
         page=1,
     )
 

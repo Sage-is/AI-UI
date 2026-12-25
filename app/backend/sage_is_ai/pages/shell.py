@@ -256,10 +256,10 @@ def render_page(
     # attribute or an event. Upstream home and the publishing rules are in the
     # file's own header.
     #
-    # The Copy buttons, the popover shim and the filter boxes ride on every page for the same
-    # reason: a page reached by a swap never loads its own scripts. Each binds
+    # The Copy buttons, the popover shim, the filter boxes and the reader's place ride on
+    # every page for the same reason: a page reached by a swap never loads its own scripts. Each binds
     # one listener on the document and does nothing where it is not needed.
-    scripts = ("startr-swap.js", "copy.js", "popover-shim.js", "filter.js", *scripts)
+    scripts = ("startr-swap.js", "copy.js", "popover-shim.js", "filter.js", "place.js", *scripts)
 
     scripts = (*scripts, "dev-reload.js") if PAGES_RELOAD_DIRS else scripts
 

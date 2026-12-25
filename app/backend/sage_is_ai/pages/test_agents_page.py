@@ -390,6 +390,12 @@ class FolderCase(PageCase):
         self.assertEqual(reply.status_code, 200, reply.text[:300])
         return reply.text
 
+    @staticmethod
+    def address(html):
+        """Where the page says the reader now is, or nothing when they have not moved."""
+        found = re.search(r'data-address="([^"]*)"', html)
+        return unescape(found.group(1)) if found else ""
+
     def undo(self, html):
         (address,) = self.addresses(html, "agents-undo")
         was = re.search(r'name="was" value="([^"]*)"', html)
@@ -412,6 +418,18 @@ class Folders(FolderCase):
             ("Sales", 1), ("Sales/Realtors", 0), ("Sales/Realtors/Leads", 2), ("Salesforce", 1), ("website-agent", 1),
         ])
         self.assertIn(f"{BASE}?lang=en-US&tag=Sales%2FRealtors%2FLeads", self.addresses(html, "agents-folder"))
+
+    def test_a_folder_with_no_agents_of_its_own_shows_no_number(self):
+        def read(hook, path):
+            """What a screen reader is told, and what the eye reads."""
+            (link,) = [a for a in re.findall(rf'<a class="btn" data-cy="{hook}".*?</a>', html, re.S) if f"tag={path}\"" in a]
+            label = re.search(r'aria-label="([^"]*)"', link)
+            return label and label.group(1), " ".join(re.sub(r"<[^>]*>", " ", link).split())
+
+        html = self.page(tag="Sales")
+        self.assertEqual(read("agents-folder", "Sales%2FRealtors"), ("Sales / Realtors", "Realtors"))
+        self.assertEqual(read("agents-folder", "Sales%2FRealtors%2FLeads"), ("Sales / Realtors / Leads, 1", "Leads 1"))
+        self.assertEqual(read("agents-subfolder", "Sales%2FRealtors"), (None, "Realtors"))
 
     def test_a_folder_shows_exactly_its_own_agents_and_lists_what_is_inside(self):
         html = self.page(tag="Sales")
@@ -492,6 +510,41 @@ class LabelAndMove(FolderCase):
             self.press("move", ident, {"to": "Old"}, **query)
         self.assertEqual(self.tags(ident), ["Sales"])
 
+    def test_remove_takes_the_agent_out_of_the_open_folder_alone(self):
+        ident = self.agent("Helper", tags=["Sales", "Sales/Leads", "Mine"])
+        for view in ("favorites", "all", "archived"):
+            self.assertNotIn('data-cy="agents-menu-unlabel"', self.page(view=view))
+        self.assertRegex(self.page(tag="Sales"), r'data-cy="agents-menu-unlabel"[^>]*><button[^>]*>Remove from this folder<')
+        html = self.press("unlabel", ident, tag="Sales")
+        self.assertEqual((self.said(html), self.tags(ident)), ("Helper is out of Sales.", ["Sales/Leads", "Mine"]))
+        self.assertEqual(self.address(html), f"{BASE}?lang=en-US&tag=Sales")  # it still holds a folder
+        html = self.undo(html)
+        self.assertEqual((self.tags(ident), self.rows(html)), (["Sales", "Sales/Leads", "Mine"], [ident]))
+
+    def test_removing_the_last_agent_lands_on_the_nearest_folder_that_stands(self):
+        deep, top = self.agent("Deep", tags=["Sales/Realtors/Leads"]), self.agent("Top", tags=["Sales"])
+        html = self.press("unlabel", deep, tag="Sales/Realtors/Leads")
+        self.assertEqual((self.rows(html), self.address(html)), ([top], f"{BASE}?lang=en-US&tag=Sales"))
+        self.assertEqual(self.rows(self.undo(html)), [deep])  # Undo returns to the folder too
+        self.press("unlabel", deep, tag="Sales/Realtors/Leads")
+        html = self.press("unlabel", top, tag="Sales")
+        self.assertEqual((len(self.rows(html)), self.address(html)), (2, f"{BASE}?lang=en-US"))  # All
+
+    def test_remove_needs_the_folder_open_and_the_right_to_edit(self):
+        ident = self.agent("Helper", tags=["Sales"])
+        for query in ({}, {"tag": "Elsewhere"}):
+            html = self.press("unlabel", ident, **query)
+            self.assertNotIn("agents-undo", html)
+        self.sign_in(self.ana)
+        self.press("unlabel", ident, tag="Sales")
+        self.assertEqual(self.tags(ident), ["Sales"])
+
+    def test_a_question_knows_where_the_focus_came_from(self):
+        ident = self.agent("Helper", tags=["Sales"])
+        for html in (self.press("label", ident), self.press("move", ident, tag="Sales"), self.folder("rename", "Sales"), self.folder("delete", "Sales")):
+            opener = re.search(r'<dialog [^>]*data-return="([^"]+)"', html).group(1)
+            self.assertEqual(html.count(f' id="{opener}"'), 1, opener)
+
     def test_nobody_labels_an_agent_they_may_not_edit(self):
         team = self.agent("Team Pick", team_favorite=True, tags=["Sales"])
         shared = self.agent("Shared", tags=["Sales"], access={"read": {"user_ids": [self.ana.id]}})
@@ -533,12 +586,15 @@ class ChangeAFolder(FolderCase):
         self.assertIn("Of these, archived: 1", ask)
         self.assertNotIn("Left alone", ask)
         self.assertEqual(self.every(), was)  # asking changes nothing
+        self.assertEqual(self.address(self.folder("rename", "Sales")), "")  # nor moves the reader
         with mock.patch.object(models_router, "_reindex", mock.AsyncMock()) as index:
             html = self.folder("rename", "Sales", to="Team / Clients")
         index.assert_awaited_once()  # however many agents
         self.assertEqual(self.every(), [["Team/Clients", "Mine"], ["Team/Clients/Leads"], ["Team/Clients/Leads/Cold"], ["Salesforce"]])
         self.assertEqual((self.said(html), self.rows(html)), ("Sales is now Team / Clients. Agents changed: 3.", [self.top]))
+        self.assertEqual(self.address(html), f"{BASE}?lang=en-US&tag=Team%2FClients")
         html = self.undo(html)
+        self.assertEqual(self.address(html), f"{BASE}?lang=en-US&tag=Sales")
         self.assertEqual((self.every(), self.rows(html)), (was, [self.top]))
 
     def test_a_rename_onto_a_folder_that_exists_asks_first(self):
@@ -571,6 +627,7 @@ class ChangeAFolder(FolderCase):
         html = self.folder("delete", "Sales/Leads", sure="1")
         self.assertEqual(self.every(), [["Sales", "Mine"], [], [], ["Salesforce"]])
         self.assertEqual(self.rows(html), [self.top])  # the reader lands in Sales
+        self.assertEqual(self.address(html), f"{BASE}?lang=en-US&tag=Sales")
         html = self.undo(html)
         self.assertEqual((self.every(), self.rows(html)), (was, [self.low]))
         self.assertEqual(len(self.rows(self.folder("delete", "Sales", sure="1"))), 3)  # no parent left: All

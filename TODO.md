@@ -31,6 +31,18 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [x] [WE] `ai-ui start` runs the container with `--restart unless-stopped`; dev and try modes stay as they are. `make cli_tests` 85 OK, 7 new; ships in 3.4.1
   - [ ] Known gap: once `ai-ui stop` removes the container, its version is gone and the guard cannot see it
 
+- [ ] **The Agents page: archive, favorites and folders** #frontend (Alexander, 2026-12-21): ships in 3.6.0; `/workshop/models` hosts the server's `/pages/workshop/agents`
+  - [x] [WE] Archive for everyone, with Undo and Bring back; its chats and websites keep working
+  - [x] [WE] Favorites: a person's own stars (`pinnedModels`) and team favorites an admin sets, in one view
+  - [x] [WE] The privacy filter follows an agent's base model's connection
+  - [x] [WE] The old Svelte list removed; `agents-hollow.cy.ts` judges the host
+  - [x] [WE] Folders made of the agents' tags (`pages/agent_folders.py`): label, move, remove, rename, delete, each with Undo
+  - [x] [WE] Startr Swap 1.1 vendored: `swap:after` fires once the content is in
+  - [ ] [WE] Before the release: full suite, production build, Svelte type check, `models-direct-connections.cy.ts`
+  - [ ] [MANUALLY] Before the release: check on each box which connections have the filter switched off
+  - [ ] [WE] Upstream in Startr.Style: `input { display: block }` overrides `hidden`; `pages.css` carries the workaround
+  - [ ] [WE] Upstream in Startr Swap: Back after a reload changes the address and not the page; `pages/assets/place.js` carries the workaround
+
 - [ ] **Sage chat: one embeddable chat built in AI-UI, with Trellis as its first host** #embed #security (Alexander, 2026-12-07): plan at SilverBullet `Plans/sage-chat`; branch `feature/sage-chat`; phases S0 to S10 run in one session, S11 to S13 wait
   - [x] [WE] S0 hardening (2026-12-07): a chat request names only its own chat, sockets and tools (`utils/chat_guards.py`); no other origin calls the API with a login unless `CORS_ALLOW_ORIGIN` names it (`utils/cors.py`, audit H6); a route's own security header stays; 17 new tests, the unit gate 51 OK
   - [x] [WE] S1 contract (2026-12-07): `docs/contracts/embed.md` version 1 (MCP shapes, four blocks, sink events, the handshake, a host's four endpoints, the conformance list); the charter's `embed` row and decisions 10 and 11

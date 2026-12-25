@@ -23,7 +23,7 @@
 //    they cannot read the localStorage token the SPA uses. `same-origin` is
 //    what carries it.
 
-import { pushState } from '$app/navigation';
+import { pushState, replaceState } from '$app/navigation';
 import { page } from '$app/stores';
 
 /** What a host needs to know after asking for a page. */
@@ -229,6 +229,15 @@ export function hollow(node: HTMLElement, opts: HollowOptions) {
 		pushState(opts.base + next.search + next.hash, {});
 	};
 
+	// A form took the reader elsewhere (`place.js`): the same claim, replacing the
+	// entry, so Back does not open a folder that is gone.
+	const onAddress = (e: Event) => {
+		const next = new URL((e as CustomEvent<{ url: string }>).detail.url);
+		e.preventDefault();
+		current = opts.page + next.search;
+		replaceState(opts.base + next.search, {});
+	};
+
 	// Two kinds of form never reach Startr Swap in here, and both would carry the
 	// reader out to the bare page. SvelteKit takes every GET form before the event
 	// gets to the document, so a search becomes an address of ours, and the store
@@ -262,6 +271,7 @@ export function hollow(node: HTMLElement, opts: HollowOptions) {
 
 	node.addEventListener('swap:navigate', onNavigate);
 	node.addEventListener('swap:after', onSwapped);
+	node.addEventListener('page:address', onAddress);
 	node.addEventListener('submit', onSubmit);
 
 	// THE STORE IS A SIGNAL, NOT THE ANSWER. Read the real address from
@@ -292,6 +302,7 @@ export function hollow(node: HTMLElement, opts: HollowOptions) {
 			stop();
 			node.removeEventListener('swap:navigate', onNavigate);
 			node.removeEventListener('swap:after', onSwapped);
+			node.removeEventListener('page:address', onAddress);
 			node.removeEventListener('submit', onSubmit);
 			sheets.forEach((sheet) => sheet.remove());
 		}

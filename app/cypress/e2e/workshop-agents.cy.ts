@@ -180,14 +180,43 @@ describe('Workshop: Agents', () => {
 		cy.get('dialog:modal').should('exist');
 		cy.get('[data-cy="agents-ask-cancel"]').click();
 		cy.get('[data-cy="agents-ask"]').should('not.be.visible');
+		row('cy-agent-gamma').find('[data-cy="agents-menu"]').should('have.focus');
 
 		ask();
-		cy.get('[data-cy="agents-ask-to"]').type('cy-one/deep{enter}');
+		cy.get('dialog:modal [data-cy="agents-ask-to"]').type('cy-one/deep{enter}');
 		cy.get('[data-cy="agents-folder"][data-folder="cy-one/deep"]').should('exist');
 		cy.then(() => tags().should('deep.equal', ['cy-one/deep']));
 		cy.get('[data-cy="agents-undo"] button').click();
 		cy.get('[data-cy="agents-folder"][data-folder="cy-one/deep"]').should('not.exist');
 		cy.then(() => tags().should('deep.equal', []));
+	});
+
+	it('moves the address with a renamed folder, for a reload and for Back', () => {
+		cy.get('[data-cy="agents-folder"][data-folder="cy-one"]').click();
+		cy.location('search').should('contain', 'tag=cy-one');
+		cy.get('[data-cy="agents-folder-rename"]').click();
+		cy.get('[data-cy="agents-ask-cancel"]').click();
+		cy.get('[data-cy="agents-folder-rename"]').should('have.focus').click();
+		cy.get('dialog:modal [data-cy="agents-ask-to"]').clear().type('cy-new/one{enter}');
+		cy.location('search').should('contain', 'tag=cy-new%2Fone');
+		cy.location('pathname').should('eq', '/pages/workshop/agents');
+		cy.reload();
+		row('cy-agent-alpha').should('exist');
+
+		// The last agent out of it: the reader lands in All, and Undo goes back.
+		row('cy-agent-alpha').find('[data-cy="agents-menu"]').click();
+		row('cy-agent-alpha').find('[data-cy="agents-menu-unlabel"] button').click();
+		cy.location('search').should('not.contain', 'tag=');
+		cy.get('[data-cy="agents-undo"] button').click();
+		cy.location('search').should('contain', 'tag=cy-new%2Fone');
+
+		// Back to its name, for the tests after this one.
+		cy.get('[data-cy="agents-folder-rename"]').click();
+		cy.get('dialog:modal [data-cy="agents-ask-to"]').clear().type('cy-one{enter}');
+		cy.location('search').should('contain', 'tag=cy-one');
+		cy.go('back');
+		cy.location('search').should('not.contain', 'tag=');
+		row('cy-agent-beta').should('exist');
 	});
 
 	it('asks before it deletes a folder, and the agent stays', () => {

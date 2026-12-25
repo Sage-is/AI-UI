@@ -98,7 +98,7 @@
    above. It sits with the create link, and a delete leaves it one too high until
    the next full load. Moving it in here is the fix; that is a visible change to
    a reviewed toolbar, so it is flagged rather than done. #}
-<div id="agents-results" style="--d:grid; --g:.75rem; --g-md:1.25rem; --gtc:minmax(0, 1fr); --gtc-md:12rem minmax(0, 1fr); --ai-md:start">
+<div id="agents-results"{% if address %} data-address="{{ address }}"{% endif %} style="--d:grid; --g:.75rem; --g-md:1.25rem; --gtc:minmax(0, 1fr); --gtc-md:12rem minmax(0, 1fr); --ai-md:start">
 
 {% if message %}
 <div class="toast toast-float toast-info" role="status" data-cy="agents-message" style="--d:flex; --ai:center; --jc:space-between; --g:.75rem"><span>{{ message }}</span>
@@ -115,7 +115,7 @@
    `data-swap-off` keeps the swapper from reading that form as a search. A form per
    folder and one for the new name, so Enter in the box never presses a folder. #}
 {% if ask %}
-<dialog open data-cy="agents-ask" data-ask="{{ ask.kind }}" aria-labelledby="agents-ask-title" style="{{ ws.dialog_s }}; --w:calc(100% - 2rem); --bxs:border-box; --m:auto; --c:inherit; --z:20; border:0; --boxs:0 0 0 100vmax rgba(0,0,0,.35)">
+<dialog open data-cy="agents-ask" data-ask="{{ ask.kind }}" data-return="{{ ask.return }}" aria-labelledby="agents-ask-title" style="{{ ws.dialog_s }}; --w:calc(100% - 2rem); --bxs:border-box; --m:auto; --c:inherit; --z:20; border:0; --boxs:0 0 0 100vmax rgba(0,0,0,.35)">
   {# A list of folders starts at its title: a box in focus would open a phone's
      keyboard over the list. #}
   <h2 id="agents-ask-title"{% if ask.choices is defined %} tabindex="-1" autofocus{% endif %} style="--size:1rem; --m:0 0 .6rem; --oe:none; overflow-wrap:anywhere">{{ ask.title }}</h2>
@@ -179,9 +179,9 @@
       {% for f in folders %}
       {# The name alone is what the eye reads, by its indent; a screen reader gets the
          whole path. Four steps of indent, then the names would have no room. #}
-      <li style="--pl:{{ [f.depth, 4] | min * 0.9 }}rem"><a class="btn" data-cy="agents-folder" data-folder="{{ f.path }}" data-count="{{ f.count }}"{% if f.current %} aria-current="page"{% endif %} aria-label="{{ f.shown }}, {{ f.count }}" title="{{ f.shown }}" href="{{ f.href }}" style="{{ place_s }}; --w:100%; --bxs:border-box{{ here_s if f.current else "; --bc:transparent" }}">
+      <li style="--pl:{{ [f.depth, 4] | min * 0.9 }}rem"><a class="btn" data-cy="agents-folder" data-folder="{{ f.path }}" data-count="{{ f.count or 0 }}"{% if f.current %} aria-current="page"{% endif %} aria-label="{{ f.shown }}{% if f.count %}, {{ f.count }}{% endif %}" title="{{ f.shown }}" href="{{ f.href }}" style="{{ place_s }}; --w:100%; --bxs:border-box{{ here_s if f.current else "; --bc:transparent" }}">
         {{ icon("folder-open" if f.current else "folder") }}
-        <span style="--minw:0; overflow-wrap:anywhere">{{ f.name }}</span> <small style="--c:var(--muted); --ml:auto">{{ f.count }}</small>
+        <span style="--minw:0; overflow-wrap:anywhere">{{ f.name }}</span> {% if f.count %}<small style="--c:var(--muted); --ml:auto">{{ f.count }}</small>{% endif %}
       </a></li>
       {% endfor %}
     </ul>
@@ -201,14 +201,14 @@
     {% for f in trail %}{% if not loop.first %} / {% endif %}{% if f.current %}{{ f.name }}{% else %}<a data-cy="agents-folder-up" href="{{ f.href }}" style="--c:inherit">{{ f.name }}</a>{% endif %}{% else %}{{ tag | replace("/", " / ") }}{% endfor %}
   </h2>
   {% if can_change %}
-  <form method="post" action="{{ base }}/folders/rename{{ state }}" style="--m:0"><button class="btn" type="submit" data-cy="agents-folder-rename" aria-label="{{ rename_label }}: {{ tag | replace("/", " / ") }}" title="{{ rename_hint }}" style="{{ tap_s }}; --px:.7rem">{{ rename_label }}…</button></form>
-  <form method="post" action="{{ base }}/folders/delete{{ state }}" style="--m:0"><button class="btn" type="submit" data-cy="agents-folder-delete" aria-label="{{ delete_label }}: {{ tag | replace("/", " / ") }}" title="{{ delete_folder_hint }}" style="{{ tap_s }}; --px:.7rem">{{ delete_label }}…</button></form>
+  <form method="post" action="{{ base }}/folders/rename{{ state }}" style="--m:0"><button class="btn" type="submit" id="agents-folder-rename" data-cy="agents-folder-rename" aria-label="{{ rename_label }}: {{ tag | replace("/", " / ") }}" title="{{ rename_hint }}" style="{{ tap_s }}; --px:.7rem">{{ rename_label }}…</button></form>
+  <form method="post" action="{{ base }}/folders/delete{{ state }}" style="--m:0"><button class="btn" type="submit" id="agents-folder-delete" data-cy="agents-folder-delete" aria-label="{{ delete_label }}: {{ tag | replace("/", " / ") }}" title="{{ delete_folder_hint }}" style="{{ tap_s }}; --px:.7rem">{{ delete_label }}…</button></form>
   {% endif %}
 </header>
 {% if subfolders %}
 <nav aria-label="{{ subfolders_label }}" style="--d:flex; --fw:wrap; --g:.4rem; --m:0 0 .75rem">
   {% for f in subfolders %}
-  <a class="btn" data-cy="agents-subfolder" href="{{ f.href }}" style="{{ place_s }}; overflow-wrap:anywhere">{{ icon("folder") }}{{ f.name }} <small style="--c:var(--muted)">{{ f.count }}</small></a>
+  <a class="btn" data-cy="agents-subfolder" href="{{ f.href }}" style="{{ place_s }}; overflow-wrap:anywhere">{{ icon("folder") }}{{ f.name }}{% if f.count %} <small style="--c:var(--muted)">{{ f.count }}</small>{% endif %}</a>
   {% endfor %}
 </nav>
 {% endif %}
@@ -269,7 +269,7 @@
       <form method="post" action="{{ base }}/{{ a.archive_verb }}/{{ a.id | urlencode }}{{ state }}" style="--d:inline-flex; --m:0"><button class="btn" data-cy="agents-menu-hide" type="submit" style="--m:0; --px:.7rem; --ws:nowrap">{{ a.archive_label }}</button></form>
       {% endif %}
       <details name="agent-menu" style="--pos:relative; --b:none; --m:0; --p:0; --fs:0; --bgc:transparent">
-        <summary class="btn" data-cy="agents-menu" aria-label="{{ actions_label }}: {{ a.name }}" title="{{ actions_label }}" style="--lis:none; --jc:center; --m:0; --p:.35rem .5rem">
+        <summary class="btn" id="agents-menu-{{ a.id }}" data-cy="agents-menu" aria-label="{{ actions_label }}: {{ a.name }}" title="{{ actions_label }}" style="--lis:none; --jc:center; --m:0; --p:.35rem .5rem">
           <svg aria-hidden="true" style="--w:1.2rem; --h:1.2rem; stroke-width:2"><use href="/static/sprites/icons.svg#ellipsis-horizontal" /></svg>
         </summary>
         <ul style="{{ menu_s }}">
@@ -278,7 +278,10 @@
           {% endif %}
           {% if a.can_edit %}
           {{ post("agents-menu-label", "label", a.id, label_label ~ "…") }}
-          {% if tag %}{{ post("agents-menu-move", "move", a.id, move_label ~ "…") }}{% endif %}
+          {% if tag %}
+          {{ post("agents-menu-move", "move", a.id, move_label ~ "…") }}
+          {{ post("agents-menu-unlabel", "unlabel", a.id, unlabel_label) }}
+          {% endif %}
           {% endif %}
           {{ post("agents-toggle", "toggle", a.id, a.toggle_label) }}
           {{ post("agents-menu-clone", "clone", a.id, clone_label) }}

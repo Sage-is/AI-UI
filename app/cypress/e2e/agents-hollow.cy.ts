@@ -96,9 +96,21 @@ describe('the hollowed /workshop/models hosts the Agents page', () => {
 		cy.get(`${HOST} [data-cy="agents-folder-rename"]`).click();
 		cy.get('dialog:modal [data-cy="agents-ask-to"]').clear().type('cy-renamed{enter}');
 		cy.get(`${HOST} [data-cy="agents-folder"][data-folder="cy-renamed"]`).should('exist');
+		cy.location('search').should('contain', 'tag=cy-renamed');
+		inTheApp();
 		cy.get(`${HOST} [data-cy="agents-folder-delete"]`).click();
 		cy.get('dialog:modal [data-cy="agents-ask-cancel"]').click();
 		cy.get('dialog[open]').should('not.exist');
+		cy.get(`${HOST} [data-cy="agents-folder-delete"]`).should('have.focus');
+		row().should('exist');
+
+		// Back skips the folder's old name, and a reload shows the new one.
+		cy.go('back');
+		cy.location('search').should('not.contain', 'tag=');
+		cy.go('forward');
+		cy.location('search').should('contain', 'tag=cy-renamed');
+		cy.reload();
+		cy.get(`${HOST} [data-cy="agents-folder-head"]`, { timeout: 30000 }).should('contain', 'cy-renamed');
 		row().should('exist');
 		inTheApp();
 	});
