@@ -962,10 +962,12 @@ async def reset_persona_state(app) -> None:
             Files.delete_file_by_id(f.id)
             try:
                 if f.path:
-                    Storage.delete_file(f.path)
+                    await run_in_threadpool(Storage.delete_file, f.path)
                 # Per-file vector collection (chat-scoped). Safe to drop;
                 # KB collections use the knowledge id, not `file-{id}`.
-                VECTOR_DB_CLIENT.delete(collection_name=f"file-{f.id}")
+                await run_in_threadpool(
+                    VECTOR_DB_CLIENT.delete, collection_name=f"file-{f.id}"
+                )
             except Exception as e:
                 # Best-effort cleanup — a missing storage object or vector
                 # collection should not block the reset. Log + move on.

@@ -461,6 +461,24 @@ class Background(unittest.TestCase):
         self.assertEqual(asyncio.run(run()), ([("a", "indexing"), ("b", "indexing")], []))
         self.assertEqual((sorted(self.data["file_ids"]), self.data["pending"]), (["a", "b"], []))
 
+    def test_the_same_file_sent_twice_at_once_is_stored_once(self):
+        store = self.k.upload_file
+
+        async def slow(*a, **k):
+            await asyncio.sleep(0.02)
+            return await store(*a, **k)
+
+        async def run():
+            with mock.patch.object(self.k, "upload_file", slow):
+                both = await asyncio.gather(self.add("a"), self.add("again"), return_exceptions=True)
+            await self.settle()
+            return both
+
+        first, second = asyncio.run(run())
+        self.assertEqual((first.state, second.status_code), ("indexing", 409))
+        self.assertIn("being added", second.detail)
+        self.assertEqual((list(self.metas), self.k._ARRIVING), (["a"], set()))
+
     def test_a_reset_calls_the_job_off(self):
         async def run():
             await self.add("a")

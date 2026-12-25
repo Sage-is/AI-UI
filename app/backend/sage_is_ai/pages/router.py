@@ -1058,7 +1058,7 @@ _HOME_PAGE = (
 
 
 @router.get("/home", response_class=HTMLResponse)
-async def home_page(request: Request, user=Depends(require_page_user)) -> HTMLResponse:
+def home_page(request: Request, user=Depends(require_page_user)) -> HTMLResponse:
     heading, subheading = _HOME_PAGE
     return HTMLResponse(
         render_page(
@@ -1086,7 +1086,7 @@ _CALENDAR_PAGE = (
 
 
 @router.get("/calendar", response_class=HTMLResponse)
-async def calendar_page(
+def calendar_page(
     request: Request, month: str = "", user=Depends(require_page_user)
 ) -> HTMLResponse:
     heading, subheading = _CALENDAR_PAGE

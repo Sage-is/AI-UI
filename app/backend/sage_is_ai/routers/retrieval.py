@@ -8,10 +8,8 @@ import threading
 
 
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime
-from functools import partial
 from typing import List, Optional
 
 from fastapi import (
@@ -106,6 +104,7 @@ from sage_is_ai.utils.misc import (
     calculate_sha256_string,
 )
 from sage_is_ai.utils.auth import get_admin_user, get_verified_user
+from sage_is_ai.utils.pools import INDEX_POOL, READ_POOL, in_pool
 
 from sage_is_ai.diagnostics import EndpointUnreachable
 
@@ -1247,12 +1246,6 @@ async def update_rag_config(
 ####################################
 
 
-# Indexing runs in its own few threads. On the event loop it froze every page and
-# the health check, and Docker replaced the container (2026-10-24, 2026-12-21). In
-# the shared pool, a class's waiting uploads would starve every other sync route.
-# Its threads mostly wait for a turn; reading files is real work and has its own few.
-_INDEX_POOL = ThreadPoolExecutor(max_workers=32, thread_name_prefix="index")
-_READ_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="read")
 # Chunks embedded and saved per turn, so a restart loses one turn at most.
 _SAVE_EVERY = 8
 
@@ -1304,12 +1297,6 @@ PROGRESS: dict = {}
 _INDEXING: dict = {}
 
 
-async def _in_pool(pool, func, *args, **kwargs):
-    return await asyncio.get_running_loop().run_in_executor(
-        pool, partial(func, *args, **kwargs)
-    )
-
-
 def _still_wanted(file_id: str, digest: str, collection_name: str) -> bool:
     """Whether the file still holds this text and its collection still exists. People
     edit and delete while a long file is indexed; its next save must not undo that."""
@@ -1318,6 +1305,16 @@ def _still_wanted(file_id: str, digest: str, collection_name: str) -> bool:
         collection_name.startswith("file-")
         or Knowledges.get_knowledge_by_id(collection_name) is not None
     )
+
+
+def _drop_old_text(file_id: str, digest: str) -> None:
+    """Clear a file's own collection for a new text, unless a newer edit came first."""
+    name = f"file-{file_id}"
+    try:
+        if _still_wanted(file_id, digest, name):
+            factory.VECTOR_DB_CLIENT.delete_collection(collection_name=name)
+    except Exception as e:  # a transcript's first save has no collection yet
+        log.debug(e)
 
 
 def _is_whole(rows: list[dict]) -> bool:
@@ -1713,15 +1710,6 @@ async def process_file(
             # Update the content in the file
             # Usage: /files/{file_id}/data/content/update, /files/ (audio file upload pipeline)
 
-            try:
-                # /files/{file_id}/data/content/update
-                factory.VECTOR_DB_CLIENT.delete_collection(
-                    collection_name=f"file-{file.id}"
-                )
-            except:  # noqa: E722
-                # Audio file upload pipeline
-                pass
-
             docs = [
                 Document(
                     page_content=form_data.content.replace("<br/>", "\n"),
@@ -1740,8 +1728,8 @@ async def process_file(
             # Check if the file has already been processed and save the content
             # Usage: /knowledge/{id}/file/add, /knowledge/{id}/file/update
 
-            result = await _in_pool(
-                _READ_POOL,
+            result = await in_pool(
+                READ_POOL,
                 factory.VECTOR_DB_CLIENT.query,
                 collection_name=f"file-{file.id}",
                 filter={"file_id": file.id},
@@ -1785,7 +1773,6 @@ async def process_file(
             # Usage: /files/
             file_path = file.path
             if file_path:
-                file_path = Storage.get_file(file_path)
                 loader = Loader(
                     engine=request.app.state.config.CONTENT_EXTRACTION_ENGINE,
                     DATALAB_MARKER_API_KEY=request.app.state.config.DATALAB_MARKER_API_KEY,
@@ -1814,12 +1801,13 @@ async def process_file(
                     DOCUMENT_INTELLIGENCE_KEY=request.app.state.config.DOCUMENT_INTELLIGENCE_KEY,
                     MISTRAL_OCR_API_KEY=request.app.state.config.MISTRAL_OCR_API_KEY,
                 )
-                docs = await _in_pool(
-                    _READ_POOL,
-                    loader.load,
-                    file.filename,
-                    file.meta.get("content_type"),
-                    file_path,
+                docs = await in_pool(
+                    READ_POOL,
+                    lambda: loader.load(
+                        file.filename,
+                        file.meta.get("content_type"),
+                        Storage.get_file(file_path),
+                    ),
                 )
 
                 docs = [
@@ -1897,10 +1885,15 @@ async def process_file(
         hash = calculate_sha256_string(text_content)
         Files.update_file_hash_by_id(file.id, hash)
 
+        # After the new text is stored: waiting any earlier would let two quick
+        # edits store theirs in the wrong order.
+        if form_data.content:
+            await in_pool(READ_POOL, _drop_old_text, file.id, hash)
+
         if not request.app.state.config.BYPASS_EMBEDDING_AND_RETRIEVAL:
             try:
-                result = await _in_pool(
-                    _INDEX_POOL,
+                result = await in_pool(
+                    INDEX_POOL,
                     save_docs_to_vector_db,
                     request,
                     docs=docs,
@@ -2321,7 +2314,7 @@ def reset_upload_dir(user=Depends(get_admin_user)) -> bool:
 if ENV == "dev":
 
     @router.get("/ef/{text}")
-    async def get_embeddings(request: Request, text: Optional[str] = "Hello World!"):
+    def get_embeddings(request: Request, text: Optional[str] = "Hello World!"):
         return {
             "result": request.app.state.EMBEDDING_FUNCTION(
                 text, prefix=RAG_EMBEDDING_QUERY_PREFIX

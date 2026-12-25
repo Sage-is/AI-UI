@@ -10,6 +10,7 @@ import requests
 from urllib.parse import quote
 
 from fastapi import Depends, HTTPException, Request, APIRouter
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
@@ -274,13 +275,16 @@ async def update_config(
 
 @router.post("/audio/speech")
 async def speech(request: Request, user=Depends(get_verified_user)):
+    return await run_in_threadpool(_speech, request, await request.body(), user)
+
+
+def _speech(request: Request, body: bytes, user) -> FileResponse:
     idx = None
     try:
         idx = request.app.state.config.OPENAI_API_BASE_URLS.index(
             "https://api.openai.com/v1"
         )
 
-        body = await request.body()
         name = hashlib.sha256(body).hexdigest()
 
         SPEECH_CACHE_DIR = CACHE_DIR / "audio" / "speech"

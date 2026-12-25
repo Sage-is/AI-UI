@@ -1,4 +1,5 @@
 from typing import List, Optional
+from contextlib import contextmanager
 from pydantic import BaseModel
 from fastapi import (
     APIRouter,
@@ -10,6 +11,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.concurrency import run_in_threadpool
 import asyncio
 import hashlib
 import logging
@@ -431,6 +433,26 @@ def _refuse_twin(knowledge, sha256: str) -> None:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=words)
 
 
+# (knowledge base, sha256) of the uploads being stored now.
+_ARRIVING: set[tuple[str, str]] = set()
+
+
+@contextmanager
+def _arriving(id: str, sha256: str):
+    """Storing a file takes a while, and only then is it on a list `_refuse_twin` reads."""
+    key = (id, sha256)
+    if key in _ARRIVING:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=ERROR_MESSAGES.FILE_COMING_TO_KNOWLEDGE,
+        )
+    _ARRIVING.add(key)
+    try:
+        yield
+    finally:
+        _ARRIVING.discard(key)
+
+
 async def _index_job(request: Request, id: str, file_id: str, user) -> None:
     def expected():
         """Removing the file or resetting the knowledge base calls the job off."""
@@ -449,8 +471,10 @@ async def _index_job(request: Request, id: str, file_id: str, user) -> None:
             form = ProcessFileForm(file_id=file_id, collection_name=id)
             await process_file(request, form, user=user)
             if not _edit_lists(id, add=file_id, if_pending=True):
-                factory.VECTOR_DB_CLIENT.delete(
-                    collection_name=id, filter={"file_id": file_id}
+                await run_in_threadpool(
+                    factory.VECTOR_DB_CLIENT.delete,
+                    collection_name=id,
+                    filter={"file_id": file_id},
                 )
         _JOBS.pop(file_id, None)
     except Exception as e:
@@ -520,11 +544,12 @@ async def upload_file_to_knowledge(
     sha256 = digest.hexdigest()
     file.file.seek(0)
     _refuse_twin(_knowledge_for(id, user), sha256)
-    item = await upload_file(
-        request, file, metadata=metadata, process=False, user=user
-    )
-    Files.update_file_metadata_by_id(item.id, {"sha256": sha256})
-    _edit_lists(id, wait=item.id)
+    with _arriving(id, sha256):
+        item = await upload_file(
+            request, file, metadata=metadata, process=False, user=user
+        )
+        Files.update_file_metadata_by_id(item.id, {"sha256": sha256})
+        _edit_lists(id, wait=item.id)
     _start_job(request, id, item.id, user)
     return IndexingFile(id=item.id, name=item.filename, state="indexing")
 
@@ -655,8 +680,10 @@ async def update_file_from_knowledge_by_id(
         )
 
     # Remove content from the vector database
-    factory.VECTOR_DB_CLIENT.delete(
-        collection_name=knowledge.id, filter={"file_id": form_data.file_id}
+    await run_in_threadpool(
+        factory.VECTOR_DB_CLIENT.delete,
+        collection_name=knowledge.id,
+        filter={"file_id": form_data.file_id},
     )
 
     # Add content to the vector database
@@ -822,13 +849,16 @@ async def delete_knowledge_by_id(id: str, user=Depends(get_verified_user)):
                 )
                 Models.update_model_by_id(model.id, model_form)
 
+    # The record first: a file being indexed into it saves nothing more.
+    result = Knowledges.delete_knowledge_by_id(id=id)
     # Clean up vector DB
     try:
-        factory.VECTOR_DB_CLIENT.delete_collection(collection_name=id)
+        await run_in_threadpool(
+            factory.VECTOR_DB_CLIENT.delete_collection, collection_name=id
+        )
     except Exception as e:
         log.debug(e)
         pass
-    result = Knowledges.delete_knowledge_by_id(id=id)
     return result
 
 
@@ -857,13 +887,15 @@ async def reset_knowledge_by_id(id: str, user=Depends(get_verified_user)):
             detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
         )
 
+    # The lists first: a job that ends meanwhile finds its file gone and removes its rows.
+    knowledge = Knowledges.update_knowledge_data_by_id(id=id, data={"file_ids": []})
     try:
-        factory.VECTOR_DB_CLIENT.delete_collection(collection_name=id)
+        await run_in_threadpool(
+            factory.VECTOR_DB_CLIENT.delete_collection, collection_name=id
+        )
     except Exception as e:
         log.debug(e)
         pass
-
-    knowledge = Knowledges.update_knowledge_data_by_id(id=id, data={"file_ids": []})
 
     return knowledge
 

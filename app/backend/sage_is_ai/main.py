@@ -2260,7 +2260,7 @@ PWA_SCREENSHOT_LABEL = (
 
 
 @app.get("/manifest.json")
-async def get_manifest_json():
+def get_manifest_json():
     if app.state.EXTERNAL_PWA_MANIFEST_URL:
         return requests.get(app.state.EXTERNAL_PWA_MANIFEST_URL, timeout=10).json()
     else:
