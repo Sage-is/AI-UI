@@ -178,14 +178,22 @@ def get_function_module_from_cache(request, function_id, load_from_db=True):
     return function_module, function_type, frontmatter
 
 
+# Installed since the start, by the boot run or a save: the first chat that uses a
+# function loads it on the event loop, and must not run the installer again there.
+_INSTALLED: set[str] = set()
+
+
 def install_frontmatter_requirements(requirements: str):
     if requirements:
         try:
             req_list = [req.strip() for req in requirements.split(",")]
+            if _INSTALLED.issuperset(req_list):
+                return
             log.info(f"Installing requirements: {' '.join(req_list)}")
             subprocess.check_call(
                 system_install_cmd(req_list, PIP_OPTIONS, PIP_PACKAGE_INDEX_OPTIONS)
             )
+            _INSTALLED.update(req_list)
         except Exception as e:
             log.error(f"Error installing packages: {' '.join(req_list)}")
             raise e

@@ -545,7 +545,9 @@ async def image_generations(
 
             for image in res["data"]:
                 if image_url := image.get("url", None):
-                    image_data, content_type = load_url_image_data(image_url, headers)
+                    image_data, content_type = await asyncio.to_thread(
+                        load_url_image_data, image_url, headers
+                    )
                 else:
                     image_data, content_type = load_b64_image_data(image["b64_json"])
 
@@ -632,7 +634,9 @@ async def image_generations(
                         "Authorization": f"Bearer {request.app.state.config.COMFYUI_API_KEY}"
                     }
 
-                image_data, content_type = load_url_image_data(image["url"], headers)
+                image_data, content_type = await asyncio.to_thread(
+                    load_url_image_data, image["url"], headers
+                )
                 url = await upload_image(
                     request,
                     image_data,
@@ -647,7 +651,7 @@ async def image_generations(
             or request.app.state.config.IMAGE_GENERATION_ENGINE == ""
         ):
             if form_data.model:
-                set_image_model(request, form_data.model)
+                await asyncio.to_thread(set_image_model, request, form_data.model)
 
             data = {
                 "prompt": form_data.prompt,

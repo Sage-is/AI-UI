@@ -37,6 +37,7 @@ from sage_is_ai.env import (
     SRC_LOG_LEVELS,
 )
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, JSONResponse
 from sage_is_ai.config import (
     OPENID_PROVIDER_URL,
@@ -347,6 +348,7 @@ async def ldap_auth(request: Request, response: Response, form_data: LdapForm):
             host=LDAP_SERVER_HOST,
             port=LDAP_SERVER_PORT,
             get_info=NONE,
+            connect_timeout=30,
             use_ssl=LDAP_USE_TLS,
             tls=tls,
         )
@@ -357,7 +359,7 @@ async def ldap_auth(request: Request, response: Response, form_data: LdapForm):
             auto_bind="NONE",
             authentication="SIMPLE" if LDAP_APP_DN else "ANONYMOUS",
         )
-        if not connection_app.bind():
+        if not await run_in_threadpool(connection_app.bind):
             raise HTTPException(400, detail="Application account bind failed")
 
         ENABLE_LDAP_GROUP_MANAGEMENT = (
@@ -380,7 +382,8 @@ async def ldap_auth(request: Request, response: Response, form_data: LdapForm):
 
         log.info(f"LDAP search attributes: {search_attributes}")
 
-        search_success = connection_app.search(
+        search_success = await run_in_threadpool(
+            connection_app.search,
             search_base=LDAP_SEARCH_BASE,
             search_filter=f"(&({LDAP_ATTRIBUTE_FOR_USERNAME}={escape_filter_chars(form_data.user.lower())}){LDAP_SEARCH_FILTERS})",
             attributes=search_attributes,
@@ -477,7 +480,7 @@ async def ldap_auth(request: Request, response: Response, form_data: LdapForm):
                 auto_bind="NONE",
                 authentication="SIMPLE",
             )
-            if not connection_user.bind():
+            if not await run_in_threadpool(connection_user.bind):
                 raise HTTPException(400, "Authentication failed.")
 
             user = Users.get_user_by_email(email)
@@ -626,7 +629,10 @@ async def signin(request: Request, response: Response, form_data: SigninForm):
 
             user = Auths.authenticate_user(admin_email.lower(), admin_password)
     else:
-        user = Auths.authenticate_user(form_data.email.lower(), form_data.password)
+        # bcrypt takes about 270 ms on purpose, and a class signs in together.
+        user = await run_in_threadpool(
+            Auths.authenticate_user, form_data.email.lower(), form_data.password
+        )
 
     if user:
         token, expires_at = create_session_token(
@@ -750,8 +756,12 @@ async def signup(request: Request, response: Response, form_data: SignupForm):
                 secure=WEBUI_AUTH_COOKIE_SECURE,
             )
 
+            if user_count == 0:
+                # Disable signup after the first user is created
+                request.app.state.config.ENABLE_SIGNUP = False
+
             if request.app.state.config.WEBHOOK_URL:
-                post_webhook(
+                await post_webhook(
                     request.app.state.WEBUI_NAME,
                     request.app.state.config.WEBHOOK_URL,
                     WEBHOOK_MESSAGES.USER_SIGNUP(user.name),
@@ -765,10 +775,6 @@ async def signup(request: Request, response: Response, form_data: SignupForm):
             user_permissions = get_permissions(
                 user.id, request.app.state.config.USER_PERMISSIONS
             )
-
-            if user_count == 0:
-                # Disable signup after the first user is created
-                request.app.state.config.ENABLE_SIGNUP = False
 
             return {
                 "token": token,
@@ -1189,17 +1195,23 @@ async def send_magic_link_login(request: Request, form_data: MagicLinkSendForm):
         msg.attach(MIMEText(text, "plain"))
         msg.attach(MIMEText(html, "html"))
 
-        port = int(MAGIC_LINK_SMTP_PORT.value)
-        if port == 465:
-            server = smtplib.SMTP_SSL(MAGIC_LINK_SMTP_HOST.value, port)
-        else:
-            server = smtplib.SMTP(MAGIC_LINK_SMTP_HOST.value, port)
-            server.starttls()
+        def send():
+            port = int(MAGIC_LINK_SMTP_PORT.value)
+            host = MAGIC_LINK_SMTP_HOST.value
+            if port == 465:
+                server = smtplib.SMTP_SSL(host, port, timeout=30)
+            else:
+                server = smtplib.SMTP(host, port, timeout=30)
+                server.starttls()
 
-        if MAGIC_LINK_SMTP_USER.value:
-            server.login(MAGIC_LINK_SMTP_USER.value, MAGIC_LINK_SMTP_PASSWORD.value)
-        server.sendmail(MAGIC_LINK_SMTP_FROM.value, user.email, msg.as_string())
-        server.quit()
+            if MAGIC_LINK_SMTP_USER.value:
+                server.login(
+                    MAGIC_LINK_SMTP_USER.value, MAGIC_LINK_SMTP_PASSWORD.value
+                )
+            server.sendmail(MAGIC_LINK_SMTP_FROM.value, user.email, msg.as_string())
+            server.quit()
+
+        await run_in_threadpool(send)
     except Exception as e:
         log.error(f"Failed to send magic link email: {e}")
         raise HTTPException(

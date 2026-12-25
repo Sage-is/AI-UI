@@ -791,7 +791,7 @@ def persist_message(metadata, payload):
     )
 
 
-def notify_webhook_if_offline(request, user, metadata, title, content):
+async def notify_webhook_if_offline(request, user, metadata, title, content):
     """Send a webhook notification if the user has no active session.
 
     `content` is whatever the caller shows the user — the streaming path
@@ -800,7 +800,7 @@ def notify_webhook_if_offline(request, user, metadata, title, content):
     if not get_active_status_by_user_id(user.id):
         webhook_url = Users.get_user_webhook_url_by_id(user.id)
         if webhook_url:
-            post_webhook(
+            await post_webhook(
                 request.app.state.WEBUI_NAME,
                 webhook_url,
                 f"{title} - {request.app.state.config.WEBUI_URL}/c/{metadata['chat_id']}\n\n{content}",
@@ -1732,7 +1732,7 @@ async def process_chat_response(
                         },
                     )
 
-                    notify_webhook_if_offline(request, user, metadata, title, content)
+                    await notify_webhook_if_offline(request, user, metadata, title, content)
 
                     await background_tasks_handler()
 
@@ -2364,7 +2364,7 @@ async def process_chat_response(
                     )
 
                 # The raw accumulator, not the serialized blocks — deliberate.
-                notify_webhook_if_offline(request, user, metadata, title, content)
+                await notify_webhook_if_offline(request, user, metadata, title, content)
 
                 await emit_completion(event_emitter, data)
 

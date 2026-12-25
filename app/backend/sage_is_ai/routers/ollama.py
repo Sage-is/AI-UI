@@ -32,6 +32,7 @@ from fastapi import (
     UploadFile,
     APIRouter,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, validator
 from starlette.background import BackgroundTask
@@ -47,6 +48,7 @@ from sage_is_ai.utils.payload import (
     apply_model_system_prompt_to_body,
 )
 from sage_is_ai.utils.auth import get_admin_user, get_verified_user
+from sage_is_ai.utils.pools import INDEX_POOL, in_pool
 from sage_is_ai.utils.access_control import has_access, is_restricted
 
 from sage_is_ai.diagnostics import (
@@ -226,6 +228,9 @@ def get_api_key(idx, url, configs):
 # API routes
 #
 ##########################################
+
+# A request made in a thread must end, or a server that never answers keeps the thread.
+THREAD_TIMEOUT = AIOHTTP_CLIENT_TIMEOUT or 300
 
 router = APIRouter()
 
@@ -504,9 +509,11 @@ async def get_ollama_tags(
 
         r = None
         try:
-            r = requests.request(
+            r = await run_in_threadpool(
+                requests.request,
                 method="GET",
                 url=f"{url}/api/tags",
+                timeout=AIOHTTP_CLIENT_TIMEOUT_MODEL_LIST,
                 headers={
                     **({"Authorization": f"Bearer {key}"} if key else {}),
                     **(
@@ -658,7 +665,12 @@ async def get_ollama_versions(request: Request, url_idx: Optional[int] = None):
 
             r = None
             try:
-                r = requests.request(method="GET", url=f"{url}/api/version")
+                r = await run_in_threadpool(
+                    requests.request,
+                    method="GET",
+                    url=f"{url}/api/version",
+                    timeout=AIOHTTP_CLIENT_TIMEOUT_MODEL_LIST,
+                )
                 r.raise_for_status()
 
                 return r.json()
@@ -1008,7 +1020,8 @@ async def show_model_info(
     key = get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS)
 
     try:
-        r = requests.request(
+        r = await run_in_threadpool(
+            requests.request,
             method="POST",
             url=f"{url}/api/show",
             headers={
@@ -1026,6 +1039,7 @@ async def show_model_info(
                 ),
             },
             data=json.dumps(form_data).encode(),
+            timeout=THREAD_TIMEOUT,
         )
         r.raise_for_status()
 
@@ -1095,7 +1109,9 @@ async def embed(
         form_data.model = form_data.model.replace(f"{prefix_id}.", "")
 
     try:
-        r = requests.request(
+        r = await in_pool(
+            INDEX_POOL,
+            requests.request,
             method="POST",
             url=f"{url}/api/embed",
             headers={
@@ -1113,6 +1129,7 @@ async def embed(
                 ),
             },
             data=form_data.model_dump_json(exclude_none=True).encode(),
+            timeout=THREAD_TIMEOUT,
         )
         r.raise_for_status()
 
@@ -1182,7 +1199,9 @@ async def embeddings(
         form_data.model = form_data.model.replace(f"{prefix_id}.", "")
 
     try:
-        r = requests.request(
+        r = await in_pool(
+            INDEX_POOL,
+            requests.request,
             method="POST",
             url=f"{url}/api/embeddings",
             headers={
@@ -1200,6 +1219,7 @@ async def embeddings(
                 ),
             },
             data=form_data.model_dump_json(exclude_none=True).encode(),
+            timeout=THREAD_TIMEOUT,
         )
         r.raise_for_status()
 
@@ -1637,7 +1657,12 @@ async def get_openai_models(
     else:
         url = request.app.state.config.OLLAMA_BASE_URLS[url_idx]
         try:
-            r = requests.request(method="GET", url=f"{url}/api/tags")
+            r = await run_in_threadpool(
+                requests.request,
+                method="GET",
+                url=f"{url}/api/tags",
+                timeout=AIOHTTP_CLIENT_TIMEOUT_MODEL_LIST,
+            )
             r.raise_for_status()
 
             model_list = r.json()

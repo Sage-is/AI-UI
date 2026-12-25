@@ -71,11 +71,14 @@ class MemoriesTable:
     ) -> Optional[MemoryModel]:
         with get_db() as db:
             try:
-                db.query(Memory).filter_by(id=id, user_id=user_id).update(
-                    {"content": content, "updated_at": int(time.time())}
+                changed = (
+                    db.query(Memory)
+                    .filter_by(id=id, user_id=user_id)
+                    .update({"content": content, "updated_at": int(time.time())})
                 )
                 db.commit()
-                return self.get_memory_by_id(id)
+                # No row of theirs: never answer with somebody else's memory.
+                return self.get_memory_by_id(id) if changed else None
             except Exception:
                 return None
 
