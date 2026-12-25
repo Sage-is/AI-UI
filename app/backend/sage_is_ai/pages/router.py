@@ -96,6 +96,7 @@ from sage_is_ai.pages.agents_panel import (
     AgentVerb,
     AgentView,
     FolderVerb,
+    ModelVerb,
     avatar_bytes,
     export_agents,
     import_agents,
@@ -104,7 +105,9 @@ from sage_is_ai.pages.agents_panel import (
     # with one name in one module is how the wrong one gets called.
     run_action as run_agent_action,
     run_folder_action,
+    run_model_action,
 )
+from sage_is_ai.utils.gone_models import Effort
 from sage_is_ai.pages.prompts_panel import (
     PromptVerb,
     export_prompts,
@@ -727,6 +730,27 @@ async def agents_folder_action(
         request,
         "workshop/agents",
         await run_folder_action(request, user, verb, to=to, sure=sure, was=was, **place),
+    )
+
+
+@router.post("/workshop/agents/models/{verb}", response_class=HTMLResponse)
+async def agents_model_action(
+    verb: ModelVerb,
+    request: Request,
+    to: str = Form(""),
+    effort: Effort = Form(""),
+    sure: bool = Form(False),
+    was: str = Form(""),
+    place: dict = Depends(_agents_place),
+    user=Depends(require_agents_reader),
+) -> HTMLResponse:
+    """For agents whose model is gone: name the replacement, move them now, undo."""
+    return _whole_page(
+        request,
+        "workshop/agents",
+        await run_model_action(
+            request, user, verb, to=to, effort=effort, sure=sure, was=was, **place
+        ),
     )
 
 

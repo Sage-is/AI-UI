@@ -444,7 +444,7 @@ from sage_is_ai.utils.chat_guards import refuse_foreign_chat
 from sage_is_ai.utils.misc import get_available_models
 from sage_is_ai.utils.task import resolve_task_model_id
 from sage_is_ai.privacy import insist
-from sage_is_ai.utils import embed as embed_contract
+from sage_is_ai.utils import embed as embed_contract, gone_models
 from sage_is_ai.env import ENABLE_EMBED
 
 from sage_is_ai.utils.auth import (
@@ -632,6 +632,25 @@ async def periodic_try_sage_reset(app):
             log.exception("try_sage.reset.error")
 
 
+def internal_request(app: FastAPI) -> Request:
+    """A request nobody sent, for what the box does by itself. It names no person."""
+    return Request(
+        {
+            "type": "http",
+            "asgi.version": "3.0",
+            "asgi.spec_version": "2.0",
+            "method": "GET",
+            "path": "/internal",
+            "query_string": b"",
+            "headers": Headers({}).raw,
+            "client": ("127.0.0.1", 12345),
+            "server": ("127.0.0.1", 80),
+            "scheme": "http",
+            "app": app,
+        }
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.instance_id = INSTANCE_ID
@@ -724,25 +743,12 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(periodic_try_sage_reset(app))
 
     if app.state.config.ENABLE_BASE_MODELS_CACHE:
-        await get_all_models(
-            Request(
-                # Creating a mock request object to pass to get_all_models
-                {
-                    "type": "http",
-                    "asgi.version": "3.0",
-                    "asgi.spec_version": "2.0",
-                    "method": "GET",
-                    "path": "/internal",
-                    "query_string": b"",
-                    "headers": Headers({}).raw,
-                    "client": ("127.0.0.1", 12345),
-                    "server": ("127.0.0.1", 80),
-                    "scheme": "http",
-                    "app": app,
-                }
-            ),
-            None,
-        )
+        await get_all_models(internal_request(app), None)
+
+    # Agents whose model is gone. Its first look waits until the box is up.
+    app.state.gone_models_watch = asyncio.create_task(
+        gone_models.keep_watch(internal_request(app))
+    )
 
     # Initialize Bridge Manager
     if app.state.config.ENABLE_BRIDGES:
@@ -773,6 +779,8 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(ensure_try_sage_vector_backend(app))
 
     yield
+
+    app.state.gone_models_watch.cancel()
 
     if loop_watch:
         loop_watch.stop()

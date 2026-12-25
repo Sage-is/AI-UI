@@ -62,6 +62,9 @@ named, a delete nobody confirmed, a rename onto a folder that exists: each is th
 same POST as the change itself, less the part that settles it, and the server
 answers with the page and one `<dialog open>` that asks for that part. So no address
 and no missed script can skip the question, and its counts are the server's own.
+
+AN AGENT WHOSE MODEL IS GONE says so on its card. What is gone, and what may move,
+is `utils/gone_models.py`'s alone; this page puts it in words.
 """
 
 from __future__ import annotations
@@ -77,6 +80,7 @@ from urllib.parse import quote
 from fastapi import HTTPException, Request, status
 from pydantic import TypeAdapter, ValidationError
 
+from sage_is_ai.config import AGENT_REPLACEMENT
 from sage_is_ai.env import ENABLE_EMBED
 from sage_is_ai.pages.agent_folders import (
     clean,
@@ -89,14 +93,17 @@ from sage_is_ai.pages.agent_folders import (
 )
 from sage_is_ai.pages.i18n import lang_query, translator
 from sage_is_ai.pages.templates import render
+from sage_is_ai.utils import gone_models
 
 __all__ = [
     "AgentVerb",
     "AgentView",
     "FolderVerb",
+    "ModelVerb",
     "render_agents",
     "run_action",
     "run_folder_action",
+    "run_model_action",
     "export_agents",
     "import_agents",
     "avatar_bytes",
@@ -248,15 +255,21 @@ PAGE_SIZE = 24
 AgentVerb = Literal[
     "toggle", "clone", "delete",
     "archive", "restore", "star", "unstar", "team", "unteam",
-    "label", "unlabel", "move",
+    "label", "unlabel", "move", "putback",
 ]  # fmt: skip
 
 # What can be done to the open folder. Undo is here for one agent's label too: they
 # all write tags, so one undo puts tags back.
 FolderVerb = Literal["rename", "delete", "undo"]
 
+# What an admin does about models that are gone: name the replacement, move the agents
+# now, and undo that move.
+ModelVerb = Literal["name", "move", "undo"]
+
 # What Undo sends back: each agent's tags before and after the change it undoes.
 _WAS = TypeAdapter(dict[str, tuple[list[str], list[str]]])
+# And for a move to another model: when each agent moved.
+_MOVED = TypeAdapter(dict[str, int])
 
 _UNDO = {
     "archive": "restore",
@@ -268,7 +281,8 @@ _UNDO = {
 }
 
 # Archived is the old Hide: the same `meta.hidden` the chat's picker leaves out.
-AgentView = Literal["favorites", "all", "archived"]
+# `lost` has no chip of its own: the line about models that are gone leads there.
+AgentView = Literal["favorites", "all", "archived", "lost"]
 
 
 def _check_verbs(handlers: dict) -> None:
@@ -335,13 +349,14 @@ async def render_agents(
     was_in: str = "",
     moved: bool = False,
     ask: tuple[str, str] = ("", ""),
+    question: dict | None = None,
 ) -> str:
     """Build the context; `templates/agents.html` decides how it looks.
 
     `was` is what an Undo of tags sends back, and `was_in` the folder it returns to
     when the change took the reader out of it. `moved` has the address bar follow, for
     an action that may land them elsewhere. `ask` is a question to put, and what it is
-    about."""
+    about; `question` is one already in words."""
     _ = translator(request)
     lang = lang_query(request)
     locale = lang.split("=", 1)[1]
@@ -351,6 +366,12 @@ async def render_agents(
     chat_only_ids = {m.id for m in chat_only}
     stars = set(_ui(user).get("pinnedModels") or [])
     on_sites = _site_agents()
+    watch = gone_models.last_look()
+    about_models = {
+        m.id: said
+        for m in models
+        if _can_edit(user, m) and (said := _about_its_model(_, request, m, watch, user))
+    }
 
     # Every view is filtered the same way, so each count is what its view shows.
     needle = query.strip().lower()
@@ -362,6 +383,8 @@ async def render_agents(
         owner = (m.user and m.user.name) or ""
         if needle and needle not in f"{m.name} {m.id} {description} {owner}".lower():
             continue
+        if m.id in about_models:
+            lists["lost"].append(m)
         if getattr(meta, "hidden", False):
             lists["archived"].append(m)
             continue
@@ -400,6 +423,7 @@ async def render_agents(
                 # Its editors' business, not every reader's.
                 "on_site": m.id in on_sites and m.id not in chat_only_ids,
                 "can_edit": _can_edit(user, m),
+                "model": about_models.get(m.id),
                 "edit_url": f"/workshop/models/edit?id={quote(m.id, safe='')}",
                 "open_url": f"/?models={quote(m.id, safe='')}",
                 "toggle_label": _("Disable") if m.is_active else _("Enable"),
@@ -455,7 +479,12 @@ async def render_agents(
         undo_url=undo and f"{base}/{undo}{undo_state}",
         undo_label=_("Undo"),
         was=json.dumps(was) if was else "",
-        ask=_question(_, *ask, user=user, seen=seen, folders=folders, tag=tag),
+        ask=question
+        or _question(_, *ask, user=user, seen=seen, folders=folders, tag=tag),
+        replacement=_about_replacement(_, watch, about_models, url)
+        if user.role == "admin"
+        else None,
+        putback_label=_("Put back"),
         state=state,
         address=f"{base}{state}" if moved else "",
         query=query,
@@ -495,6 +524,7 @@ async def render_agents(
             "archived": _(
                 "Out of every list for everyone. Chats and websites that use these agents keep working."
             ),
+            "lost": _("Agents whose model is gone or missing, and agents that moved."),
         }.get(view, ""),
         team_favorite_label=_("Team favorite"),
         disabled_label=_("Disabled"),
@@ -563,8 +593,82 @@ async def render_agents(
         else {
             "favorites": _("No favorites yet. Press the star on an agent."),
             "archived": _("Nothing is archived."),
+            "lost": _("Every agent has its model."),
         }.get(view, _("No agents yet.")),
     )
+
+
+def _about_its_model(_, request, agent, watch, user) -> dict | None:
+    """What an agent's card says about its model, for those who may edit it: that it is
+    gone and what happens next, or that the agent moved. Nothing when all is well."""
+    note = gone_models.past(agent)
+    if gone_models.is_lost(agent, watch):
+        gone = gone_models.state_of(agent, watch) == "gone"
+        # What holds it back for good comes first, then what the timer waits for.
+        why = gone_models.why_it_stays(
+            request, agent, watch, by_admin=True
+        ) or gone_models.why_it_stays(request, agent, watch)
+        return {
+            "lost": True,
+            "title": _("Its model is gone") if gone else _("Its model is missing"),
+            "name": agent.base_model_id,
+            "note": _(why) if why else _("It moves at the next check."),
+        }
+    if not note or note.undone:
+        return None
+    names = {"new": note.now.model, "old": note.was.model}
+    back = watch.state(note.was.model) == "here"
+    return {
+        "lost": False,
+        "title": _("Moved to {{new}}, because {{old}} is gone", names),
+        "note": _("{{old}} is back.", names) if back else "",
+        "put_back": back and user.role == "admin",
+    }
+
+
+def _about_replacement(_, watch, about_models, url) -> dict:
+    """The admins' line: how many agents lost their model, where they go, and what can
+    be done about it."""
+    lost = sum(said["lost"] for said in about_models.values())
+    moved = len(about_models) - lost
+    counts = []
+    if lost:
+        counts.append(
+            _("Agents whose model is gone or missing: {{count}}.", {"count": lost})
+        )
+    if moved:
+        counts.append(_("Moved to another model: {{count}}.", {"count": moved}))
+    effort = watch.replacement.get("reasoning_effort")
+    if not watch.to:
+        to = _("No replacement is named, so nothing moves.")
+    elif watch.state(watch.to) != "here":
+        to = _(
+            "{{model}} is the replacement and is not offered now, so nothing moves.",
+            {"model": watch.to},
+        )
+    elif effort:
+        to = _(
+            "When a model is gone, its agents move to {{model}}, thinking: {{effort}}.",
+            {"model": watch.to, "effort": effort},
+        )
+    else:
+        to = _(
+            "When a model is gone, its agents move to {{model}}.", {"model": watch.to}
+        )
+    return {
+        "heading": _("Agents whose model is gone"),
+        "counts": " ".join(counts),
+        "to": to,
+        # What needs an admin now, against what is only good to know.
+        "warns": bool(lost or (watch.to and watch.state(watch.to) != "here")),
+        "show_url": url(view="lost", tag="", q="") if counts else "",
+        "show_label": _("Show them"),
+        "can_move": bool(lost and watch.to),
+        "move_label": _("Move them now"),
+        "name_label": _("Change the replacement")
+        if watch.to
+        else _("Name a replacement"),
+    }
 
 
 def _reach(user, models, folder: str) -> tuple[list, int]:
@@ -738,10 +842,7 @@ async def run_action(
     async def _team(on: bool, said: str) -> str:
         # The API handler drops the flag from anyone else's save without a word;
         # a person who asked for it by name is told.
-        if user.role != "admin":
-            raise HTTPException(
-                status.HTTP_403_FORBIDDEN, ERROR_MESSAGES.ACCESS_PROHIBITED
-            )
+        _admins_only(user)
         return await _mark("team_favorite", on, said)
 
     async def _star(on: bool, said: str) -> str:
@@ -826,6 +927,14 @@ async def run_action(
             "{{name}} moved to {{folder}}.",
         )
 
+    async def _put_back():
+        agent = await _find(user, agent_id)
+        _admins_only(user)
+        watch = await gone_models.check(request)
+        if not await gone_models.put_back(request, {agent_id: None}, watch):
+            return _("{{name}} stays: its old model is not offered now, or the agent was changed since.", {"name": agent.name})
+        return _("{{name}} has its old model again.", {"name": agent.name})
+
     # A table, not a chain. The previous version ended in a bare `else: # clone`,
     # so adding a fifth verb to AGENT_VERBS would have silently CLONED the agent
     # rather than failing — a wrong mutation, not a skipped one. Looking one up
@@ -844,6 +953,7 @@ async def run_action(
         "label": _label,
         "unlabel": _unlabel,
         "move": _move,
+        "putback": _put_back,
     }
     _check_verbs(handlers)
 
@@ -944,6 +1054,159 @@ async def run_folder_action(
         moved=True,
         page=1,
     )
+
+
+async def run_model_action(
+    request: Request,
+    user,
+    verb: ModelVerb,
+    *,
+    to: str = "",
+    effort: gone_models.Effort = "",
+    sure: bool = False,
+    was: str = "",
+    **place,
+) -> str:
+    """Name the replacement, move the agents to it now, or undo that move. Admins
+    only: this changes other people's agents. Every answer rests on a look made now."""
+    _ = translator(request)
+
+    def page(message: str = "", **more):
+        return render_agents(request, user, message=message, **{**place, **more})
+
+    try:
+        _admins_only(user)
+    except HTTPException as exc:
+        return await page(str(exc.detail))
+
+    if verb == "undo":
+        try:
+            back = _MOVED.validate_json(was)
+        except ValidationError:
+            return await page(_("Nothing to undo."))
+        done = await gone_models.put_back(request, back)
+        said, kept = _("Undone."), len(back) - len(done)
+        if kept:
+            said += " " + _(
+                "Changed since, and left as they are: {{count}}.", {"count": kept}
+            )
+        return await page(said)
+
+    if verb == "name":
+        connections = await gone_models.look(request)
+        offered = gone_models.choices(connections)
+        if not sure:
+            return await page(question=_which_replacement(_, offered))
+        if to and to not in offered:
+            return await page(
+                _("{{model}} is not offered now, so nothing changed.", {"model": to}),
+                question=_which_replacement(_, offered),
+            )
+        AGENT_REPLACEMENT.change(
+            lambda _was: {"model": to, "reasoning_effort": effort if to else ""}
+        )
+        await gone_models.check(request, connections)
+        return await page(
+            _("{{model}} is the replacement now.", {"model": to})
+            if to
+            else _("No replacement is named, so nothing moves.")
+        )
+
+    watch = await gone_models.check(request)
+    # The answer has to name the model the question named: another admin may have
+    # changed it in between.
+    if not (sure and watch.to and to == watch.to):
+        plan = gone_models.plan(request, watch, by_admin=True)
+        return await page(question=_move_now(_, watch, plan))
+    done = await gone_models.move_agents(request, watch, by_admin=True)
+    left = sum(gone_models.is_lost(agent, watch) for agent in gone_models.agents())
+    said = _("Agents moved to {{model}}: {{count}}.", {"model": to, "count": len(done)})
+    if left:
+        said += " " + _("Left alone: {{count}}.", {"count": left})
+    return await page(said, undo="models/undo" if done else "", was=done)
+
+
+def _which_replacement(_, offered: list[str]) -> dict:
+    """Both parts are picked, never typed: a name nobody offers cannot be sent."""
+    now = AGENT_REPLACEMENT.fresh()
+    return {
+        "kind": "replacement",
+        "return": "agents-models-name",
+        "title": _("When a model is gone, its agents move to"),
+        "note": _(
+            "An agent moves by itself once its model has been missing for 24 hours. It keeps everything else, and its card says so."
+        ),
+        "action": "models/name",
+        "selects": [
+            {
+                "name": "to",
+                "label": _("Model"),
+                "options": [
+                    {"value": "", "label": _("None: nothing moves")},
+                    *({"value": name, "label": name} for name in offered),
+                ],
+                "value": now.get("model") or "",
+            },
+            {
+                "name": "effort",
+                "label": _("How hard it thinks"),
+                "options": [
+                    {"value": level, "label": level or _("The model decides")}
+                    for level in get_args(gone_models.Effort)
+                ],
+                "value": now.get("reasoning_effort") or "",
+            },
+        ],
+        "settled": {"sure": "1"},
+        "submit": _("Save"),
+        "cancel": _("Cancel"),
+    }
+
+
+def _move_now(_, watch, plan) -> dict:
+    """How many would move, and how many would not and why. A count sits after its
+    words, so no sentence has to agree with a number."""
+    to = {"model": watch.to}
+    facts = [_("Agents that move: {{count}}", {"count": len(plan.move)})]
+    if plan.unseen:
+        facts.append(
+            _(
+                "Of these, with a model no check ever saw, so it may have been on a connection that is gone: {{count}}",
+                {"count": plan.unseen},
+            )
+        )
+    for why, count in plan.stay.most_common():
+        facts.append(
+            _("Stay: {{count}}. {{reason}}", {"count": count, "reason": _(why)})
+        )
+    unsure = {
+        "vision": "Nobody knows whether {{model}} takes pictures. Agents that do: {{count}}",
+        "tools": "Nobody knows whether {{model}} takes tools. Agents that use some: {{count}}",
+    }
+    for ability, count in plan.not_known.items():
+        facts.append(_(unsure[ability], {**to, "count": count}))
+    return {
+        "kind": "models",
+        "return": "agents-models-move",
+        "title": _("Move agents to {{model}} now?", to)
+        if watch.to
+        else _("No replacement is named."),
+        "note": _("Each keeps everything else, and the name of its old model."),
+        "facts": facts,
+        "action": "models/move",
+        "settled": {"to": watch.to, "sure": "1"},
+        "submit": _("Move them") if plan.move else "",
+        "cancel": _("Cancel"),
+    }
+
+
+def _admins_only(user) -> None:
+    from sage_is_ai.constants import ERROR_MESSAGES
+
+    if user.role != "admin":
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, ERROR_MESSAGES.ACCESS_PROHIBITED
+        )
 
 
 def _pick(models, agent_id: str):
