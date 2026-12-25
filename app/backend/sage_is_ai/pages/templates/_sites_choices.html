@@ -1,24 +1,6 @@
 {# The choices a site form shares: its agents, who keeps a copy of each chat, its daily limit.
    A site may allow several keepers: its chats can differ, and each ticket picks one. #}
-{# The agents: chosen ones first, then the rest; a filter box (assets/filter.js) narrows a long list. #}
-{% set chosen = site.agents if site is defined else [] %}
-{% set list_id = "site-agents-" ~ (site.id if site is defined else "new") %}
-<fieldset>
-  <legend>Agents this site can use</legend>
-  {% if not agents %}
-  <p>No agent is available to websites yet. Turn one on from its Embed page first.</p>
-  {% elif agents | length > 5 %}
-  <p style="--m:0 0 .5rem"><input type="search" hidden data-filter="{{ list_id }}" data-filter-empty="{{ list_id }}-none"
-    placeholder="Search {{ agents | length }} agents" aria-label="Search agents" autocomplete="off" data-cy="sites-agents-filter" style="--w:100%"></p>
-  {% endif %}
-  <div id="{{ list_id }}">
-    {% for agent in (agents | selectattr("id", "in", chosen) | list) + (agents | rejectattr("id", "in", chosen) | list) %}
-    <p data-filter-row><label><input type="checkbox" name="agents" value="{{ agent.id }}"
-      {% if agent.id in chosen %}checked{% endif %}> {{ agent.name }} ({{ agent.kind }})</label></p>
-    {% endfor %}
-    <p id="{{ list_id }}-none" hidden style="--c:var(--muted)">No agent matches.</p>
-  </div>
-</fieldset>
+{{ looks.agent_choices(agents, site.agents if site is defined else [], "site-agents-" ~ (site.id if site is defined else "new"), "Agents this site can use") }}
 <fieldset>
   <legend>Who may keep a copy of each chat</legend>
   {% set allowed = site.transcripts if site is defined else new_keepers %}
@@ -28,5 +10,6 @@
   {% endfor %}
   <p style="--size:.8rem; --c:var(--muted); --m:0">Each chat uses one of the choices ticked here. Tick more than one when the site runs chats that need different ones. A chat that asks for a choice you haven't ticked won't open.</p>
 </fieldset>
-<p><label>Daily credit limit (0 means no limit)<br>
-  <input name="daily_cap" type="number" min="0" required value="{{ site.daily_cap if site is defined else 200000 }}"></label></p>
+<p><label>Daily credit limit<br>
+  <input name="daily_cap" type="number" min="0" required value="{{ site.daily_cap if site is defined else default_cap }}"></label><br>
+  <small style="--c:var(--muted)">0 means no limit. Leave a number here: a blank is not saved.</small></p>

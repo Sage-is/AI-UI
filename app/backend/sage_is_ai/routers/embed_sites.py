@@ -5,8 +5,9 @@ checks and the same record apply (models/sites.py). It has a key of its own, mad
 and ended on that page, which opens these five addresses and nothing else: no
 AI-UI login, no ticket, no turn. A person's `sk-` key is refused here.
 
-What needs a person stays with a person: accepting the terms, proving a domain,
-and who may keep a copy of a chat. There is no delete.
+What the key may do is checked where the change is made (models/sites.py): its own
+agents, its own highest daily limit, and only sites that programs may change. What
+needs a person stays with a person (`PERSON_ONLY`). There is no delete.
 
 Until an admin makes the first key, every address answers 404.
 """
@@ -26,9 +27,8 @@ from sage_is_ai.utils.auth import bearer_security
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/embed/v1/sites")
 
-WRONG_KEYS = embed.Window(10, 60)  # per network: past it, nothing from there is tried for a minute
+WRONG_KEYS = embed.Window(10, 60)  # per network; a right key always passes, so no one can lock a program out
 NO_KEY = "This needs a Sites key"  # the one answer to a missing, wrong or ended key
-PERSON_ONLY = ("transcripts", "terms", "proven")
 
 
 def _made(_on: None = Depends(_enabled)) -> None:
@@ -39,15 +39,13 @@ def _made(_on: None = Depends(_enabled)) -> None:
 def _program(request: Request, response: Response, _there: None = Depends(_made),
              auth: HTTPAuthorizationCredentials = Depends(bearer_security)) -> By:
     """The key that is calling, as the record names it."""
-    network = _client(request)
-    if WRONG_KEYS.count(network) >= WRONG_KEYS.limit:
-        raise HTTPException(status_code=429, detail="Too many wrong keys. Try again in a minute.")
     key = SiteKeys.verify(auth.credentials) if auth else None
     if key is None:
-        WRONG_KEYS.allow(network)
+        if not WRONG_KEYS.allow(_client(request)):
+            raise HTTPException(status_code=429, detail="Too many wrong keys. Try again in a minute.")
         raise HTTPException(status_code=401, detail=NO_KEY)
     response.headers["Cache-Control"] = "no-store"
-    return By(f"key:{key.id}", key.name)
+    return By(f"key:{key.id}", key.name, key)
 
 
 async def _body(request: Request) -> dict:
@@ -59,9 +57,6 @@ async def _body(request: Request) -> dict:
         body = None
     if not isinstance(body, dict):
         raise HTTPException(status_code=422, detail="Send one JSON object")
-    theirs = [name for name in PERSON_ONLY if name in body]
-    if theirs:
-        raise HTTPException(status_code=403, detail=f"Only a person may set this, on the Sites page: {', '.join(theirs)}")
     return body
 
 
@@ -84,10 +79,10 @@ def _found(answer):
 
 
 def _view(site: SiteModel) -> dict:
-    """A site as a program sees it. The last three are a person's to change."""
+    """A site as a program sees it: no secret, no proof words and no CRM address. The last
+    four are a person's to change."""
     return {
-        **site.model_dump(include={"id", "name", "origins", "agents", "daily_cap", "is_active", "sink_url"}),
-        "sink_secret_set": bool(site.sink_secret),
+        **site.model_dump(include={"id", "name", "origins", "agents", "daily_cap", "is_active", "programs_may_change"}),
         "transcripts": site.transcripts,
         "terms": bool(site.terms_at),
         "proven": bool(site.proven_at),

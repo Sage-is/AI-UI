@@ -384,7 +384,8 @@ class OwnPages(unittest.TestCase):
 
     POSTS = ("/pages/admin/sites/add", "/pages/admin/sites/s1/save", "/pages/admin/sites/s1/rotate",
              "/pages/admin/sites/s1/prove", "/pages/admin/sites/s1/switch", "/pages/admin/sites/s1/delete",
-             "/pages/admin/sites/keys/add", "/pages/admin/sites/keys/k1/end", "/pages/admin/agent-embed/save")
+             "/pages/admin/sites/keys/add", "/pages/admin/sites/keys/k1/end", "/pages/admin/sites/keys/k1/change",
+             "/pages/admin/agent-embed/save")
 
     def setUp(self):
         from sage_is_ai.pages import router as pages
@@ -400,7 +401,7 @@ class OwnPages(unittest.TestCase):
                         mock.patch.object(pages, "_whole_page", return_value=HTMLResponse("done")),
                         mock.patch.multiple(pages, add_site=self.done, save_site=self.done, rotate_site=self.done,
                                             prove_site=self.done, switch_site=self.done, delete_site=self.done,
-                                            save_agent_embed=self.done, add_key=self.done, end_key=self.done)):
+                                            save_agent_embed=self.done, add_key=self.done, end_key=self.done, change_key=self.done)):
             patcher.start()
             self.addCleanup(patcher.stop)
 

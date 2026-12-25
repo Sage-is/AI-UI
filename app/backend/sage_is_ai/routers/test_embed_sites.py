@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 
 from sage_is_ai.internal.db import get_db
 from sage_is_ai.models.sites import By, SiteChanges, SiteKey, SiteKeys, Sites
+from sage_is_ai.models.models import ModelForm
 from sage_is_ai.models.users import Users
 from sage_is_ai.pages import sites_panel
 from sage_is_ai.routers import embed as embed_router
@@ -61,7 +62,8 @@ class SitesCase(EmbedCase):
         patcher = mock.patch.object(embed_sites, "WRONG_KEYS", embed.Window(100, 60))
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.key, self.token = SiteKeys.add("CRM sync", ADMIN)
+        self.key, self.token = SiteKeys.add("CRM sync", ADMIN, agents=[self.team, self.public], max_daily_cap=300_000)
+        Sites.update(self.site_id, {"programs_may_change": True})  # a person made it, and lets programs change it
         self.new_id = "new-" + uuid.uuid4().hex[:8]
 
     def call(self, method, path="", token=None, **sent):
@@ -130,14 +132,14 @@ class Door(SitesCase):
             self.assertEqual(self.client.post("/api/embed/v1/" + path, json={}, headers=key).status_code, 401, path)
         self.assertEqual(self.client.get("/api/embed/v1/session", headers=key).status_code, 401)
 
-    def test_guesses_are_limited_by_network(self):
+    def test_wrong_keys_are_limited_by_network_and_a_right_one_always_passes(self):
         with mock.patch.object(embed_sites, "WRONG_KEYS", embed.Window(3, 60)):
             for _ in range(5):
                 self.assertEqual(self.call("GET").status_code, 200)  # a right key is never counted
-            self.assertEqual([self.call("GET", token="sp_x.y").status_code for _ in range(4)], [401, 401, 401, 429])
-            self.assertEqual(self.call("GET").status_code, 429)  # past the limit nothing is tried, right or wrong
-            elsewhere = {"Authorization": "Bearer " + self.token, "X-Forwarded-For": "198.51.100.7"}
-            self.assertEqual(self.client.get(BASE, headers=elsewhere).status_code, 200)
+            self.assertEqual([self.call("GET", token="sp_x.y").status_code for _ in range(5)], [401, 401, 401, 429, 429])
+            self.assertEqual(self.call("GET").status_code, 200)  # someone else's guesses do not lock the program out
+            elsewhere = {"Authorization": "Bearer sp_x.y", "X-Forwarded-For": "198.51.100.7"}
+            self.assertEqual(self.client.get(BASE, headers=elsewhere).status_code, 401)
 
     def test_there_is_no_delete(self):
         self.assertIn(self.call("DELETE", "/" + self.site_id).status_code, (404, 405))
@@ -157,9 +159,9 @@ class Program(SitesCase):
         read = self.call("GET", "/" + self.site_id)
         self.assertEqual(read.json(), {
             "id": self.site_id, "name": "Host", "origins": [ORIGIN], "agents": [self.team, self.public], "daily_cap": 200_000,
-            "is_active": True, "sink_url": SINK, "sink_secret_set": True, "transcripts": ["host", "none"], "terms": True, "proven": True})
+            "is_active": True, "programs_may_change": True, "transcripts": ["host", "none"], "terms": True, "proven": True})
         site = Sites.get(self.site_id)
-        for hidden in (SINK_SECRET, site.secret_digest, site.proof_token, site.user_id):
+        for hidden in (SINK_SECRET, "crm.example", "sink", site.secret_digest, site.proof_token, site.user_id):
             self.assertNotIn(hidden, listed.text + read.text)
         self.assertEqual(self.call("GET", "/no-such-site").status_code, 404)
 
@@ -202,7 +204,7 @@ class Program(SitesCase):
     def test_switching_a_site_off_ends_its_open_chats(self):
         ticket = self.ticket()
         self.change(is_active=False)
-        self.change(is_active=True)
+        Sites.update(self.site_id, {"is_active": True}, by=ADMIN)
         self.assertEqual(self.client.get("/api/embed/v1/session", headers=ticket).status_code, 401)
 
     def test_a_new_secret_stops_the_old_one(self):
@@ -215,6 +217,16 @@ class Program(SitesCase):
 
 class Refusals(SitesCase):
     """What it may not do: refused by name, with nothing changed."""
+
+    def refused_change(self, status, *named, site_id=None, **fields):
+        """A change to one site only: refused by name, with nothing changed."""
+        site_id = site_id or self.site_id
+        before = (Sites.get(site_id), len(SiteChanges.recent(500)))
+        reply = self.change(site_id, **fields)
+        self.assertEqual(reply.status_code, status, (fields, reply.text))
+        for name in named:
+            self.assertIn(name, reply.json()["detail"])
+        self.assertEqual((Sites.get(site_id), len(SiteChanges.recent(500))), before)
 
     def refused(self, status, *named, **fields):
         before = (Sites.get(self.site_id), len(SiteChanges.recent(500)))
@@ -232,6 +244,83 @@ class Refusals(SitesCase):
         self.refused(403, "transcripts", transcripts=["aiui"])
         self.refused(403, "proven", "terms", terms=True, proven=True)
 
+    def test_where_the_visitors_details_go_stays_with_a_person(self):
+        self.refused(403, "sink_url", sink_url="https://elsewhere.example/intake")
+        self.refused(403, "sink_url", sink_url=None)
+        self.refused(403, "sink_secret", sink_secret=SINK_SECRET)
+
+    def test_a_key_never_sets_which_sites_programs_may_change(self):
+        self.refused(403, "programs_may_change", programs_may_change=True)
+        self.refused(403, "programs_may_change", programs_may_change=False)
+
+    def test_a_site_a_person_made_is_read_only_until_a_person_ticks_it(self):
+        by_hand = "hand-" + self.new_id
+        _, secret = Sites.create(by_hand, {"name": "By hand", "agents": [self.team]}, by=ADMIN)
+        self.assertIs(self.call("GET", "/" + by_hand).json()["programs_may_change"], False)
+        for fields in ({"name": "X"}, {"is_active": False}, {"origins": []}, {"daily_cap": 5}, {}):
+            self.refused_change(403, "programs_may_change", site_id=by_hand, **fields)
+        self.assertEqual(self.call("POST", f"/{by_hand}/secret").status_code, 403)
+        self.assertIsNotNone(Sites.verify(secret))  # a new secret is a change too
+        Sites.update(by_hand, {"programs_may_change": True}, by=ADMIN)
+        self.assertEqual(self.change(by_hand, name="X").status_code, 200)
+        self.assertEqual(self.call("POST", f"/{by_hand}/secret").status_code, 200)
+
+    def test_a_site_a_program_added_is_open_to_programs(self):
+        self.assertIs(self.add(name="Shop").json()["programs_may_change"], True)
+        _, other = SiteKeys.add("Second program", ADMIN)
+        self.assertEqual(self.call("PATCH", "/" + self.new_id, token=other, json={"name": "Y"}).status_code, 200)
+        Sites.update(self.new_id, {"programs_may_change": False}, by=ADMIN)
+        self.refused_change(403, "programs_may_change", site_id=self.new_id, name="Z")
+
+    def test_a_key_switches_a_site_off_and_never_on(self):
+        self.assertEqual(self.change(is_active=False).status_code, 200)
+        self.refused_change(403, "is_active", is_active=True)
+        for value in (True, False):
+            self.assertIn("is_active", self.add(is_active=value).json()["detail"])  # a new site starts on
+        self.assertIsNone(Sites.get(self.new_id))
+        self.assertTrue(self.add().json()["is_active"])
+
+    def test_a_key_uses_only_its_own_agents(self):
+        self.refused(403, self.other, agents=[self.team, self.other])  # set up for websites, but not this key's
+        bare, token = SiteKeys.add("Bare", ADMIN)
+        self.assertEqual(bare.agents, [])  # none until an admin ticks them
+        denied = self.call("POST", token=token, json={"id": self.new_id, "agents": [self.team]})
+        self.assertEqual(denied.status_code, 403)
+        self.assertIn(self.team, denied.json()["detail"])
+        SiteKeys.change(bare.id, agents=[self.team], max_daily_cap=10)
+        self.assertEqual(self.call("POST", token=token, json={"id": self.new_id, "agents": [self.team]}).status_code, 201)
+
+    def test_an_agent_a_person_ticked_may_stay_but_its_site_s_secret_is_out_of_reach(self):
+        Sites.update(self.site_id, {"agents": [self.team, self.other]}, by=ADMIN)
+        self.assertEqual(self.change(agents=[self.other, self.public]).status_code, 200)  # kept, not ticked
+        digest = Sites.get(self.site_id).secret_digest
+        denied = self.call("POST", f"/{self.site_id}/secret")  # the secret would open the other agent
+        self.assertEqual(denied.status_code, 403)
+        self.assertIn(self.other, denied.json()["detail"])
+        self.assertEqual(Sites.get(self.site_id).secret_digest, digest)
+        self.assertEqual(self.change(agents=[self.public]).status_code, 200)
+        self.refused_change(403, self.other, agents=[self.other])  # once off, it is not the key's to tick
+
+    def test_a_key_keeps_to_its_highest_daily_limit(self):
+        self.refused(403, "daily_cap", "300,000", daily_cap=300_001)
+        self.refused(403, "daily_cap", "no limit", daily_cap=0)
+        self.assertEqual(self.change(daily_cap=300_000).status_code, 200)
+        SiteKeys.change(self.key.id, agents=[], max_daily_cap=10)
+        self.refused(403, "daily_cap", daily_cap=11)  # the same key, held to its new limit at once
+        self.assertEqual(self.add().json()["daily_cap"], 10)  # a new site starts within it
+
+    def test_a_key_s_limits_are_checked_too(self):
+        off = agent(enabled=False)
+        for agents, cap in (([off], 5), (["nope"], 5), ([], 0), ([], -1), ([], ""), ([], 10**30), ([], True)):
+            with self.assertRaises(embed.Refused):
+                SiteKeys.add("Odd", ADMIN, agents=agents, max_daily_cap=cap)
+            with self.assertRaises(embed.Refused):
+                SiteKeys.change(self.key.id, agents=agents, max_daily_cap=cap)
+        self.assertEqual([key.name for key in SiteKeys.all()], ["CRM sync"])
+        self.assertEqual(SiteKeys.all()[0], self.key)
+        SiteKeys.end(self.key.id)
+        self.assertIsNone(SiteKeys.change(self.key.id, agents=[], max_daily_cap=5))
+
     def test_an_unknown_field_is_refused_by_name(self):
         self.refused(422, "agnets", agnets=[])
         for inside in ("terms_at", "proven_at", "proof_token", "secret_digest", "user_id", "redirect_uris"):
@@ -246,8 +335,7 @@ class Refusals(SitesCase):
     def test_a_wrong_kind_of_value_is_refused_by_name(self):
         for name, value in (("is_active", "false"), ("is_active", 0), ("daily_cap", "5"), ("daily_cap", True), ("daily_cap", -1),
                             ("daily_cap", 1.5), ("daily_cap", 10**30), ("daily_cap", None), ("origins", "https://a.example"), ("origins", [7]),
-                            ("agents", "guide"), ("agents", [None]), ("sink_url", 7), ("sink_secret", ""),
-                            ("sink_secret", None)):
+                            ("agents", "guide"), ("agents", [None])):
             self.refused(422, name, **{name: value})
         self.assertIn("name", self.change(name=" ").json()["detail"])
         self.assertIn("name", self.change(name=None).json()["detail"])
@@ -255,7 +343,6 @@ class Refusals(SitesCase):
     def test_a_bad_address_is_refused(self):
         for origin in ("https://*", "https://*.example.com", "https://a.example frame-ancestors *", "https://a.example;x", "https://a.example/page"):
             self.refused(422, "Not an origin", origins=[origin])
-        self.refused(422, "sink address", sink_url="file:///etc/passwd")
 
     def test_a_body_that_is_not_one_json_object_is_refused(self):
         for content in (b"", b"{not json", b"[]", b'"x"', b"\xff", b"[" * 100_000):
@@ -307,7 +394,7 @@ class Record(SitesCase):
     def test_a_person_s_changes_are_in_the_same_record(self):
         ada = types.SimpleNamespace(id="u-1", name="Ada Admin")
         site = Sites.get(self.site_id)
-        saved = Form(name="By hand", origins=ORIGIN, agents=site.agents, transcripts=["none"], daily_cap="7", terms="on")
+        saved = Form(name="By hand", origins=ORIGIN, agents=site.agents, transcripts=["none"], daily_cap="7", terms="on", programs_may_change="on")
         run(sites_panel.save_site(BOX, self.site_id, saved, ada))
         run(sites_panel.rotate_site(BOX, self.site_id, Form(confirm=self.site_id), ada))
         run(sites_panel.switch_site(BOX, self.site_id, Form(confirm=self.site_id, on="0"), ada))
@@ -326,12 +413,12 @@ class Record(SitesCase):
         root.setLevel(logging.DEBUG)
         try:
             secrets = [self.token.partition(".")[2], SINK_SECRET, self.add().json()["secret"].partition(".")[2]]
-            self.change(self.new_id, sink_url=SINK, sink_secret=SINK_SECRET)
+            Sites.update(self.new_id, {"sink_url": SINK, "sink_secret": SINK_SECRET}, by=ADMIN)
             secrets.append(self.call("POST", f"/{self.new_id}/secret").json()["secret"].partition(".")[2])
-            self.assertEqual(self.add(sink_secret=SINK_SECRET).status_code, 409)
+            self.assertEqual(self.change(self.new_id, sink_secret=SINK_SECRET).status_code, 403)
             busy = OperationalError("UPDATE site SET sink_secret=?", {"sink_secret": SINK_SECRET}, Exception("database is locked"))
             with mock.patch.object(type(Sites), "update", side_effect=busy):
-                failed = self.change(self.new_id, sink_secret=SINK_SECRET)
+                failed = self.change(self.new_id, name="X")
         finally:
             root.removeHandler(handler)
             root.setLevel(level)
@@ -353,13 +440,12 @@ class Record(SitesCase):
         guarded = audit.AuditLoggingMiddleware(self.app, audit_level=audit.AuditLevel.REQUEST_RESPONSE, excluded_paths=["chats"])
         with mock.patch.object(audit, "AUDIT_LOG_LEVEL", "REQUEST_RESPONSE"), \
                 mock.patch.object(guarded.audit_logger, "write", side_effect=written.append):
-            added = TestClient(guarded).post(BASE, json={"id": self.new_id, "sink_secret": SINK_SECRET},
-                                             headers={"Authorization": "Bearer " + self.token})
-        self.assertEqual(added.status_code, 201, added.text)
-        (entry,) = written
-        self.assertEqual((entry.verb, entry.response_status_code), ("POST", 201))
+            client, key = TestClient(guarded), {"Authorization": "Bearer " + self.token}
+            added = client.post(BASE, json={"id": self.new_id}, headers=key)
+            client.post(BASE, json={"id": self.new_id, "sink_secret": SINK_SECRET}, headers=key)
+        self.assertEqual([(entry.verb, entry.response_status_code) for entry in written], [("POST", 201), ("POST", 409)])
         for secret in (SINK_SECRET, added.json()["secret"], self.token):
-            self.assertNotIn(secret, str(entry))
+            self.assertNotIn(secret, str(written))
 
 
 class Page(SitesCase):
@@ -368,28 +454,83 @@ class Page(SitesCase):
     ADA = types.SimpleNamespace(id="u-1", name="Ada Admin")
 
     def test_a_key_is_shown_once_and_can_be_ended(self):
-        page = run(sites_panel.add_key(BOX, Form(name="Second program"), self.ADA))
+        page = run(sites_panel.add_key(BOX, Form(name="Second program", max_daily_cap="5"), self.ADA))
         made = next(key for key in SiteKeys.all() if key.name == "Second program")
         self.assertIn(f"sp_{made.id}.", page)
         self.assertIn('data-cy="sites-key-secret"', page)
         self.assertNotIn(f"sp_{made.id}.", sites_panel.render_sites(BOX))
         self.assertIn("Second program", sites_panel.render_sites(BOX))
-        self.assertIn("already a key called second program", run(sites_panel.add_key(BOX, Form(name="second program "), self.ADA)))
-        self.assertIn("needs a name", run(sites_panel.add_key(BOX, Form(name=" "), self.ADA)))
+        self.assertIn("already a key called second program", run(sites_panel.add_key(BOX, Form(name="second program ", max_daily_cap="5"), self.ADA)))
+        self.assertIn("needs a name", run(sites_panel.add_key(BOX, Form(name=" ", max_daily_cap="5"), self.ADA)))
         self.assertEqual(len(SiteKeys.all()), 2)
         self.assertIn("Second program is ended", run(sites_panel.end_key(BOX, made.id)))
         self.assertIsNotNone(next(key for key in SiteKeys.all() if key.id == made.id).ended_at)
         self.assertIn("No such key", run(sites_panel.end_key(BOX, "nope")))
-        run(sites_panel.add_key(BOX, Form(name="Second program"), self.ADA))  # an ended key's name is free again
+        run(sites_panel.add_key(BOX, Form(name="Second program", max_daily_cap="5"), self.ADA))  # an ended key's name is free again
 
     def test_the_page_shows_the_latest_changes_plainly(self):
-        self.change(name="<b>Shop</b>", daily_cap=0, sink_secret=SINK_SECRET, is_active=False)
+        self.change(name="<b>Shop</b>", is_active=False)
+        Sites.update(self.site_id, {"daily_cap": 0, "sink_secret": SINK_SECRET}, by=ADMIN)
         page = sites_panel.render_sites(BOX)
         self.assertIn('data-cy="sites-changes"', page)
         for words in ("CRM sync", "Daily credit limit", "no limit", "Switched on", "not shown", "&lt;b&gt;Shop&lt;/b&gt;"):
             self.assertIn(words, page)
         self.assertNotIn(SINK_SECRET, page)
         self.assertNotIn("<b>Shop</b>", page)
+
+    def test_a_key_gets_its_limits_when_it_is_made_and_later(self):
+        off = agent(enabled=False)
+        page = sites_panel.render_sites(BOX)
+        self.assertIn(f'value="{self.other}"', page)
+        self.assertNotIn(off, page)  # only an agent that is set up for websites is offered
+        run(sites_panel.add_key(BOX, Form(name="Limited", agents=[self.team], max_daily_cap="77"), self.ADA))
+        made = SiteKeys.all()[0] if SiteKeys.all()[0].name == "Limited" else SiteKeys.all()[1]
+        self.assertEqual((made.agents, made.max_daily_cap), ([self.team], 77))
+        self.assertIn("77 credits", sites_panel.render_sites(BOX))
+        run(sites_panel.change_key(BOX, made.id, Form(agents=[self.public], max_daily_cap="88")))
+        made = next(key for key in SiteKeys.all() if key.id == made.id)
+        self.assertEqual((made.agents, made.max_daily_cap), ([self.public], 88))
+        for bad in ("0", "", "x"):
+            self.assertIn("Not changed: ", run(sites_panel.change_key(BOX, made.id, Form(max_daily_cap=bad))))
+        self.assertIn("No such key", run(sites_panel.change_key(BOX, "nope", Form(max_daily_cap="5"))))
+
+    def test_the_page_shows_what_each_key_did_even_after_it_ended(self):
+        self.add(name="Shop")
+        self.change(name="Renamed")
+        self.call("POST", f"/{self.new_id}/secret")
+        self.assertEqual(SiteChanges.of_keys()[self.key.id], {"added": [self.new_id], "changed": [self.new_id, self.site_id]})
+        page = run(sites_panel.end_key(BOX, self.key.id))
+        did = page[page.index('data-cy="sites-keys-ended" open'):page.index('data-cy="sites-changes"')]  # open, to be seen at once
+        self.assertIn(f"/{self.new_id}\"", did)
+        self.assertIn(f"/{self.site_id}\"", did)
+        Sites.delete(self.new_id, by=ADMIN)
+        page = sites_panel.render_sites(BOX)
+        self.assertIn(self.new_id, page)  # still named, with nothing to open
+        self.assertNotIn(f"/{self.new_id}\"", page)
+
+    def test_a_person_says_which_sites_programs_may_change(self):
+        site = Sites.get(self.site_id)
+        self.assertRegex(sites_panel.render_site(BOX, self.site_id), r'name="programs_may_change" checked')
+        saved = Form(name="Host", origins=ORIGIN, agents=site.agents, transcripts=["none"], daily_cap="5", terms="on")
+        run(sites_panel.save_site(BOX, self.site_id, saved, self.ADA))
+        self.assertIs(Sites.get(self.site_id).programs_may_change, False)
+        self.assertNotRegex(sites_panel.render_site(BOX, self.site_id), r'name="programs_may_change" checked')
+        run(sites_panel.save_site(BOX, self.site_id, Form({**saved, "programs_may_change": "on"}), self.ADA))
+        self.assertIs(Sites.get(self.site_id).programs_may_change, True)
+
+    def test_a_change_names_its_agents_and_an_agent_that_is_gone_by_its_id(self):
+        from sage_is_ai.models.models import Models
+
+        Models.update_model_by_id(self.team, ModelForm(id=self.team, base_model_id="base-model", name="Lighthouse guide",
+                                                       meta={"embed": {"enabled": True}}, params={}))
+        self.change(agents=[self.team])
+        self.assertEqual(sites_panel._changes()[0]["fields"], ["Agents: Lighthouse guide"])
+        Models.delete_model_by_id(self.team)
+        self.assertEqual(sites_panel._changes()[0]["fields"], ["Agents: " + self.team])
+
+    def test_the_page_says_what_0_means(self):
+        self.assertIn("0 means no limit", sites_panel.render_site(BOX, self.site_id))
+        self.assertIn("0 means no limit", sites_panel.render_sites(BOX))
 
     def test_the_page_and_the_api_share_the_checks(self):
         site = Sites.get(self.site_id)
@@ -431,13 +572,15 @@ with store.engine.begin() as db:
                     " VALUES ('old-site', 'Old', 'd', '[]', '[]', '[\\"none\\"]', 5, 'u', 1, 1, 1)"))
 import sage_is_ai.config  # an upgraded box's first start
 from sage_is_ai.models.sites import By, SiteChanges, SiteKeys, Sites
-assert Sites.get("old-site").name == "Old" and not SiteKeys.any() and SiteChanges.recent(5) == []
+assert Sites.get("old-site").name == "Old" and Sites.get("old-site").programs_may_change is False and not SiteKeys.any() and SiteChanges.recent(5) == []
 key, token = SiteKeys.add("First", By("user:u", "U"))
-assert SiteKeys.verify(token).id == key.id
-assert Sites.update("old-site", {"name": "New"}, by=By("key:" + key.id, key.name)).name == "New"
+assert SiteKeys.verify(token) == key and key.agents == [] and key.max_daily_cap == 200000
+Sites.update("old-site", {"programs_may_change": True})
+assert Sites.update("old-site", {"name": "New"}, by=By("key:" + key.id, key.name, key)).name == "New"
 assert SiteChanges.recent(5)[0].fields == {"name": "New"}
 command.downgrade(cfg, "a7b8c9d0e1f2")
 assert "site_key" not in inspect(store.engine).get_table_names()
+assert "programs_may_change" not in [column["name"] for column in inspect(store.engine).get_columns("site")]
 print("upgraded")
 """
 

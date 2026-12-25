@@ -37,6 +37,41 @@
 </div>
 {%- endmacro %}
 
+{# The agents that are set up for websites, as tick boxes: chosen ones first, then the rest.
+   A filter box (assets/filter.js) narrows a long list. #}
+{% macro agent_choices(agents, chosen, list_id, legend) -%}
+<fieldset>
+  <legend>{{ legend }}</legend>
+  {% if not agents %}
+  <p>No agent is available to websites yet. Turn one on from its Embed page first.</p>
+  {% elif agents | length > 5 %}
+  <p style="--m:0 0 .5rem"><input type="search" hidden data-filter="{{ list_id }}" data-filter-empty="{{ list_id }}-none"
+    placeholder="Search {{ agents | length }} agents" aria-label="Search agents" autocomplete="off" data-cy="sites-agents-filter" style="--w:100%"></p>
+  {% endif %}
+  <div id="{{ list_id }}">
+    {% for agent in (agents | selectattr("id", "in", chosen) | list) + (agents | rejectattr("id", "in", chosen) | list) %}
+    <p data-filter-row><label><input type="checkbox" name="agents" value="{{ agent.id }}"
+      {% if agent.id in chosen %}checked{% endif %}> {{ agent.name }} ({{ agent.kind }})</label></p>
+    {% endfor %}
+    <p id="{{ list_id }}-none" hidden style="--c:var(--muted)">No agent matches.</p>
+  </div>
+</fieldset>
+{%- endmacro %}
+
+{# What a key may do: the agents it may tick and its highest daily limit. #}
+{% macro key_limits(agents, chosen, cap, ident) -%}
+{{ agent_choices(agents, chosen, "key-agents-" ~ ident, "Agents it may use") }}
+<p><label>Highest daily credit limit it may give one site<br>
+  <input name="max_daily_cap" type="number" min="1" required value="{{ cap }}" data-cy="sites-key-cap" style="--minh:3rem"></label></p>
+{%- endmacro %}
+
+{# The sites a key added and changed; a deleted one is named, with nothing to open. #}
+{% macro key_did(did, base, there) -%}
+{% for label, sites in (("Added", did.added), ("Changed", did.changed)) if sites %}
+<p style="{{ note }}" data-cy="sites-key-{{ label | lower }}">{{ label }}: {% for id in sites %}{% if id in there %}<a href="{{ base }}/{{ id }}" style="--c:CanvasText; --td:underline">{{ id }}</a>{% else %}{{ id }} (deleted){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% endfor %}
+{%- endmacro %}
+
 {# A secret on the one page that ever shows it. The caller says what it is and where it goes. #}
 {% macro once(secret, hook, done) -%}
 <div data-cy="{{ hook }}-note" style="{{ card }}">

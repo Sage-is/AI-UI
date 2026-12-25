@@ -57,37 +57,64 @@
   {% endif %}
 
   <section id="sites-keys" data-cy="sites-keys" aria-labelledby="sites-keys-title" style="--m:2.5rem 0 0">
-    <h2 id="sites-keys-title" style="{{ looks.title }}">Keys for programs</h2>
-    <p style="{{ looks.note }}; --m:0 0 .75rem">With a key, a program of yours can add sites, change their settings and give them new secrets. It can't delete a site, accept the terms, verify a domain or choose who may keep a copy of a chat. The key opens nothing else in Sage.is AI.{% if not keys %} Until you make one, no program can.{% endif %}</p>
+    <div style="--d:flex; --ai:center; --jc:space-between; --g:.75rem">
+      <h2 id="sites-keys-title" style="{{ looks.title }}; --m:0">Keys for programs</h2>
+      <button type="button" popovertarget="sites-key-new" data-cy="sites-key-open" style="{{ looks.tap }}; --fs:0">Make a key</button>
+    </div>
+    <p style="{{ looks.note }}; --m:.25rem 0 .75rem">With a key, a program of yours can add sites. It can also change the sites programs added, and any site where a person ticked "Programs may change this site". A key keeps to its own agents and daily limit. It can switch a site off but not on. The terms, the domain, the CRM connection and who may keep a copy of a chat stay with a person.{% if not keys %} Until you make a key, no program can do anything here.{% endif %}</p>
     {% if key_message %}<p role="status" data-cy="sites-key-message" style="{{ looks.message }}">{{ key_message }}</p>{% endif %}
     {% if secret %}
     {% call looks.once(secret, "sites-key-secret", base) %}This is the key called <strong>{{ key_name }}</strong>. Put it in your program's server settings, never in a web page.{% endcall %}
     {% endif %}
+    <div popover id="sites-key-new" data-cy="sites-key-new" style="{{ looks.dialog }}">
+      <form method="post" action="{{ base }}/keys/add#sites-keys" data-cy="sites-key-add">
+        <h3 style="{{ looks.title }}">Make a key</h3>
+        <p><label>Name of the program<br>
+          <input name="name" required maxlength="80" autocomplete="off" data-cy="sites-key-name" style="--w:100%; --minh:3rem"></label></p>
+        {{ looks.key_limits(agents, [], default_cap, "new") }}
+        <div style="--d:flex; --g:.5rem; --jc:flex-end">
+          <button type="button" popovertarget="sites-key-new" popovertargetaction="hide" style="{{ looks.tap }}">Cancel</button>
+          <button type="submit" data-cy="sites-key-save" style="{{ looks.tap }}">Make the key</button>
+        </div>
+      </form>
+    </div>
     {% for row in keys if not row.key.ended_at %}
     {% if loop.first %}<ul style="{{ looks.list }}">{% endif %}
-      <li data-cy="sites-key" style="{{ looks.item }}; --d:flex; --ai:center; --jc:space-between; --g:.75rem">
-        <span style="--minw:0; --wb:break-word"><strong>{{ row.key.name }}</strong><br>
-          <small style="--c:var(--muted)">Made by {{ row.key.made_by }}, {{ row.made }} UTC</small></span>
-        <button type="button" popovertarget="sites-key-{{ row.key.id }}" aria-label="End the key {{ row.key.name }}" data-cy="sites-key-end" style="{{ looks.tap }}; --fs:0">End</button>
-        <div popover id="sites-key-{{ row.key.id }}" data-cy="sites-key-end-dialog" style="{{ looks.dialog }}">
+      <li data-cy="sites-key" data-key-id="{{ row.key.id }}" style="{{ looks.item }}; --d:flex; --fw:wrap; --ai:center; --jc:space-between; --g:.5rem .75rem">
+        <div style="--fx:1 1 14rem; --minw:0; --wb:break-word"><strong>{{ row.key.name }}</strong>
+          <p style="{{ looks.note }}">Agents: {{ row.agents | join(", ") or "none yet" }}. Up to {{ "{:,}".format(row.key.max_daily_cap) }} credits a day for each site.</p>
+          {{ looks.key_did(row.did, base, site_ids) }}
+          <p style="{{ looks.note }}">Made by {{ row.key.made_by }}, {{ row.made }} UTC</p></div>
+        <div style="--d:flex; --g:.5rem; --fs:0">
+          <button type="button" popovertarget="sites-key-change-{{ row.key.id }}" aria-label="Change the key {{ row.key.name }}" data-cy="sites-key-change" style="{{ looks.tap }}">Change</button>
+          <button type="button" popovertarget="sites-key-end-{{ row.key.id }}" aria-label="End the key {{ row.key.name }}" data-cy="sites-key-end" style="{{ looks.tap }}">End</button>
+        </div>
+        <div popover id="sites-key-change-{{ row.key.id }}" data-cy="sites-key-change-dialog" style="{{ looks.dialog }}">
+          <form method="post" action="{{ base }}/keys/{{ row.key.id }}/change#sites-keys">
+            <h3 style="{{ looks.title }}">Change the key {{ row.key.name }}</h3>
+            <p style="--m:0 0 .75rem">The program keeps the same key. Sites it already set up stay as they are.</p>
+            {{ looks.key_limits(agents, row.key.agents, row.key.max_daily_cap, row.key.id) }}
+            <div style="--d:flex; --g:.5rem; --jc:flex-end">
+              <button type="button" popovertarget="sites-key-change-{{ row.key.id }}" popovertargetaction="hide" style="{{ looks.tap }}">Cancel</button>
+              <button type="submit" data-cy="sites-key-change-save" style="{{ looks.tap }}">Save</button>
+            </div>
+          </form>
+        </div>
+        <div popover id="sites-key-end-{{ row.key.id }}" data-cy="sites-key-end-dialog" style="{{ looks.dialog }}">
           <h3 style="{{ looks.title }}">End the key {{ row.key.name }}?</h3>
           <p style="--m:0 0 1rem">The program that uses it is refused right away. Its sites stay as they are. You can't undo this, but you can make a new key.</p>
           <form method="post" action="{{ base }}/keys/{{ row.key.id }}/end#sites-keys" style="--d:flex; --g:.5rem; --jc:flex-end">
-            <button type="button" popovertarget="sites-key-{{ row.key.id }}" popovertargetaction="hide" style="{{ looks.tap }}">Keep it</button>
+            <button type="button" popovertarget="sites-key-end-{{ row.key.id }}" popovertargetaction="hide" style="{{ looks.tap }}">Keep it</button>
             <button type="submit" data-cy="sites-key-end-confirm" style="{{ looks.tap }}; --bgc:#b91c1c; --c:#fff">End the key</button>
           </form>
         </div>
       </li>
     {% if loop.last %}</ul>{% endif %}
     {% endfor %}
-    <form method="post" action="{{ base }}/keys/add#sites-keys" data-cy="sites-key-add" style="--d:flex; --fw:wrap; --ai:flex-end; --g:.5rem; --m:1rem 0 0">
-      <label style="--fx:1 1 14rem">Name of the program<br>
-        <input name="name" required maxlength="80" autocomplete="off" data-cy="sites-key-name" style="--w:100%; --minh:3rem; --m:0"></label>
-      <button type="submit" data-cy="sites-key-save" style="{{ looks.tap }}">Make a key</button>
-    </form>
     {% for row in keys if row.key.ended_at %}
-    {% if loop.first %}<details data-cy="sites-keys-ended" style="--m:.75rem 0 0"><summary style="--p:.7rem 0; --cur:pointer">Ended keys: {{ loop.length }}</summary><ul style="{{ looks.list }}">{% endif %}
-      <li style="{{ looks.item }}; --wb:break-word">{{ row.key.name }} <small style="--c:var(--muted)">ended {{ row.ended }} UTC</small></li>
+    {% if loop.first %}<details data-cy="sites-keys-ended"{% if ended_now %} open{% endif %} style="--m:.75rem 0 0"><summary style="--p:.7rem 0; --cur:pointer">Ended keys: {{ loop.length }}</summary><ul style="{{ looks.list }}">{% endif %}
+      <li style="{{ looks.item }}; --wb:break-word"><strong>{{ row.key.name }}</strong> <small style="--c:var(--muted)">ended {{ row.ended }} UTC</small>
+        {% if row.did %}{{ looks.key_did(row.did, base, site_ids) }}{% else %}<p style="{{ looks.note }}">It added and changed nothing.</p>{% endif %}</li>
     {% if loop.last %}</ul></details>{% endif %}
     {% endfor %}
   </section>

@@ -61,7 +61,7 @@ from sage_is_ai.pages.privacy_panel import (
 )
 from sage_is_ai.pages.features_panel import render_features, save_features
 from sage_is_ai.pages.sites_panel import (
-    add_key, add_site, delete_site, end_key, prove_site, render_site, render_sites, rotate_site, save_site,
+    add_key, add_site, change_key, delete_site, end_key, prove_site, render_site, render_sites, rotate_site, save_site,
     switch_site,
 )
 from sage_is_ai.pages.agent_embed_panel import render_agent_embed, save_agent_embed
@@ -482,6 +482,15 @@ async def sites_key_add(
     page = _whole_page(request, "admin/sites", await add_key(request, await request.form(), user))
     page.headers["Cache-Control"] = "no-store"
     return page
+
+
+@router.post("/admin/sites/keys/{key_id}/change", response_class=HTMLResponse)
+async def sites_key_change(
+    request: Request, key_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
+    user=Depends(require_admin_page),
+) -> HTMLResponse:
+    """A key's agents and highest daily limit. The key itself stays the same."""
+    return _whole_page(request, "admin/sites", await change_key(request, key_id, await request.form()))
 
 
 @router.post("/admin/sites/keys/{key_id}/end", response_class=HTMLResponse)

@@ -43,6 +43,8 @@
       <p><label>Shared secret, used to sign everything sent<br><input name="sink_secret" type="password" autocomplete="new-password" size="40" placeholder="{% if site.sink_secret %}Saved. Type a new one to replace it{% else %}Not set{% endif %}"></label></p>
     </fieldset>
     <p><label><input type="checkbox" name="terms" {% if site.terms_at %}checked{% endif %}> The site's owner has accepted the terms of use</label></p>
+    <p data-cy="sites-programs"><label style="--d:inline-flex; --ai:center; --g:.4rem; --minh:3rem"><input type="checkbox" name="programs_may_change" {% if site.programs_may_change %}checked{% endif %}> Programs may change this site</label><br>
+      <small style="--c:var(--muted)">Any <a href="{{ base }}#sites-keys" style="--c:CanvasText; --td:underline">key for programs</a> may then change its name, web addresses, agents and daily limit, make a new secret and switch it off, within that key's limits. Without the tick, programs can only read it.</small></p>
     <p><button type="submit" style="{{ looks.btn }}">Save</button></p>
   </form>
 

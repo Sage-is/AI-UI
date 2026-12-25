@@ -15,7 +15,7 @@ import logging
 import secrets
 import time
 import uuid
-from typing import NamedTuple, Optional
+from typing import NamedTuple, Optional, Sequence
 
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import BigInteger, Boolean, Column, Integer, JSON, Text
@@ -52,6 +52,7 @@ class Site(Base):
     proven_at = Column(BigInteger, nullable=True)
     terms_at = Column(BigInteger, nullable=True)  # when its owner accepted the terms
     is_active = Column(Boolean, default=True)
+    programs_may_change = Column(Boolean, nullable=False, default=False)  # a person's tick; on from the start when a program added it
     created_at = Column(BigInteger)
     updated_at = Column(BigInteger)
 
@@ -74,6 +75,7 @@ class SiteModel(BaseModel):
     proven_at: Optional[int] = None
     terms_at: Optional[int] = None
     is_active: bool = True
+    programs_may_change: bool = False
     created_at: int
     updated_at: int
 
@@ -87,6 +89,8 @@ class SiteKey(Base):
     name = Column(Text, nullable=False)
     secret_digest = Column(Text, nullable=False)
     made_by = Column(Text, nullable=False)
+    agents = Column(JSON, nullable=False)  # the only agents it may tick
+    max_daily_cap = Column(BigInteger, nullable=False)  # the most credits a day it may give one site
     created_at = Column(BigInteger, nullable=False)
     ended_at = Column(BigInteger, nullable=True)
 
@@ -99,6 +103,8 @@ class SiteKeyModel(BaseModel):
     id: str
     name: str
     made_by: str
+    agents: list[str] = []
+    max_daily_cap: int
     created_at: int
     ended_at: Optional[int] = None
 
@@ -130,10 +136,12 @@ class SiteChangeModel(BaseModel):
 
 
 class By(NamedTuple):
-    """Who makes a change, as the record names them: `key:<id>` or `user:<id>`, and the name."""
+    """Who makes a change, as the record names them: `key:<id>` or `user:<id>`, and the name.
+    With a `key` it is a program, and the change is held to that key's limits."""
 
     id: str
     name: str
+    key: Optional[SiteKeyModel] = None
 
 
 SERVER = By("server", "This server")
@@ -155,7 +163,48 @@ FIELDS = {
     "name": (str, "text"), "origins": (list, "a list of text"), "agents": (list, "a list of text"),
     "transcripts": (list, "a list of text"), "daily_cap": (int, "a whole number"), "is_active": (bool, "true or false"),
     "sink_url": (str, "text"), "sink_secret": (str, "text"), "terms": (bool, "true or false"),
+    "programs_may_change": (bool, "true or false"),
 }
+# What a program may never set: the promises a person makes, where visitors' words and details go,
+# and whether programs may change the site at all.
+PERSON_ONLY = ("terms", "proven", "transcripts", "sink_url", "sink_secret", "programs_may_change")
+
+
+def _ready(agents: list[str]) -> list[str]:
+    """These agents once each, when every one is set up for websites; else refused by name."""
+    ready = {agent["id"] for agent in embed_agents()} if agents else set()
+    missing = [agent for agent in agents if agent not in ready]
+    if missing:
+        raise embed.Refused(422, f"Not set up for websites: {', '.join(missing)}. Switch the agent on from its Embed page first")
+    return list(dict.fromkeys(agents))
+
+
+def _persons_only(by: By, fields: dict) -> None:
+    theirs = [name for name in PERSON_ONLY if name in fields]
+    if by.key and theirs:
+        raise embed.Refused(403, f"Only a person may set this, on the Sites page: {', '.join(theirs)}")
+
+
+def _within(by: By, clean: dict, row: Optional[Site]) -> None:
+    """Hold a program's change to its key: which sites, which agents, what daily limit.
+    `row` is the site as it stands, None for a new one. A person has no such limits."""
+    key = by.key
+    if key is None:
+        return
+    if row is not None and not row.programs_may_change:
+        raise embed.Refused(403, "programs_may_change is off: a person looks after this site, and must tick that on its page first")
+    if row is None and "is_active" in clean:
+        raise embed.Refused(403, "is_active is not for a new site: it starts on")
+    if clean.get("is_active"):
+        raise embed.Refused(403, "is_active: only a person may switch a site on")
+    already = (row.agents or []) if row is not None else []  # a person's tick may stay; it is not the key's
+    outside = [agent for agent in clean.get("agents", []) if agent not in key.agents and agent not in already]
+    if outside:
+        raise embed.Refused(403, f"This key may not use: {', '.join(outside)}")
+    if clean.get("daily_cap") == 0:
+        raise embed.Refused(403, f"daily_cap 0 means no limit, and this key must set one, up to {key.max_daily_cap:,}")
+    if clean.get("daily_cap", 0) > key.max_daily_cap:
+        raise embed.Refused(403, f"daily_cap is above this key's highest, {key.max_daily_cap:,}")
 
 
 def _clean(fields: dict) -> dict:
@@ -179,12 +228,8 @@ def _clean(fields: dict) -> dict:
             raise embed.Refused(422, "name is empty: a site needs a name")
     if "origins" in clean:
         clean["origins"] = embed.origins(clean["origins"])
-    if clean.get("agents"):
-        ready = {agent["id"] for agent in embed_agents()}
-        missing = [agent for agent in clean["agents"] if agent not in ready]
-        if missing:
-            raise embed.Refused(422, f"Not set up for websites: {', '.join(missing)}. Switch the agent on from its Embed page first")
-        clean["agents"] = list(dict.fromkeys(clean["agents"]))
+    if "agents" in clean:
+        clean["agents"] = _ready(clean["agents"])
     if "transcripts" in clean:
         strange = [mode for mode in clean["transcripts"] if mode not in embed.TRANSCRIPTS]
         if strange:
@@ -248,9 +293,12 @@ class SitesTable:
         taken = embed.Refused(409, f"A site called {site_id} already exists")
         if self.get(site_id) is not None:
             raise taken
+        _persons_only(by, fields)
         now = int(time.time())
-        clean = {"daily_cap": DEFAULT_DAILY_CAP,
-                 **_clean({"name": site_id, "origins": [], "agents": [], "transcripts": DEFAULT_TRANSCRIPTS, **fields})}
+        clean = _clean({"name": site_id, "origins": [], "agents": [], "transcripts": DEFAULT_TRANSCRIPTS, **fields})
+        _within(by, clean, None)
+        clean.setdefault("daily_cap", min(DEFAULT_DAILY_CAP, by.key.max_daily_cap) if by.key else DEFAULT_DAILY_CAP)
+        clean.setdefault("programs_may_change", by.key is not None)
         if clean.pop("terms", False):
             clean["terms_at"] = now
         payer = Users.insert_new_user(
@@ -277,7 +325,8 @@ class SitesTable:
                 }
             )
             db.add(row)
-            _record(db, by, site_id, "added", {name: value for name, value in clean.items() if value not in (None, [])})
+            _record(db, by, site_id, "added", {name: value for name, value in clean.items()
+                                              if value is not False and value not in (None, [])})
             try:
                 db.commit()
             except IntegrityError:
@@ -311,9 +360,11 @@ class SitesTable:
             return SiteModel.model_validate(row)
 
     def update(self, site_id: str, fields: dict, by: By = SERVER) -> Optional[SiteModel]:
+        _persons_only(by, fields)
         clean = _clean(fields)
 
         def new_values(row) -> dict:
+            _within(by, clean, row)
             values = dict(clean)
             if "terms" in values:
                 values["terms_at"] = (row.terms_at or int(time.time())) if values.pop("terms") else None
@@ -350,12 +401,17 @@ class SitesTable:
         return bool(site and site.proven_at)
 
     def rotate(self, site_id: str, by: By = SERVER) -> Optional[str]:
-        """A new secret for the site; the old one stops working at once."""
+        """A new secret for the site; the old one stops working at once. It opens every agent
+        of the site, so a key gets none for a site with an agent the key may not use."""
         token, stored = embed.new_token(embed.SITE_PREFIX, site_id)
         with get_db() as db:
             row = db.get(Site, site_id, with_for_update=True)
             if row is None:
                 return None
+            _within(by, {}, row)
+            beyond = [agent for agent in row.agents or [] if by.key and agent not in by.key.agents]
+            if beyond:
+                raise embed.Refused(403, f"This site's secret opens agents this key may not use: {', '.join(beyond)}")
             row.secret_digest, row.updated_at = stored, int(time.time())
             _record(db, by, site_id, "secret")
             db.commit()
@@ -382,17 +438,27 @@ class SitesTable:
 
 
 class SiteKeysTable:
-    def add(self, name: str, by: By) -> tuple[SiteKeyModel, str]:
-        """A new key and its token. The token is returned once and never again."""
+    @staticmethod
+    def _limits(agents: list[str], max_daily_cap: int) -> dict:
+        """A key's limits, checked. It always has a highest daily limit: 0, no limit, is not one."""
+        if type(max_daily_cap) is not int or not 1 <= max_daily_cap <= MAX_DAILY_CAP:
+            raise embed.Refused(422, f"The highest daily limit is a whole number from 1 to {MAX_DAILY_CAP:,}")
+        return {"agents": _ready(agents), "max_daily_cap": max_daily_cap}
+
+    def add(self, name: str, by: By, agents: Sequence[str] = (),
+            max_daily_cap: int = DEFAULT_DAILY_CAP) -> tuple[SiteKeyModel, str]:
+        """A new key and its token. The token is returned once and never again. It may use no
+        agent until an admin ticks one."""
         name = " ".join(str(name or "").split())[:80]
         if not name:
             raise embed.Refused(422, "A key needs a name, so you can end it without the others")
         if any(key.name.lower() == name.lower() and not key.ended_at for key in self.all()):
             raise embed.Refused(409, f"There is already a key called {name}")
+        limits = self._limits(list(agents), max_daily_cap)
         ident = uuid.uuid4().hex[:12]
         token, stored = embed.new_token(embed.KEY_PREFIX, ident)
         with get_db() as db:
-            row = SiteKey(id=ident, name=name, secret_digest=stored, made_by=by.name, created_at=int(time.time()))
+            row = SiteKey(id=ident, name=name, secret_digest=stored, made_by=by.name, created_at=int(time.time()), **limits)
             db.add(row)
             db.commit()
             return SiteKeyModel.model_validate(row), token
@@ -406,6 +472,17 @@ class SiteKeysTable:
         """Whether an admin ever made a key: until then the API is not there."""
         with get_db() as db:
             return db.query(SiteKey.id).first() is not None
+
+    def change(self, key_id: str, agents: list[str], max_daily_cap: int) -> Optional[SiteKeyModel]:
+        """New limits for a key, from its next request on. None when there is no such key still open."""
+        limits = self._limits(agents, max_daily_cap)
+        with get_db() as db:
+            row = db.get(SiteKey, key_id)
+            if row is None or row.ended_at:
+                return None
+            row.agents, row.max_daily_cap = limits["agents"], limits["max_daily_cap"]
+            db.commit()
+            return SiteKeyModel.model_validate(row)
 
     def end(self, key_id: str) -> Optional[SiteKeyModel]:
         """End a key for good. None when there is no such key still open."""
@@ -434,6 +511,19 @@ class SiteChangesTable:
         with get_db() as db:
             rows = db.query(SiteChange).order_by(SiteChange.id.desc()).limit(limit).all()
             return [SiteChangeModel.model_validate(row) for row in rows]
+
+    def of_keys(self) -> dict[str, dict[str, list[str]]]:
+        """For each key that did anything, the sites it added and the sites it changed."""
+        done: dict[str, dict[str, list[str]]] = {}
+        with get_db() as db:
+            rows = (db.query(SiteChange.by_id, SiteChange.site_id, SiteChange.action)
+                    .filter(SiteChange.by_id.startswith("key:")).distinct().all())
+        for by_id, site_id, action in sorted(rows, key=lambda row: (row[1], row[2])):
+            did = done.setdefault(by_id.removeprefix("key:"), {"added": [], "changed": []})
+            sites = did["added" if action == "added" else "changed"]  # a new secret is a change too
+            if site_id not in sites:
+                sites.append(site_id)
+        return done
 
 
 Sites = SitesTable()

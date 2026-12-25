@@ -16,14 +16,15 @@ from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 
 from sage_is_ai.models.embed import EmbedReceipts, EmbedTickets
+from sage_is_ai.models.models import Models
 from sage_is_ai.models.sites import (
-    DEFAULT_TRANSCRIPTS, SERVER, By, SiteChanges, SiteKeys, Sites, embed_agents, needs_proof, public_refusal,
+    DEFAULT_DAILY_CAP, DEFAULT_TRANSCRIPTS, SERVER, By, SiteChanges, SiteKeys, Sites, embed_agents, needs_proof, public_refusal,
 )
 from sage_is_ai.pages.templates import render
 from sage_is_ai.utils import embed
 
 __all__ = ["render_sites", "render_site", "add_site", "save_site", "switch_site", "rotate_site", "delete_site",
-           "prove_site", "add_key", "end_key"]
+           "prove_site", "add_key", "change_key", "end_key"]
 
 PROOF_PATH = "/.well-known/sage-embed.txt"
 
@@ -42,19 +43,25 @@ def _lines(text) -> list[str]:
 KEEPERS = ("none", "host", "aiui")
 
 
+def _number(value):
+    """A number typed in a form. Words and a blank stay as they are, to be refused, never read as 0."""
+    text = str(value or "").strip()
+    return int(text) if text.isdecimal() else text
+
+
 def _fields(form) -> dict:
     """The Settings form as `Sites` takes it; `Sites` does the checking."""
-    cap = str(form.get("daily_cap") or "").strip()
     return {
         "name": form.get("name") or "",
         "origins": _lines(form.get("origins")),
         "agents": form.getlist("agents"),
         "transcripts": form.getlist("transcripts"),
-        "daily_cap": int(cap) if cap.isdecimal() else cap,  # words are refused, never read as "no limit"
+        "daily_cap": _number(form.get("daily_cap")),
         "sink_url": form.get("sink_url") or "",
         # Blank keeps the secret already set: the page never shows it back.
         **({"sink_secret": form.get("sink_secret")} if form.get("sink_secret") else {}),
         "terms": form.get("terms") == "on",
+        "programs_may_change": form.get("programs_may_change") == "on",
     }
 
 
@@ -131,14 +138,19 @@ ACTIONS = {"added": "added", "changed": "changed", "secret": "made a new secret 
 LABELS = {
     "name": "Name", "origins": "Web addresses", "agents": "Agents", "transcripts": "Who may keep a copy",
     "daily_cap": "Daily credit limit", "is_active": "Switched on", "sink_url": "CRM intake URL",
-    "sink_secret": "Shared secret", "terms_at": "Terms accepted", "proven_at": "Domain verified",
+    "sink_secret": "Shared secret", "programs_may_change": "Programs may change it", "terms_at": "Terms accepted", "proven_at": "Domain verified",
 }
 
 
 KEEPER_WORDS = {"none": "no one", "host": "the website", "aiui": "Sage.is AI"}
 
 
-def _plain(name: str, value) -> str:
+def _names() -> dict[str, str]:
+    """Every agent's name by its id. An agent that is gone has none, and shows by its id."""
+    return {agent.id: agent.name for agent in Models.get_all_models()}
+
+
+def _plain(name: str, value, names: dict[str, str]) -> str:
     """A recorded value in words."""
     if isinstance(value, bool):
         return "yes" if value else "no"
@@ -146,21 +158,31 @@ def _plain(name: str, value) -> str:
         return f"{value:,}" if value else "no limit"
     if name == "transcripts":
         value = [KEEPER_WORDS.get(mode, mode) for mode in value]
+    if name == "agents":
+        value = [names.get(agent, agent) for agent in value]
     return ", ".join(value) or "none" if isinstance(value, list) else str(value or "none")
 
 
 def _changes() -> list[dict]:
     """The latest changes to every site, each as one sentence and its new values."""
+    names = _names()
     return [
         {"when": _when(row.at), "who": row.by_name, "key": row.by_id.startswith("key:"),
          "did": ACTIONS.get(row.action, row.action), "site": row.site_id,
-         "fields": [f"{label}: {_plain(name, row.fields[name])}" for name, label in LABELS.items() if name in row.fields]}
+         "fields": [f"{label}: {_plain(name, row.fields[name], names)}" for name, label in LABELS.items() if name in row.fields]}
         for row in SiteChanges.recent(CHANGES_SHOWN)
     ]
 
 
+def _keys() -> list[dict]:
+    """Each key with its limits and, from the record, the sites it added and changed."""
+    names, done = _names(), SiteChanges.of_keys()
+    return [{"key": key, "made": _when(key.created_at), "ended": _when(key.ended_at), "did": done.get(key.id),
+             "agents": [names.get(agent, agent) for agent in key.agents]} for key in SiteKeys.all()]
+
+
 def render_sites(request: Request, *, message: str = "", key_message: str = "", key_name: str = "",
-                 secret: str = "") -> str:
+                 secret: str = "", ended_now: bool = False) -> str:
     """Every site in one table, then the keys programs use and the latest changes. Adding a
     site opens a short dialog. What a key's form answers shows beside the keys, not at the
     top: the page swaps in place, and the top may be out of sight."""
@@ -168,11 +190,12 @@ def render_sites(request: Request, *, message: str = "", key_message: str = "", 
 
     box = str(request.base_url).rstrip("/")
     agents = embed_agents()
+    sites = Sites.all()
     return render(
-        "sites.html", base=BASE, rows=[_row(box, site, agents) for site in Sites.all()], agents=agents,
+        "sites.html", base=BASE, rows=[_row(box, site, agents) for site in sites], agents=agents,
+        site_ids={site.id for site in sites}, default_cap=DEFAULT_DAILY_CAP, ended_now=ended_now,
         keepers=KEEPERS, new_keepers=DEFAULT_TRANSCRIPTS, message=message, no_public_model=not env.EMBED_PUBLIC_MODELS,
-        keys=[{"key": key, "made": _when(key.created_at), "ended": _when(key.ended_at)} for key in SiteKeys.all()],
-        key_message=key_message, key_name=key_name, secret=secret, changes=_changes(),
+        keys=_keys(), key_message=key_message, key_name=key_name, secret=secret, changes=_changes(),
     )
 
 
@@ -294,16 +317,27 @@ async def rotate_site(request: Request, site_id: str, form, user=None) -> str:
 
 
 async def add_key(request: Request, form, user=None) -> str:
-    """A key for one program. Its token shows on the page that answers, and never again."""
+    """A key for one program, with its limits. Its token shows on the page that answers, and never again."""
     try:
-        key, token = SiteKeys.add(form.get("name"), _by(user))
+        key, token = SiteKeys.add(form.get("name"), _by(user), form.getlist("agents"), _number(form.get("max_daily_cap")))
     except embed.Refused as error:
         return render_sites(request, key_message=f"No key made: {error.detail}.")
     return render_sites(request, key_name=key.name, secret=token)
+
+
+async def change_key(request: Request, key_id: str, form) -> str:
+    """New limits for a key. The program keeps the key it has."""
+    try:
+        key = SiteKeys.change(key_id, form.getlist("agents"), _number(form.get("max_daily_cap")))
+    except embed.Refused as error:
+        return render_sites(request, key_message=f"Not changed: {error.detail}.")
+    return render_sites(request, key_message=f"Saved {key.name}." if key else "No such key, or it has already ended.")
 
 
 async def end_key(request: Request, key_id: str) -> str:
     key = SiteKeys.end(key_id)
     if key is None:
         return render_sites(request, key_message="No such key, or it has already ended.")
-    return render_sites(request, key_message=f"{key.name} is ended. A program that still uses it is refused.")
+    return render_sites(request, key_message=f"{key.name} is ended. A program that still uses it is refused. "
+                                             "Below is what it did. If someone stole it, make a new secret for each of "
+                                             "those sites: they may still hold the old ones.", ended_now=True)
