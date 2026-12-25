@@ -985,6 +985,9 @@ async def generate_chat_completion(
 
     # Add user info to the payload if the model is a pipeline
     if "pipeline" in model and model.get("pipeline"):
+        from sage_is_ai.privacy import insist
+
+        insist.stop(request, "a pipeline is told who is asking")
         payload["user"] = {
             "name": user.name,
             "id": user.id,

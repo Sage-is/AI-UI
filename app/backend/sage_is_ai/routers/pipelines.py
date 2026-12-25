@@ -23,6 +23,7 @@ from sage_is_ai.config import CACHE_DIR
 from sage_is_ai.routers.openai import get_all_models_responses
 from sage_is_ai.diagnostics import endpoint_health
 
+from sage_is_ai.privacy import insist
 from sage_is_ai.utils.auth import get_admin_user
 
 log = logging.getLogger(__name__)
@@ -63,6 +64,9 @@ async def process_pipeline_inlet_filter(request, payload, user, models):
 
     if "pipeline" in model:
         sorted_filters.append(model)
+
+    if sorted_filters:
+        insist.stop(request, "a pipeline reads the messages before it")
 
     async with aiohttp.ClientSession(trust_env=True) as session:
         for filter in sorted_filters:
