@@ -42,6 +42,12 @@
   color-scheme: dark;
 }
 
+/* The kit's `input { display: block }` beats the browser's own rule for `hidden`,
+   so a filter box that waits for its script (filter.js) showed without one. */
+[hidden] {
+  display: none !important;
+}
+
 .page-muted {
   color: var(--muted);
   font-size: 0.8rem;
