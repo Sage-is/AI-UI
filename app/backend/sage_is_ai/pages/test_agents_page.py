@@ -265,10 +265,36 @@ class TeamFavorites(PageCase):
         self.press("archive", ident)
         self.assertTrue(self.meta(ident)["team_favorite"])
 
-    def test_a_copy_is_not_a_team_favorite(self):
-        ident = self.agent("Helper", team_favorite=True)
-        self.press("clone", ident)
-        self.assertFalse(self.meta(f"{ident}-copy").get("team_favorite"))
+
+class Clone(PageCase):
+    def clone(self, ident, **query):
+        return self.client.post(f"{BASE}/clone/{ident}", params=query, follow_redirects=False)
+
+    def test_a_copy_opens_in_the_editor(self):
+        ident = self.agent("Helper", team_favorite=True, description="Helps.")
+        reply = self.clone(ident, q="help", view="favorites")
+        # 303, so the browser asks for the editor and a reload never copies again.
+        self.assertEqual((reply.status_code, reply.headers["location"]), (303, "/workshop/models/edit?id=helper-copy"))
+        copy = Models.get_model_by_id("helper-copy")
+        self.assertEqual((copy.name, copy.user_id, copy.meta.description), ("Helper (copy)", self.admin.id, "Helps."))
+        self.assertFalse(self.meta("helper-copy").get("team_favorite"))
+
+    def test_each_copy_has_an_id_of_its_own(self):
+        ident = self.agent("Helper")
+        opened = [self.clone(ident).headers["location"].partition("=")[2] for _ in range(3)]
+        self.assertEqual(opened, ["helper-copy", "helper-copy-2", "helper-copy-3"])
+
+    def test_a_copy_that_is_refused_stays_on_the_list_and_says_so(self):
+        secret = self.agent("Private", access={})
+        self.sign_in(self.ana)
+        for ident in (secret, "no-such-agent"):
+            reply = self.clone(ident)
+            self.assertEqual((reply.status_code, self.said(reply.text)), (200, "No such agent"))
+        mine = self.agent("Mine", owner=self.ana)
+        self.app.state.config.USER_PERMISSIONS = {"workshop": {"models": False}}
+        reply = self.clone(mine)
+        self.assertEqual((reply.status_code, self.rows(reply.text)), (200, [mine]))
+        self.assertTrue(self.said(reply.text))
 
 
 class Delete(PageCase):

@@ -763,7 +763,7 @@ async def agents_action(
     to: str = Form(""),
     place: dict = Depends(_agents_place),
     user=Depends(require_agents_reader),
-) -> HTMLResponse:
+) -> Response:
     """One row action, then the whole page back.
 
     `Literal` so FastAPI refuses an unknown verb with a 422 before the handler
@@ -780,11 +780,10 @@ async def agents_action(
     # delete — dropped the reader onto an unstyled page. Shipped that way, and
     # invisible to every gate, because they all assert server state and hook
     # presence and none of them asks whether a document is still a document.
-    return _whole_page(
-        request,
-        "workshop/agents",
-        await run_agent_action(request, user, agent_id, verb, to=to, **place),
-    )
+    answer = await run_agent_action(request, user, agent_id, verb, to=to, **place)
+    if isinstance(answer, Response):
+        return answer  # a copy opens in the editor
+    return _whole_page(request, "workshop/agents", answer)
 
 
 @router.get("/workshop/agents/export")

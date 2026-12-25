@@ -78,6 +78,7 @@ from typing import Literal, get_args
 from urllib.parse import quote
 
 from fastapi import HTTPException, Request, status
+from fastapi.responses import RedirectResponse
 from pydantic import TypeAdapter, ValidationError
 
 from sage_is_ai.config import AGENT_REPLACEMENT
@@ -424,7 +425,7 @@ async def render_agents(
                 "on_site": m.id in on_sites and m.id not in chat_only_ids,
                 "can_edit": _can_edit(user, m),
                 "model": about_models.get(m.id),
-                "edit_url": f"/workshop/models/edit?id={quote(m.id, safe='')}",
+                "edit_url": _edit_url(m.id),
                 "open_url": f"/?models={quote(m.id, safe='')}",
                 "toggle_label": _("Disable") if m.is_active else _("Enable"),
                 "archive_verb": "restore" if hidden else "archive",
@@ -764,6 +765,10 @@ def _question(_, kind: str, about: str, *, user, seen, folders, tag) -> dict:
     }
 
 
+def _edit_url(agent_id: str) -> str:
+    return f"/workshop/models/edit?id={quote(agent_id, safe='')}"
+
+
 async def _standing(user, folder: str) -> str:
     """This folder if it still stands, else the nearest one above it that does, or
     nothing: that is All."""
@@ -776,8 +781,9 @@ async def _standing(user, folder: str) -> str:
 
 async def run_action(
     request: Request, user, agent_id: str, verb: str, to: str = "", **place
-) -> str:
-    """Run one row action through the API handler, then re-render the page.
+) -> str | RedirectResponse:
+    """Run one row action through the API handler, then re-render the page. A copy
+    answers with the way to its editor instead.
 
     Every action has the same shape — call, catch, report, re-render — so they
     share it, the way `sprigs_panel.run_action` does. The handlers own the
@@ -792,7 +798,7 @@ async def run_action(
     `render_agents` so an action answers with the list it was pressed on.
     """
     from sage_is_ai.constants import ERROR_MESSAGES
-    from sage_is_ai.models.models import ModelForm
+    from sage_is_ai.models.models import ModelForm, Models
     from sage_is_ai.models.users import Users
     from sage_is_ai.routers.models import (
         create_new_model,
@@ -803,7 +809,7 @@ async def run_action(
     )
 
     _ = translator(request)
-    to, was, ask = clean(to), {}, ("", "")
+    to, was, ask, opens = clean(to), {}, ("", ""), ""
     here = place["tag"]
 
     async def _toggle():
@@ -862,17 +868,22 @@ async def run_action(
         return _(said, {"name": agent.name})
 
     async def _clone():
+        nonlocal opens
         form = await _form()
-        # A copy needs a free id, and the suffix is the simplest thing that
-        # cannot collide with the original. `create_new_model` refuses a taken
-        # id, so a second clone is refused rather than overwriting the first.
-        form.id = f"{form.id}-copy"
+        # A copy needs a free id: helper-copy, then helper-copy-2. `create_new_model`
+        # refuses a taken one, so nothing is ever written over.
+        first = f"{form.id}-copy"
+        form.id, n = first, 1
+        while Models.get_model_by_id(form.id):
+            n += 1
+            form.id = f"{first}-{n}"
         form.name = f"{form.name} (copy)"
         form.meta = type(form.meta)(
             **{**form.meta.model_dump(), "team_favorite": False}
         )
         await create_new_model(request=request, form_data=form, user=user)
-        return _("Cloned {{name}}", {"name": agent_id})
+        opens = _edit_url(form.id)
+        return ""
 
     async def _mine():
         agent = await _find(user, agent_id)
@@ -962,6 +973,9 @@ async def run_action(
         message = await handlers[verb]()
     except HTTPException as exc:
         message, undo = str(exc.detail), ""
+    if opens:
+        # Outside `/pages/`, so Startr Swap goes there rather than swapping it in.
+        return RedirectResponse(opens, status.HTTP_303_SEE_OTHER)
     return await render_agents(
         request,
         user,
