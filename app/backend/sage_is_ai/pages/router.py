@@ -89,10 +89,12 @@ from sage_is_ai.pages.search_audio_panel import (
 )
 from sage_is_ai.pages.diagnostics_panel import render_diagnostics
 from sage_is_ai.pages.sprigs_panel import render_panel, run_action, save_wires
+from sage_is_ai.pages.agent_folders import clean as clean_folder
 from sage_is_ai.pages.agents_panel import (
     AVATAR_CACHE,
     AgentVerb,
     AgentView,
+    FolderVerb,
     avatar_bytes,
     export_agents,
     import_agents,
@@ -100,6 +102,7 @@ from sage_is_ai.pages.agents_panel import (
     # Aliased: `sprigs_panel` exports a `run_action` too, and two callables
     # with one name in one module is how the wrong one gets called.
     run_action as run_agent_action,
+    run_folder_action,
 )
 from sage_is_ai.pages.prompts_panel import (
     PromptVerb,
@@ -650,8 +653,12 @@ def _agents_place(
     page: int = Query(1, ge=1),
 ) -> dict:
     """Where the reader is in the list. The page and its actions both read it, so
-    an action answers with the list it was pressed on."""
-    return {"query": q, "tag": tag, "view": view, "page": page}
+    an action answers with the list it was pressed on.
+
+    `tag` is the open folder. A folder is a place beside the three views, not a
+    filter on them, so it settles the view."""
+    tag = clean_folder(tag)
+    return {"query": q, "tag": tag, "view": "all" if tag else view, "page": page}
 
 
 @router.get("/workshop/agents", response_class=HTMLResponse)
@@ -662,7 +669,7 @@ async def agents_page(
 ) -> HTMLResponse:
     """The agent list, rendered. No script on the page at all.
 
-    Search, the view and the tag filter are a GET form and links, so their state
+    Search, the view and the open folder are a GET form and links, so their state
     is in the URL: shareable, back-button-correct, and cacheable per query. The
     Svelte page holds them in component state and ships `marked`, `sortablejs` and
     `file-saver` to draw the same list.
@@ -674,11 +681,33 @@ async def agents_page(
     )
 
 
+# Before the row actions: their address would take "folders" for a verb.
+@router.post("/workshop/agents/folders/{verb}", response_class=HTMLResponse)
+async def agents_folder_action(
+    verb: FolderVerb,
+    request: Request,
+    to: str = Form(""),
+    sure: bool = Form(False),
+    was: str = Form(""),
+    place: dict = Depends(_agents_place),
+    user=Depends(require_agents_reader),
+) -> HTMLResponse:
+    """Rename or delete the open folder, or undo a change of tags. An unsettled one
+    is answered with its question."""
+    return _whole_page(
+        request,
+        "workshop/agents",
+        await run_folder_action(request, user, verb, to=to, sure=sure, was=was, **place),
+    )
+
+
 @router.post("/workshop/agents/{verb}/{agent_id:path}", response_class=HTMLResponse)
 async def agents_action(
     verb: AgentVerb,
     agent_id: str,
     request: Request,
+    # The folder a label or a move names. Left empty, the page asks for one.
+    to: str = Form(""),
     place: dict = Depends(_agents_place),
     user=Depends(require_agents_reader),
 ) -> HTMLResponse:
@@ -701,7 +730,7 @@ async def agents_action(
     return _whole_page(
         request,
         "workshop/agents",
-        await run_agent_action(request, user, agent_id, verb, **place),
+        await run_agent_action(request, user, agent_id, verb, to=to, **place),
     )
 
 

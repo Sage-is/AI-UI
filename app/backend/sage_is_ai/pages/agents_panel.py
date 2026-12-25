@@ -52,9 +52,16 @@ everyone else. Reimplementing that filter is exactly the authorization
 restatement this migration exists to delete, and getting it wrong leaks other
 people's agents.
 
-Search and the tag filter live in the URL, so the state is shareable, the back
+Search and the open folder live in the URL, so the state is shareable, the back
 button works, and there is no client-side array to fall out of step with the
-server's. That is also why neither needs a script.
+server's. That is also why neither needs a script. The folders are the agents'
+own tags; `agent_folders.py` holds their rules.
+
+A CHANGE THAT IS NOT SAFE YET IS ANSWERED WITH A QUESTION. "Label as" with no folder
+named, a delete nobody confirmed, a rename onto a folder that exists: each is the
+same POST as the change itself, less the part that settles it, and the server
+answers with the page and one `<dialog open>` that asks for that part. So no address
+and no missed script can skip the question, and its counts are the server's own.
 """
 
 from __future__ import annotations
@@ -62,20 +69,34 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import json
+from collections import Counter
 from typing import Literal, get_args
 from urllib.parse import quote
 
 from fastapi import HTTPException, Request, status
+from pydantic import TypeAdapter, ValidationError
 
 from sage_is_ai.env import ENABLE_EMBED
+from sage_is_ai.pages.agent_folders import (
+    clean,
+    folders_of,
+    inside,
+    parent,
+    rewrite,
+    shown,
+    tree,
+)
 from sage_is_ai.pages.i18n import lang_query, translator
 from sage_is_ai.pages.templates import render
 
 __all__ = [
     "AgentVerb",
     "AgentView",
+    "FolderVerb",
     "render_agents",
     "run_action",
+    "run_folder_action",
     "export_agents",
     "import_agents",
     "avatar_bytes",
@@ -170,7 +191,7 @@ def _visible(user, agent_id: str = ""):
 
 
 def _chat_only(user, listed) -> list:
-    """The agents this reader may chat with but not edit.
+    """The agents this reader may chat with but not edit, less the archived ones.
 
     Shown in Favorites alone, or a team favorite would reach nobody but its owner
     and the admins. Never handed to `_find`: an export carries the system prompt.
@@ -181,7 +202,11 @@ def _chat_only(user, listed) -> list:
         return []
     known = {m.id for m in listed}
     readable = Models.get_models_by_user_id(user.id, "read")
-    return [m for m in readable if m.is_active and m.id not in known]
+    return [
+        m
+        for m in readable
+        if m.is_active and m.id not in known and not getattr(m.meta, "hidden", False)
+    ]
 
 
 def _ui(user) -> dict:
@@ -223,7 +248,15 @@ PAGE_SIZE = 24
 AgentVerb = Literal[
     "toggle", "clone", "delete",
     "archive", "restore", "star", "unstar", "team", "unteam",
+    "label", "move",
 ]  # fmt: skip
+
+# What can be done to the open folder. Undo is here for a label and a move too:
+# all four write tags, so one undo puts tags back.
+FolderVerb = Literal["rename", "delete", "undo"]
+
+# What Undo sends back: each agent's tags before and after the change it undoes.
+_WAS = TypeAdapter(dict[str, tuple[list[str], list[str]]])
 
 _UNDO = {
     "archive": "restore",
@@ -298,8 +331,15 @@ async def render_agents(
     page: int = 1,
     message: str = "",
     undo: str = "",
+    was: dict | None = None,
+    was_in: str = "",
+    ask: tuple[str, str] = ("", ""),
 ) -> str:
-    """Build the context; `templates/agents.html` decides how it looks."""
+    """Build the context; `templates/agents.html` decides how it looks.
+
+    `was` is what an Undo of tags sends back, and `was_in` the folder it returns to
+    when the change took the reader out of it. `ask` is a question to put, and what
+    it is about."""
     _ = translator(request)
     lang = lang_query(request)
     locale = lang.split("=", 1)[1]
@@ -309,42 +349,33 @@ async def render_agents(
     chat_only_ids = {m.id for m in chat_only}
     stars = set(_ui(user).get("pinnedModels") or [])
     on_sites = _site_agents()
-    all_tags = sorted(
-        {
-            str(t.get("name"))
-            for m in models
-            if not (getattr(m.meta, "hidden", False) or False)
-            for t in (getattr(m.meta, "tags", None) or [])
-            if isinstance(t, dict) and t.get("name")
-        }
-    )
 
     # Every view is filtered the same way, so each count is what its view shows.
     needle = query.strip().lower()
     lists = {name: [] for name in get_args(AgentView)}
-    for m in [*models, *chat_only]:
+    seen = [*models, *chat_only]
+    for m in seen:
         meta = m.meta
         description = (getattr(meta, "description", None) or "").strip()
         owner = (m.user and m.user.name) or ""
         if needle and needle not in f"{m.name} {m.id} {description} {owner}".lower():
             continue
-        if tag and tag not in {
-            str(t.get("name"))
-            for t in (getattr(meta, "tags", None) or [])
-            if isinstance(t, dict)
-        }:
-            continue
         if getattr(meta, "hidden", False):
-            if m.id not in chat_only_ids:
-                lists["archived"].append(m)
+            lists["archived"].append(m)
             continue
         if m.id not in chat_only_ids:
             lists["all"].append(m)
         if m.id in stars or getattr(meta, "team_favorite", False):
             lists["favorites"].append(m)
 
+    # The folders of the agents in All, so a folder never names one a reader may not
+    # list. A search changes the counts and leaves the tree, or it would fold up.
+    folders = tree(m for m in models if not getattr(m.meta, "hidden", False))
+    held = Counter(path for m in lists["all"] for path in folders_of(m))
+    listed = [m for m in lists["all"] if tag in folders_of(m)] if tag else lists[view]
+
     rows = []
-    for m in lists[view]:
+    for m in listed:
         meta = m.meta
         description = (getattr(meta, "description", None) or "").strip()
         hidden = bool(getattr(meta, "hidden", False))
@@ -363,11 +394,7 @@ async def render_agents(
                 "is_active": bool(m.is_active),
                 "hidden": hidden,
                 "chat_only": m.id in chat_only_ids,
-                "tags": [
-                    str(t.get("name"))
-                    for t in (getattr(meta, "tags", None) or [])
-                    if isinstance(t, dict) and t.get("name")
-                ],
+                "folders": [shown(path) for path in folders_of(m)],
                 # Its editors' business, not every reader's.
                 "on_site": m.id in on_sites and m.id not in chat_only_ids,
                 "can_edit": _can_edit(user, m),
@@ -404,25 +431,52 @@ async def render_agents(
 
     # The query string a row action posts to, so its answer is the same place.
     state = _url("", locale, q=query, tag=tag, view=view, page=page)
+    undo_state = _url("", locale, q=query, tag=was_in or tag, view=view, page=page)
+
+    def folder(path):
+        return {
+            "path": path,
+            "name": path.rpartition("/")[2],
+            "shown": shown(path),
+            "depth": path.count("/"),
+            "count": held[path],
+            "href": url(tag=path),
+            "current": path == tag,
+        }
 
     return render(
         "agents.html",
         base=base,
         lang=lang,
         message=message,
-        undo_url=undo and f"{base}/{undo}{state}",
+        undo_url=undo and f"{base}/{undo}{undo_state}",
         undo_label=_("Undo"),
+        was=json.dumps(was) if was else "",
+        ask=_question(_, *ask, user=user, seen=seen, folders=folders, tag=tag),
         state=state,
         query=query,
         tag=tag,
         view=view,
+        folders=[folder(path) for path in folders],
+        folders_label=_("Folders"),
+        # The way up from the open folder, itself included, and the way down.
+        trail=[folder(path) for path in folders if tag and inside(tag, path)],
+        subfolders=[folder(path) for path in folders if tag and parent(path) == tag],
+        subfolders_label=_("Folders in here"),
+        can_change=bool(tag) and bool(_reach(user, seen, tag)[0]),
+        rename_label=_("Rename"),
+        rename_hint=_("Rename or move this folder"),
+        delete_folder_hint=_("Delete this folder; its agents stay"),
+        label_label=_("Label as"),
+        move_label=_("Move to"),
         views=[
             {
                 "key": name,
                 "label": label,
                 "icon": icon,
                 "count": len(lists[name]),
-                "href": url(view=name),
+                "href": url(view=name, tag=""),
+                "current": name == view and not tag,
             }
             for name, label, icon in (
                 ("favorites", _("Favorites"), "star"),
@@ -444,9 +498,6 @@ async def render_agents(
             "Delete removes the agent for good. Archive takes it out of every list and keeps it."
         ),
         cancel_label=_("Cancel"),
-        tags=all_tags,
-        tag_urls={t: url(tag=t) for t in all_tags},
-        all_tags_url=url(tag=""),
         clear_url=url(q=""),
         agents=visible,
         # The pager. Rendered only when there is more than one page, so a small
@@ -490,7 +541,6 @@ async def render_agents(
         search_label=_("Search agents"),
         search_action=_("Search"),
         clear_label=_("Clear"),
-        all_label=_("All"),
         create_label=_("New Agent"),
         edit_label=_("Edit"),
         actions_label=_("Actions"),
@@ -502,7 +552,9 @@ async def render_agents(
         export_all_label=_("Export Agents"),
         export_count=len(models),
         empty_label=_("No agent matches that search.")
-        if needle or tag
+        if needle
+        else _("No agent is in this folder itself.")
+        if tag
         else {
             "favorites": _("No favorites yet. Press the star on an agent."),
             "archived": _("Nothing is archived."),
@@ -510,8 +562,97 @@ async def render_agents(
     )
 
 
+def _reach(user, models, folder: str) -> tuple[list, int]:
+    """Who a change to this folder touches: the agents this person may edit, and how
+    many of the ones they can see it must leave alone."""
+    held = [m for m in models if any(inside(p, folder) for p in folders_of(m))]
+    mine = [m for m in held if _can_edit(user, m)]
+    return mine, len(held) - len(mine)
+
+
+def _question(_, kind: str, about: str, *, user, seen, folders, tag) -> dict:
+    """What the dialog says, or nothing. `about` is the agent for a label or a move,
+    and the name typed so far for a rename or a merge.
+
+    A count sits after its words, so no sentence has to agree with a number."""
+    if not kind:
+        return {}
+    if kind in ("label", "move"):
+        agent = _pick(seen, about)
+        title, submit = {
+            "label": ("Label {{name}} as", _("Label")),
+            "move": ("Move {{name}} to", _("Move")),
+        }[kind]
+        return {
+            "kind": kind,
+            "title": _(title, {"name": agent.name}),
+            "action": f"{kind}/{quote(agent.id)}",
+            "choices": [
+                {"path": path, "shown": shown(path)}
+                for path in folders
+                if path not in folders_of(agent)
+            ],
+            "choices_label": _("Folders"),
+            "filter_label": _("Find a folder"),
+            "field": {"label": _("New folder"), "value": ""},
+            "hint": _("A / puts it inside another: Sales/Leads"),
+            "submit": submit,
+            "cancel": _("Cancel"),
+        }
+
+    mine, left = _reach(user, seen, tag)
+    archived = sum(bool(getattr(m.meta, "hidden", False)) for m in mine)
+    below = {p for p in tree(mine) if inside(p, tag) and p != tag}
+    here = {"folder": shown(tag), "other": shown(about)}
+    title, note, inner, submit = {
+        "rename": (
+            _("Rename or move {{folder}}", here),
+            "",
+            _("Folders inside it that go along: {{count}}", {"count": len(below)}),
+            _("Rename"),
+        ),
+        "merge": (
+            _("{{other}} already exists", here),
+            _("{{folder}} and {{other}} become one folder.", here),
+            _("Folders inside it that go along: {{count}}", {"count": len(below)}),
+            _("Put them together"),
+        ),
+        "delete": (
+            _("Delete the folder {{folder}}?", here),
+            _("The agents stay. Only the label comes off them."),
+            _("Folders inside it that go too: {{count}}", {"count": len(below)}),
+            _("Delete folder"),
+        ),
+    }[kind]
+    facts = [_("Agents that change: {{count}}", {"count": len(mine)})]
+    if archived:
+        facts.append(_("Of these, archived: {{count}}", {"count": archived}))
+    if below:
+        facts.append(inner)
+    if left:
+        facts.append(
+            _("Left alone, because you may not edit them: {{count}}", {"count": left})
+        )
+    return {
+        "kind": kind,
+        "title": title,
+        "note": note,
+        "facts": facts,
+        "action": "folders/delete" if kind == "delete" else "folders/rename",
+        "field": {"label": _("Name"), "value": about or tag}
+        if kind == "rename"
+        else None,
+        "hint": _("A / puts it inside another: Sales/Leads"),
+        # What settles it: the answer to a merge names the folder again.
+        "settled": {} if kind == "rename" else {"to": about, "sure": "1"},
+        "submit": submit,
+        "danger": kind == "delete",
+        "cancel": _("Cancel"),
+    }
+
+
 async def run_action(
-    request: Request, user, agent_id: str, verb: str, **place
+    request: Request, user, agent_id: str, verb: str, to: str = "", **place
 ) -> str:
     """Run one row action through the API handler, then re-render the page.
 
@@ -535,9 +676,11 @@ async def run_action(
         delete_model_by_id,
         toggle_model_by_id,
         update_model_by_id,
+        update_tags,
     )
 
     _ = translator(request)
+    to, was, ask = clean(to), {}, ("", "")
 
     async def _toggle():
         agent = await toggle_model_by_id(request=request, id=agent_id, user=user)
@@ -610,6 +753,39 @@ async def run_action(
         await create_new_model(request=request, form_data=form, user=user)
         return _("Cloned {{name}}", {"name": agent_id})
 
+    async def _file(change, said: str) -> str:
+        """Put the agent in folder `to`, or ask which when none is named."""
+        nonlocal was, ask
+        agent = await _find(user, agent_id)
+        if not _can_edit(user, agent):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, ERROR_MESSAGES.ACCESS_PROHIBITED
+            )
+        if not to:
+            ask = (verb, agent_id)
+            return ""
+        was = await update_tags(request, user, [agent_id], change)
+        if not was:
+            said = "{{name}} is in {{folder}} already."
+        return _(said, {"name": agent.name, "folder": shown(to)})
+
+    async def _label():
+        return await _file(
+            lambda _id, names: names
+            if to in map(clean, names)
+            else [*names, to],
+            "{{name}} is now also in {{folder}}.",
+        )
+
+    async def _move():
+        here = place["tag"]
+        if here not in folders_of(await _find(user, agent_id)):
+            return _("Open a folder this agent is in, then move it.")
+        return await _file(
+            lambda _id, names: rewrite(names, here, to, below=False),
+            "{{name}} moved to {{folder}}.",
+        )
+
     # A table, not a chain. The previous version ended in a bare `else: # clone`,
     # so adding a fifth verb to AGENT_VERBS would have silently CLONED the agent
     # rather than failing — a wrong mutation, not a skipped one. Looking one up
@@ -625,10 +801,12 @@ async def run_action(
         "unstar": lambda: _star(False, "{{name}} is out of your favorites."),
         "team": lambda: _team(True, "{{name}} is a team favorite."),
         "unteam": lambda: _team(False, "{{name}} is no longer a team favorite."),
+        "label": _label,
+        "move": _move,
     }
     _check_verbs(handlers)
 
-    undo = _UNDO.get(verb, "")
+    undo = f"{_UNDO[verb]}/{quote(agent_id)}" if verb in _UNDO else ""
     try:
         message = await handlers[verb]()
     except HTTPException as exc:
@@ -637,8 +815,98 @@ async def run_action(
         request,
         user,
         message=message,
-        undo=undo and f"{undo}/{quote(agent_id)}",
+        undo="folders/undo" if was else undo,
+        was=was,
+        ask=ask,
         **place,
+    )
+
+
+async def run_folder_action(
+    request: Request,
+    user,
+    verb: FolderVerb,
+    *,
+    to: str = "",
+    sure: bool = False,
+    was: str = "",
+    **place,
+) -> str:
+    """Rename, delete or undo, on the folder the reader has open (`place["tag"]`)."""
+    from sage_is_ai.routers.models import update_tags
+
+    _ = translator(request)
+    folder, to = place["tag"], clean(to)
+
+    def page(message: str = "", **more):
+        return render_agents(request, user, message=message, **{**place, **more})
+
+    async def landed(at: str) -> str:
+        """The nearest folder that still exists, or All."""
+        listed = await _visible(user)
+        standing = tree(m for m in listed if not getattr(m.meta, "hidden", False))
+        while at and at not in standing:
+            at = parent(at)
+        return at
+
+    if verb == "undo":
+        try:
+            back = _WAS.validate_json(was)
+        except ValidationError:
+            return await page(_("Nothing to undo."))
+        # Only where the tags are still the ones this change left behind.
+        done = await update_tags(
+            request,
+            user,
+            back,
+            lambda id, now: back[id][0] if now == back[id][1] else now,
+        )
+        said, kept = _("Undone."), len(back) - len(done)
+        if kept:
+            said += " " + _(
+                "Changed since, and left as they are: {{count}}.", {"count": kept}
+            )
+        return await page(said, tag=await landed(folder))
+
+    models = await _visible(user)
+    mine, left = _reach(user, [*models, *_chat_only(user, models)], folder)
+    if not mine:
+        return await page(_("No agent you may edit is in this folder."))
+
+    if verb == "delete":
+        if not sure:
+            return await page(ask=("delete", ""))
+        to, said = "", _("The folder {{folder}} is deleted.", {"folder": shown(folder)})
+    else:
+        if not to:
+            return await page(ask=("rename", ""))
+        if to == folder:
+            return await page(_("It has that name already."), ask=("rename", to))
+        if inside(to, folder):
+            return await page(
+                _("A folder cannot go inside itself."), ask=("rename", to)
+            )
+        if not sure and to in tree(models):
+            return await page(ask=("merge", to))
+        said = _(
+            "{{folder}} is now {{other}}.",
+            {"folder": shown(folder), "other": shown(to)},
+        )
+
+    done = await update_tags(
+        request, user, [m.id for m in mine], lambda _id, now: rewrite(now, folder, to)
+    )
+    said += " " + _("Agents changed: {{count}}.", {"count": len(done)})
+    left += len(mine) - len(done)
+    if left:
+        said += " " + _("Left alone: {{count}}.", {"count": left})
+    return await page(
+        said,
+        undo="folders/undo" if done else "",
+        was=done,
+        was_in=folder,
+        tag=await landed(to or parent(folder)),
+        page=1,
     )
 
 

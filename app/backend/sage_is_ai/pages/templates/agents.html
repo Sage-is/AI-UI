@@ -10,7 +10,7 @@
    suffixes are `min-width` queries, so a base value written for a desktop and
    patched downward produces a broken phone layout. Base values here are the
    phone. Two things earn a suffix — the toolbar direction at `-sm`, and the
-   views, which are chips on a phone and a column from `-md`. Everything else
+   views and folders, which are chips on a phone and a column from `-md`. Everything else
    looks the same at every size, so repeating it in a suffix would be noise.
 
    The list itself has NO breakpoints at all: as many equal columns as fit from
@@ -45,7 +45,14 @@
 {% set list_s = "--d:grid; --gtc:repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); --g:.6rem; --lis:none; --p:0; --m:0 0 1rem" %}
 {% set chip_s = "--size:.7rem; --c:var(--muted); --p:.1rem .4rem; --radius:.4rem; --bgc:color-mix(in srgb, currentColor 8%, transparent); overflow-wrap:anywhere" %}
 {% set label_s = "--d:inline-block; --size:.7rem; --p:.05rem .5rem; --radius:999px" %}
-{% set item_s = "--d:block; --w:100%; --bxs:border-box; --ta:left; --p:.4rem .6rem; --m:0; --size:.85rem; --weight:400; --radius:.4rem; --b:none; --bg:none; --boxs:none; --c:inherit; --td:none; --cur:pointer; --c-hover:inherit; --bgc-hover:color-mix(in srgb, currentColor 8%, transparent)" %}
+{# A menu entry is 44 px to tap on a phone, and closer together from `-md`. #}
+{% set item_s = "--d:block; --w:100%; --bxs:border-box; --ta:left; --p:.8rem .6rem; --p-md:.4rem .6rem; --m:0; --size:.85rem; --weight:400; --radius:.4rem; --b:none; --bg:none; --boxs:none; --c:inherit; --td:none; --cur:pointer; --c-hover:inherit; --bgc-hover:color-mix(in srgb, currentColor 8%, transparent)" %}
+{% set tap_s = "--minh:44px; --m:0" %}
+{% set field_s = "--w:100%; --minw:0; --bxs:border-box; --m:0; --p:.4rem .65rem; --minh:44px; --size:1rem; --size-md:.85rem; --br:.5rem; outline:1px solid var(--line); --bgc:transparent; --c:inherit" %}
+{# A view or a folder, and what marks the one the reader is in. #}
+{% set place_s = "--minh:44px; --g:.5rem; --radius-md:.6rem" %}
+{% set here_s = "; --weight:600; border-color:currentColor" %}
+{% macro icon(name) %}<svg aria-hidden="true" style="--w:1.1rem; --h:1.1rem; --fs:0; stroke-width:1.6"><use href="/static/sprites/icons.svg#{{ name }}" /></svg>{% endmacro %}
 {% macro post(hook, verb, id, label) %}<li><form data-cy="{{ hook }}" method="post" action="{{ base }}/{{ verb }}/{{ id | urlencode }}{{ state }}"><button type="submit" style="{{ item_s }}">{{ label }}</button></form></li>{% endmacro %}
 
 {# Search, the create link and the count on one bar. Stacked on a phone, one
@@ -79,7 +86,7 @@
    thing that looked like a shape change when the whole panel was one target.
 
    The three regions inside all change together and none of them can be left
-   behind: the tag row carries `aria-current`, the pager carries the page number
+   behind: the folders carry `aria-current` and their counts, the pager carries the page number
    and the count of what is shown, and the list is what changed. Swapping the
    list alone would leave a pager describing a list that no longer exists.
 
@@ -96,38 +103,115 @@
 {% if message %}
 <div class="toast toast-float toast-info" role="status" data-cy="agents-message" style="--d:flex; --ai:center; --jc:space-between; --g:.75rem"><span>{{ message }}</span>
   {% if undo_url %}
-  <form data-cy="agents-undo" method="post" action="{{ undo_url }}"><button class="btn" type="submit" style="--m:0; --weight:600">{{ undo_label }}</button></form>
+  <form data-cy="agents-undo" method="post" action="{{ undo_url }}">{% if was %}<input type="hidden" name="was" value="{{ was }}" />{% endif %}<button class="btn" type="submit" style="--m:0; --weight:600">{{ undo_label }}</button></form>
   {% endif %}
 </div>
 {% endif %}
 
-{# The three views: chips that wrap on a phone, a column on the left from `-md`.
-   Links, so the view sits in the URL beside the search and the tag. #}
+{# One question at a time, asked by the server (`agents_panel._question`), so it is
+   there with no script. Startr Swap raises it to a real modal: Escape, the focus
+   kept inside. Cancel is the dialog's own close, so it asks the server nothing;
+   `--m:auto` is what centres it: the app that hosts this page resets margins.
+   `data-swap-off` keeps the swapper from reading that form as a search. A form per
+   folder and one for the new name, so Enter in the box never presses a folder. #}
+{% if ask %}
+<dialog open data-cy="agents-ask" data-ask="{{ ask.kind }}" aria-labelledby="agents-ask-title" style="{{ ws.dialog_s }}; --w:calc(100% - 2rem); --bxs:border-box; --m:auto; --c:inherit; --z:20; border:0; --boxs:0 0 0 100vmax rgba(0,0,0,.35)">
+  {# A list of folders starts at its title: a box in focus would open a phone's
+     keyboard over the list. #}
+  <h2 id="agents-ask-title"{% if ask.choices is defined %} tabindex="-1" autofocus{% endif %} style="--size:1rem; --m:0 0 .6rem; --oe:none; overflow-wrap:anywhere">{{ ask.title }}</h2>
+  {% if ask.note %}<p style="--size:.85rem; --m:0 0 .6rem">{{ ask.note }}</p>{% endif %}
+  {% if ask.facts %}
+  <ul style="--size:.85rem; --lis:none; --p:0; --m:0 0 .6rem">
+    {% for fact in ask.facts %}<li>{{ fact }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if ask.choices %}
+  {% if ask.choices | length > 8 %}
+  <input type="search" hidden data-filter="agents-ask-folders" aria-label="{{ ask.filter_label }}" placeholder="{{ ask.filter_label }}" style="{{ field_s }}; --mb:.4rem" />
+  {% endif %}
+  <ul id="agents-ask-folders" aria-label="{{ ask.choices_label }}" style="--lis:none; --p:.15rem; --m:0 0 .8rem; --maxh:40vh; --ofy:auto">
+    {% for c in ask.choices %}
+    <li data-filter-row><form method="post" action="{{ base }}/{{ ask.action }}{{ state }}" style="--m:0"><button class="btn" type="submit" name="to" value="{{ c.path }}" data-cy="agents-ask-folder" style="{{ tap_s }}; --w:100%; --g:.5rem; --radius:.5rem; border-color:transparent; --ta:left; overflow-wrap:anywhere">{{ icon("folder") }}{{ c.shown }}</button></form></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {# Before the form's own buttons in the page, after them to the eye: Cancel is on
+     the left, as in every dialog here. #}
+  <form data-cy="agents-ask-form" id="agents-ask-form" method="post" action="{{ base }}/{{ ask.action }}{{ state }}" style="--m:0">
+    {% if ask.field %}
+    <label for="agents-ask-to" style="--d:block; --size:.8rem; --weight:600; --m:0 0 .25rem">{{ ask.field.label }}</label>
+    <input id="agents-ask-to" data-cy="agents-ask-to" name="to" value="{{ ask.field.value }}" required maxlength="200" autocomplete="off" aria-describedby="agents-ask-hint"{% if ask.kind == "rename" %} autofocus{% endif %} style="{{ field_s }}" />
+    <small id="agents-ask-hint" style="--d:block; --size:.75rem; --c:var(--muted); --m:.25rem 0 0">{{ ask.hint }}</small>
+    {% endif %}
+    {% for name, value in (ask.settled or {}).items() %}<input type="hidden" name="{{ name }}" value="{{ value }}" />{% endfor %}
+  </form>
+  <div style="{{ ws.dialog_actions_s }}; --jc:flex-end">
+    <form method="dialog" data-swap-off style="--m:0"><button class="btn" type="submit" data-cy="agents-ask-cancel"{% if not ask.field %} autofocus{% endif %} style="{{ tap_s }}">{{ ask.cancel }}</button></form>
+    <button class="btn{{ " btn-danger" if ask.danger else " btn-primary" }}" type="submit" form="agents-ask-form" data-cy="agents-ask-confirm" style="{{ tap_s }}">{{ ask.submit }}</button>
+  </div>
+</dialog>
+{% endif %}
+
+{# The three views and the folders: links, so the place sits in the URL beside the
+   search, and one of them is current. Chips that wrap on a phone, a column on the
+   left from `-md`.
+
+   The folders are one list. On a phone it is a popover behind one button, so many
+   folders never push the cards down; from `-md` its props lay it out in the column
+   whether it is open or not. No `--d` without a suffix here: it would show the
+   closed popover on a phone. #}
 <nav aria-label="{{ views_label }}" style="--d:flex; --fw:wrap; --g:.4rem; --fd-md:column; --fw-md:nowrap">
   {% for v in views %}
-  <a class="btn" data-cy="agents-view" data-view="{{ v.key }}" data-count="{{ v.count }}"{% if v.key == view %} aria-current="page"{% endif %} href="{{ v.href }}" style="--minh:2.75rem; --g:.5rem; --radius-md:.6rem{% if v.key == view %}; --weight:600; border-color:currentColor{% else %}; --bc-md:transparent{% endif %}">
-    <svg aria-hidden="true" style="--w:1.1rem; --h:1.1rem; --fs:0; stroke-width:1.6"><use href="/static/sprites/icons.svg#{{ v.icon }}" /></svg>
+  <a class="btn" data-cy="agents-view" data-view="{{ v.key }}" data-count="{{ v.count }}"{% if v.current %} aria-current="page"{% endif %} href="{{ v.href }}" style="{{ place_s }}{{ here_s if v.current else "; --bc-md:transparent" }}">
+    {{ icon(v.icon) }}
     {{ v.label }} <small style="--c:var(--muted); --ml-md:auto">{{ v.count }}</small>
   </a>
   {% endfor %}
+  {% if folders %}
+  <button class="btn" type="button" data-cy="agents-folders-open" popovertarget="agents-folders" style="{{ place_s }}; --m:0; --d-md:none{{ here_s if tag }}">
+    {{ icon("folder") }}
+    {{ folders_label }} <small style="--c:var(--muted)">{{ folders | length }}</small>
+  </button>
+  <div popover id="agents-folders" data-cy="agents-folders" style="--w:calc(100% - 2rem); --maxw:26rem; --maxh:75vh; --bxs:border-box; --m:auto; --p:1rem; --radius:.6rem; --bgc:var(--background); --c:inherit; border:0; --boxs:0 0 0 100vmax rgba(0,0,0,.35);
+              --d-md:block; --pos-md:static; --w-md:100%; --maxh-md:none; --m-md:.6rem 0 0; --p-md:0; --bgc-md:transparent; --boxs-md:none">
+    <h2 id="agents-folders-title" style="--size:.75rem; --weight:600; --c:var(--muted); --m:0 0 .35rem .9rem">{{ folders_label }}</h2>
+    <ul aria-labelledby="agents-folders-title" style="--lis:none; --p:0; --m:0">
+      {% for f in folders %}
+      {# The name alone is what the eye reads, by its indent; a screen reader gets the
+         whole path. Four steps of indent, then the names would have no room. #}
+      <li style="--pl:{{ [f.depth, 4] | min * 0.9 }}rem"><a class="btn" data-cy="agents-folder" data-folder="{{ f.path }}" data-count="{{ f.count }}"{% if f.current %} aria-current="page"{% endif %} aria-label="{{ f.shown }}, {{ f.count }}" title="{{ f.shown }}" href="{{ f.href }}" style="{{ place_s }}; --w:100%; --bxs:border-box{{ here_s if f.current else "; --bc:transparent" }}">
+        {{ icon("folder-open" if f.current else "folder") }}
+        <span style="--minw:0; overflow-wrap:anywhere">{{ f.name }}</span> <small style="--c:var(--muted); --ml:auto">{{ f.count }}</small>
+      </a></li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
 </nav>
 
 <div style="--minw:0">
 {% if view_note %}<p style="--size:.8rem; --c:var(--muted); --m:0 0 .75rem">{{ view_note }}</p>{% endif %}
 
-{# `or tag`: archiving a tag's last agent empties this row, and the reader still
-   needs a way out of the filter. #}
-{% if tags or tag %}
-{# Wraps rather than scrolls sideways. The Svelte row scrolls horizontally and
-   hijacks the wheel to do it, which is a thing to opt into deliberately rather
-   than inherit — on a phone a wrapped set of tags is reachable and a
-   horizontally-scrolling one hides its own overflow. #}
-<nav style="--d:flex; --fw:wrap; --g:.3rem; --m:0 0 .75rem">
-  <a class="btn" data-cy="agents-tag-all" href="{{ all_tags_url }}"{% if not tag %} aria-current="page" style="--weight:600; border-color:currentColor"{% endif %}>{{ all_label }}</a>
-  {% for t in tags %}
-  <a class="btn" data-cy="agents-tag" href="{{ tag_urls[t] }}"{% if t == tag %} aria-current="page" style="--weight:600; border-color:currentColor"{% endif %}>{{ t }}</a>
+{# The open folder: where it is, what can be done to it, and what is inside. With
+   nothing left in it the folder is gone, and only its name stays until the reader
+   leaves. #}
+{% if tag %}
+<header data-cy="agents-folder-head" style="--d:flex; --fw:wrap; --ai:center; --g:.4rem; --m:0 0 .6rem">
+  <h2 style="--size:1rem; --m:0; --fx:1 1 6rem; overflow-wrap:anywhere">
+    {% for f in trail %}{% if not loop.first %} / {% endif %}{% if f.current %}{{ f.name }}{% else %}<a data-cy="agents-folder-up" href="{{ f.href }}" style="--c:inherit">{{ f.name }}</a>{% endif %}{% else %}{{ tag | replace("/", " / ") }}{% endfor %}
+  </h2>
+  {% if can_change %}
+  <form method="post" action="{{ base }}/folders/rename{{ state }}" style="--m:0"><button class="btn" type="submit" data-cy="agents-folder-rename" aria-label="{{ rename_label }}: {{ tag | replace("/", " / ") }}" title="{{ rename_hint }}" style="{{ tap_s }}; --px:.7rem">{{ rename_label }}…</button></form>
+  <form method="post" action="{{ base }}/folders/delete{{ state }}" style="--m:0"><button class="btn" type="submit" data-cy="agents-folder-delete" aria-label="{{ delete_label }}: {{ tag | replace("/", " / ") }}" title="{{ delete_folder_hint }}" style="{{ tap_s }}; --px:.7rem">{{ delete_label }}…</button></form>
+  {% endif %}
+</header>
+{% if subfolders %}
+<nav aria-label="{{ subfolders_label }}" style="--d:flex; --fw:wrap; --g:.4rem; --m:0 0 .75rem">
+  {% for f in subfolders %}
+  <a class="btn" data-cy="agents-subfolder" href="{{ f.href }}" style="{{ place_s }}; overflow-wrap:anywhere">{{ icon("folder") }}{{ f.name }} <small style="--c:var(--muted)">{{ f.count }}</small></a>
   {% endfor %}
 </nav>
+{% endif %}
 {% endif %}
 
 {# Equal columns that fill the row, a partial last row included: the cards in it
@@ -171,12 +255,12 @@
 
     <p style="{{ desc_s }}">{{ a.description }}</p>
 
-    {# One row: what it is on the left, what you do most on the right, the rest in
-       the menu. The tags wrap; the buttons do not. #}
+    {# One row: what it is and its folders on the left, what you do most on the right, the rest in
+       the menu. The folders wrap; the buttons do not. #}
     <div style="{{ act_s }}">
       <span style="--d:flex; --fw:wrap; --g:.25rem; --fx:1 1 0; --minw:0">
         {% if a.on_site %}<small data-cy="agents-on-site" style="{{ chip_s }}">{{ on_site_label }}</small>{% endif %}
-        {% for t in a.tags %}<small style="{{ chip_s }}">{{ t }}</small>{% endfor %}
+        {% for f in a.folders %}<small style="{{ chip_s }}">{{ f }}</small>{% endfor %}
       </span>
       {% if not a.chat_only %}
       {% if a.can_edit %}
@@ -191,6 +275,10 @@
         <ul style="{{ menu_s }}">
           {% if embed_base %}
           <li><a data-cy="agents-embed" href="{{ embed_base }}?id={{ a.id | urlencode }}" style="{{ item_s }}">{{ embed_label }}</a></li>
+          {% endif %}
+          {% if a.can_edit %}
+          {{ post("agents-menu-label", "label", a.id, label_label ~ "…") }}
+          {% if tag %}{{ post("agents-menu-move", "move", a.id, move_label ~ "…") }}{% endif %}
           {% endif %}
           {{ post("agents-toggle", "toggle", a.id, a.toggle_label) }}
           {{ post("agents-menu-clone", "clone", a.id, clone_label) }}
@@ -228,11 +316,11 @@
 </ul>
 {# The pager renders only when there is more than one page, so a small instance
    never sees machinery it does not need. Links, not buttons and not script: the
-   page number lives in the URL beside the search and the tag, so a reader can
+   page number lives in the URL beside the search and the folder, so a reader can
    bookmark page 3 of a filtered list and the back button walks it backwards.
 
-   `aria-current="page"` marks the current one — the same attribute the tag row
-   uses, so the state is in the accessibility tree and not only in the weight. #}
+   `aria-current="page"` marks the current one — the same attribute the views and folders
+   use, so the state is in the accessibility tree and not only in the weight. #}
 {% if pager %}
 <nav data-cy="agents-pager" aria-label="Pages"
      style="--d:flex; --fw:wrap; --ai:center; --g:.3rem; --m:0 0 1.25rem">

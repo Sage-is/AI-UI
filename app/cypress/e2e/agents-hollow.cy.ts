@@ -84,6 +84,25 @@ describe('the hollowed /workshop/models hosts the Agents page', () => {
 		inTheApp();
 	});
 
+	it('opens a folder and changes one without leaving the app', () => {
+		row().find('[data-cy="agents-menu"]').click();
+		row().find('[data-cy="agents-menu-label"] button').click();
+		cy.get('dialog:modal [data-cy="agents-ask-to"]').type('cy-hollow/deep{enter}');
+		cy.get(`${HOST} [data-cy="agents-folder"][data-folder="cy-hollow/deep"]`).click();
+		cy.location('search').should('contain', 'tag=cy-hollow');
+		row().should('exist');
+		inTheApp();
+
+		cy.get(`${HOST} [data-cy="agents-folder-rename"]`).click();
+		cy.get('dialog:modal [data-cy="agents-ask-to"]').clear().type('cy-renamed{enter}');
+		cy.get(`${HOST} [data-cy="agents-folder"][data-folder="cy-renamed"]`).should('exist');
+		cy.get(`${HOST} [data-cy="agents-folder-delete"]`).click();
+		cy.get('dialog:modal [data-cy="agents-ask-cancel"]').click();
+		cy.get('dialog[open]').should('not.exist');
+		row().should('exist');
+		inTheApp();
+	});
+
 	it("a star reaches the app's own settings, so its next save keeps it", () => {
 		cy.intercept('GET', '**/api/v1/users/user/settings').as('settings');
 		row().find('[data-cy="agents-star"] button').click();

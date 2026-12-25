@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from sage_is_ai.models.models import ModelForm, Models
 from sage_is_ai.models.users import Users
-from sage_is_ai.pages import agents_panel, auth, router as pages_router
+from sage_is_ai.pages import agent_folders, agents_panel, auth, router as pages_router
 from sage_is_ai.routers import models as models_router
 from sage_is_ai.routers.test_embed import EmbedCase
 from sage_is_ai.utils.auth import get_verified_user
@@ -75,8 +75,8 @@ class PageCase(unittest.TestCase):
         self.assertEqual(reply.status_code, 200, reply.text[:300])
         return reply.text
 
-    def press(self, verb, ident, **query):
-        reply = self.client.post(f"{BASE}/{verb}/{ident}", params=query)
+    def press(self, verb, ident, form=None, **query):
+        reply = self.client.post(f"{BASE}/{verb}/{ident}", params=query, data=form)
         self.assertEqual(reply.status_code, 200, reply.text[:300])
         return reply.text
 
@@ -108,7 +108,7 @@ class Archive(PageCase):
         self.assertEqual(self.rows(self.page()), [kept])
         self.assertEqual(self.rows(self.page(view="favorites")), [])
         self.assertEqual(self.rows(self.page(view="archived")), [gone])
-        self.assertEqual(self.addresses(self.page(), "agents-tag"), [f"{BASE}?lang=en-US&tag=now"])
+        self.assertEqual(self.addresses(self.page(), "agents-folder"), [f"{BASE}?lang=en-US&tag=now"])
         # What the chat's picker and @-mentions read: still served, so its chats
         # go on, and marked, which is what both of them leave out.
         self.assertTrue(self.app.state.MODELS[gone]["info"]["meta"]["hidden"])
@@ -299,7 +299,7 @@ class Views(PageCase):
         self.assertEqual(self.counts(self.page()), {"favorites": 1, "all": 31, "archived": 1})
         self.assertEqual(self.counts(self.page(q="writer")), {"favorites": 0, "all": 30, "archived": 1})
         html = self.press("archive", self.many[0], tag="writing", view="all")
-        self.assertEqual(self.counts(html), {"favorites": 0, "all": 29, "archived": 2})
+        self.assertEqual(self.counts(html), {"favorites": 1, "all": 30, "archived": 2})
         self.assertIn("29 agents", html)
 
     def test_export_all_counts_what_it_exports(self):
@@ -307,12 +307,12 @@ class Views(PageCase):
         self.assertIn("(32)", html)
         self.assertEqual(len(self.client.get(f"{BASE}/export").json()), 32)
 
-    def test_search_tag_and_language_survive_a_switch_and_it_starts_at_page_1(self):
+    def test_search_and_language_survive_a_switch_and_it_starts_at_page_1(self):
         html = self.page(q="writer", tag="writing", page=2, lang="es-ES")
         self.assertEqual(self.addresses(html, "agents-view"), [
-            f"{BASE}?lang=es-ES&q=writer&tag=writing&view=favorites",
-            f"{BASE}?lang=es-ES&q=writer&tag=writing",
-            f"{BASE}?lang=es-ES&q=writer&tag=writing&view=archived",
+            f"{BASE}?lang=es-ES&q=writer&view=favorites",
+            f"{BASE}?lang=es-ES&q=writer",
+            f"{BASE}?lang=es-ES&q=writer&view=archived",
         ])
 
     def test_an_action_answers_with_the_page_it_was_pressed_on(self):
@@ -326,10 +326,9 @@ class Views(PageCase):
         theirs = self.agent("Plain", owner=self.ana)
         self.assertEqual(self.rows(self.page(q=self.ana.name)), [theirs])
 
-    def test_an_action_a_tag_and_a_search_stay_in_the_view(self):
+    def test_an_action_and_a_search_stay_in_the_view(self):
         html = self.page(q="writer", view="archived", lang="en-US")
         self.assertEqual(self.addresses(html, "agents-toggle"), [f"{BASE}/toggle/{self.old}?lang=en-US&q=writer&view=archived"])
-        self.assertIn(f"{BASE}?lang=en-US&q=writer&tag=code&view=archived", self.addresses(html, "agents-tag"))
         self.assertEqual(self.addresses(html, "agents-search-clear"), [f"{BASE}?lang=en-US&view=archived"])
         self.assertIn('<input type="hidden" name="view" value="archived"', html)
         self.assertIn('<input type="hidden" name="lang" value="en-US"', html)
@@ -347,7 +346,275 @@ class Views(PageCase):
         for ident in self.many:
             Models.delete_model_by_id(ident)
         html = self.press("archive", self.other, tag="code")
-        self.assertEqual((self.rows(html), self.addresses(html, "agents-tag-all")), ([], [f"{BASE}?lang=en-US"]))
+        self.assertEqual((self.rows(html), self.addresses(html, "agents-view")[1]), ([], f"{BASE}?lang=en-US"))
+
+
+class FolderPaths(unittest.TestCase):
+    """The rules on their own: one spelling, whole parts."""
+
+    def test_a_path_has_one_spelling(self):
+        for typed, path in (
+            ("Sales", "Sales"), ("  Sales / Realtors  /Leads ", "Sales/Realtors/Leads"), ("/Sales//Leads/", "Sales/Leads"),
+            ("Big   Deals", "Big Deals"), ("a\tb/\n", "a b"), (" / // ", ""), ("", ""), (None, ""),
+        ):  # fmt: skip
+            self.assertEqual(agent_folders.clean(typed), path, typed)
+
+    def test_only_whole_parts_match(self):
+        for path, held in (("Sales", True), ("Sales/Leads", True), ("Salesforce", False), ("Salesforce/Leads", False), ("Old/Sales", False), ("", False)):
+            self.assertEqual(agent_folders.inside(path, "Sales"), held, path)
+
+    def test_a_rewrite_touches_the_prefix_and_nothing_else(self):
+        names = ["Sales", " Sales / Leads", "Salesforce", "Mine", "Old/Sales"]
+        self.assertEqual(agent_folders.rewrite(names, "Sales", "Team/Clients"), ["Team/Clients", "Team/Clients/Leads", "Salesforce", "Mine", "Old/Sales"])
+        self.assertEqual(agent_folders.rewrite(names, "Sales", ""), ["Salesforce", "Mine", "Old/Sales"])
+        self.assertEqual(agent_folders.rewrite(names, "Sales", "Mine", below=False), ["Mine", " Sales / Leads", "Salesforce", "Old/Sales"])
+
+
+class FolderCase(PageCase):
+    """Helpers for the folder tests; no tests of its own."""
+
+    def tags(self, ident):
+        return [tag["name"] for tag in self.meta(ident)["tags"]]
+
+    @staticmethod
+    def folders(html):
+        return {unescape(path): int(count) for path, count in re.findall(r'data-cy="agents-folder" data-folder="([^"]*)" data-count="(\d+)"', html)}
+
+    @staticmethod
+    def question(html):
+        found = re.search(r'<dialog open data-cy="agents-ask" data-ask="(\w+)".*?</dialog>', html, re.S)
+        return (found.group(1), unescape(found.group(0))) if found else ("", "")
+
+    def folder(self, verb, tag, **form):
+        reply = self.client.post(f"{BASE}/folders/{verb}", params={"tag": tag}, data=form)
+        self.assertEqual(reply.status_code, 200, reply.text[:300])
+        return reply.text
+
+    def undo(self, html):
+        (address,) = self.addresses(html, "agents-undo")
+        was = re.search(r'name="was" value="([^"]*)"', html)
+        reply = self.client.post(address, data={"was": unescape(was.group(1))} if was else None)
+        self.assertEqual(reply.status_code, 200, reply.text[:300])
+        return reply.text
+
+
+class Folders(FolderCase):
+    def setUp(self):
+        super().setUp()
+        self.lead = self.agent("Lead", tags=["Sales/Realtors/Leads"])
+        self.sales = self.agent("Seller", tags=["Sales", "website-agent"])
+        self.force = self.agent("Force", tags=["Salesforce"])
+
+    def test_the_tags_are_the_tree_with_parents_and_counts(self):
+        self.agent("Messy", tags=[" Sales // Realtors/Leads/", "Sales/Realtors/Leads"])
+        html = self.page()
+        self.assertEqual(list(self.folders(html).items()), [
+            ("Sales", 1), ("Sales/Realtors", 0), ("Sales/Realtors/Leads", 2), ("Salesforce", 1), ("website-agent", 1),
+        ])
+        self.assertIn(f"{BASE}?lang=en-US&tag=Sales%2FRealtors%2FLeads", self.addresses(html, "agents-folder"))
+
+    def test_a_folder_shows_exactly_its_own_agents_and_lists_what_is_inside(self):
+        html = self.page(tag="Sales")
+        self.assertEqual(self.rows(html), [self.sales])
+        self.assertEqual(self.addresses(html, "agents-subfolder"), [f"{BASE}?lang=en-US&tag=Sales%2FRealtors"])
+        self.assertLess(html.index("agents-subfolder"), html.index("agents-row"))
+        self.assertEqual(self.rows(self.page(tag=" Sales//Realtors/ ")), [])
+        self.assertEqual(self.rows(self.page(tag="Sales/Realtors/Leads")), [self.lead])
+
+    def test_archiving_the_last_agent_takes_the_folder_away(self):
+        self.assertNotIn("Sales/Realtors", self.folders(self.press("archive", self.lead)))
+
+    def test_a_folder_is_a_place_of_its_own(self):
+        html = self.page(tag="Sales", view="archived")
+        self.assertEqual(re.findall(r'data-view="\w+" data-count="\d+" aria-current', html), [])
+        self.assertEqual(re.findall(r'data-folder="([^"]*)" data-count="\d+" aria-current="page"', html), ["Sales"])
+        self.assertEqual(self.rows(html), [self.sales])
+
+    def test_a_count_is_what_the_folder_shows_during_a_search(self):
+        html = self.page(q="seller")
+        self.assertEqual(self.folders(html)["Sales"], 1)
+        self.assertEqual(self.folders(html)["Sales/Realtors/Leads"], 0)
+        self.assertEqual(self.addresses(html, "agents-folder")[0], f"{BASE}?lang=en-US&q=seller&tag=Sales")
+
+    def test_nothing_shows_through_of_an_agent_you_cannot_see(self):
+        mine = self.agent("Anas", owner=self.ana, tags=["Mine"], access={})
+        self.agent("Secret", owner=self.ben, tags=["Merger/Ben", "Mine"], access={})
+        self.sign_in(self.ana)
+        html = self.page()
+        self.assertEqual((self.folders(html), self.rows(html)), ({"Mine": 1}, [mine]))
+        # Nor through a question about the same name, nor a merge with it.
+        for html in (self.folder("rename", "Mine"), self.folder("delete", "Mine"), self.press("label", mine), self.folder("rename", "Mine", to="Merger/Ben")):
+            self.assertNotIn("Left alone", html)
+            self.assertNotEqual(self.question(html)[0], "merge")
+        self.assertEqual(self.tags("secret"), ["Merger/Ben", "Mine"])
+
+    def test_a_folder_s_name_is_text(self):
+        self.agent("Odd", tags=["<b>Odd</b>"])
+        for html in (self.page(), self.page(tag="<b>Odd</b>"), self.folder("delete", "<b>Odd</b>")):
+            self.assertNotIn("<b>Odd", html)
+
+
+class LabelAndMove(FolderCase):
+    def test_label_adds_a_folder_and_undo_takes_it_off(self):
+        ident = self.agent("Helper", tags=["Sales"])
+        self.agent("Other", tags=["Team/Office"])
+        kind, ask = self.question(self.press("label", ident))
+        self.assertEqual(kind, "label")
+        self.assertIn('name="to" value="Team/Office"', ask)
+        self.assertNotIn('name="to" value="Sales"', ask)  # it is there already
+        self.assertEqual(self.tags(ident), ["Sales"])
+        html = self.press("label", ident, {"to": " Team / New "}, tag="Sales")
+        self.assertEqual((self.said(html), self.tags(ident)), ("Helper is now also in Team / New.", ["Sales", "Team/New"]))
+        html = self.undo(html)
+        self.assertEqual((self.said(html), self.tags(ident), self.rows(html)), ("Undone.", ["Sales"], [ident]))
+
+    def test_a_label_it_has_is_not_added_twice(self):
+        ident = self.agent("Helper", tags=[" Sales/"])
+        html = self.press("label", ident, {"to": "Sales"})
+        self.assertEqual((self.said(html), self.tags(ident)), ("Helper is in Sales already.", [" Sales/"]))
+        self.assertNotIn("agents-undo", html)
+
+    def test_move_swaps_the_open_folder_and_no_other(self):
+        ident = self.agent("Helper", tags=["Sales", "Sales/Leads", "Mine"])
+        kind, ask = self.question(self.press("move", ident, tag="Sales"))
+        self.assertEqual((kind, 'value="Sales"' in ask), ("move", False))
+        html = self.press("move", ident, {"to": "Old"}, tag="Sales")
+        self.assertEqual((self.said(html), self.tags(ident)), ("Helper moved to Old.", ["Old", "Sales/Leads", "Mine"]))
+        self.assertEqual(self.rows(html), [])  # the reader stays where they were
+        self.assertEqual(self.rows(self.undo(html)), [ident])
+        self.assertEqual(self.tags(ident), ["Sales", "Sales/Leads", "Mine"])
+
+    def test_move_is_offered_in_a_folder_only(self):
+        ident = self.agent("Helper", tags=["Sales"])
+        self.assertNotIn('data-cy="agents-menu-move"', self.page())
+        self.assertIn('data-cy="agents-menu-move"', self.page(tag="Sales"))
+        for query in ({}, {"tag": "Elsewhere"}):
+            self.press("move", ident, {"to": "Old"}, **query)
+        self.assertEqual(self.tags(ident), ["Sales"])
+
+    def test_nobody_labels_an_agent_they_may_not_edit(self):
+        team = self.agent("Team Pick", team_favorite=True, tags=["Sales"])
+        shared = self.agent("Shared", tags=["Sales"], access={"read": {"user_ids": [self.ana.id]}})
+        self.sign_in(self.ana)
+        self.assertNotIn('data-cy="agents-menu-label"', self.page(view="favorites"))
+        for ident in (team, shared):
+            for verb in ("label", "move"):
+                self.press(verb, ident, {"to": "Mine"}, tag="Sales")
+                self.assertEqual(self.question(self.press(verb, ident, tag="Sales")), ("", ""))
+            self.assertEqual(self.tags(ident), ["Sales"])
+
+    def test_the_rest_of_the_agent_is_as_it_was(self):
+        ident = self.agent("Helper", tags=["Sales"], description="Helps.", team_favorite=True)
+        before = Models.get_model_by_id(ident).model_dump()
+        self.press("label", ident, {"to": "New"})
+        after = Models.get_model_by_id(ident).model_dump()
+        before["meta"]["tags"] = after["meta"]["tags"] = None
+        self.assertEqual(before, after)
+        self.assertEqual(self.app.state.MODELS[ident]["info"]["meta"]["tags"][1], {"name": "New"})  # the chat knows at once
+
+
+class ChangeAFolder(FolderCase):
+    def setUp(self):
+        super().setUp()
+        self.top = self.agent("Top", tags=["Sales", "Mine"])
+        self.low = self.agent("Low", tags=["Sales/Leads"])
+        self.old = self.agent("Old", tags=["Sales/Leads/Cold"], hidden=True)
+        self.force = self.agent("Force", tags=["Salesforce"])
+        self.all = [self.top, self.low, self.old, self.force]
+
+    def every(self):
+        return [self.tags(ident) for ident in self.all]
+
+    def test_rename_rewrites_the_folder_and_everything_inside(self):
+        was = self.every()
+        kind, ask = self.question(self.folder("rename", "Sales"))
+        self.assertEqual(kind, "rename")
+        self.assertIn("Agents that change: 3", ask)
+        self.assertIn("Of these, archived: 1", ask)
+        self.assertNotIn("Left alone", ask)
+        self.assertEqual(self.every(), was)  # asking changes nothing
+        with mock.patch.object(models_router, "_reindex", mock.AsyncMock()) as index:
+            html = self.folder("rename", "Sales", to="Team / Clients")
+        index.assert_awaited_once()  # however many agents
+        self.assertEqual(self.every(), [["Team/Clients", "Mine"], ["Team/Clients/Leads"], ["Team/Clients/Leads/Cold"], ["Salesforce"]])
+        self.assertEqual((self.said(html), self.rows(html)), ("Sales is now Team / Clients. Agents changed: 3.", [self.top]))
+        html = self.undo(html)
+        self.assertEqual((self.every(), self.rows(html)), (was, [self.top]))
+
+    def test_a_rename_onto_a_folder_that_exists_asks_first(self):
+        both = self.agent("Both", tags=["Clients", "Sales"])
+        was = self.every()
+        kind, ask = self.question(self.folder("rename", "Sales", to="Clients"))
+        self.assertEqual(kind, "merge")
+        self.assertIn("Clients already exists", ask)
+        self.assertEqual(self.every(), was)
+        html = self.folder("rename", "Sales", to="Clients", sure="1")
+        self.assertEqual((self.tags(self.top), self.tags(both)), (["Clients", "Mine"], ["Clients"]))
+        self.undo(html)
+        self.assertEqual((self.every(), self.tags(both)), (was, ["Clients", "Sales"]))
+
+    def test_a_rename_that_cannot_be_asks_again(self):
+        was = self.every()
+        for to in ("Sales", "Sales/Old", " / "):
+            self.assertEqual(self.question(self.folder("rename", "Sales", to=to, sure="1"))[0], "rename", to)
+        self.assertEqual(self.every(), was)
+        self.assertEqual(self.question(self.folder("rename", "Sales/Leads", to="Sales"))[0], "merge")
+
+    def test_delete_asks_and_the_agents_stay(self):
+        was = self.every()
+        kind, ask = self.question(self.folder("delete", "Sales/Leads"))
+        self.assertEqual(kind, "delete")
+        self.assertIn("The agents stay", ask)
+        self.assertIn("Folders inside it that go too: 1", ask)
+        self.assertRegex(ask, r'data-cy="agents-ask-cancel"[^>]* autofocus')
+        self.assertEqual(self.every(), was)
+        html = self.folder("delete", "Sales/Leads", sure="1")
+        self.assertEqual(self.every(), [["Sales", "Mine"], [], [], ["Salesforce"]])
+        self.assertEqual(self.rows(html), [self.top])  # the reader lands in Sales
+        html = self.undo(html)
+        self.assertEqual((self.every(), self.rows(html)), (was, [self.low]))
+        self.assertEqual(len(self.rows(self.folder("delete", "Sales", sure="1"))), 3)  # no parent left: All
+
+    def test_what_you_may_not_edit_is_left_alone_and_counted_before_and_after(self):
+        mine = self.agent("Anas", owner=self.ana, tags=["Sales"])
+        self.agent("Hidden Away", owner=self.ben, tags=["Sales"], access={})
+        self.sign_in(self.ana)
+        # Top and Low are open to every chat. Old is archived and the last is private: neither is mentioned.
+        for verb, form in (("rename", {"to": "Clients"}), ("delete", {"sure": "1"})):
+            _, ask = self.question(self.folder(verb, "Sales"))
+            self.assertIn("Agents that change: 1", ask)
+            self.assertIn("Left alone, because you may not edit them: 2", ask)
+            html = self.folder(verb, "Sales", **form)
+            self.assertIn("Left alone: 2.", self.said(html))
+            self.assertEqual((self.tags(self.top), self.tags("hidden-away")), (["Sales", "Mine"], ["Sales"]))
+            self.undo(html)
+            self.assertEqual(self.tags(mine), ["Sales"])
+
+    def test_a_folder_with_nothing_you_may_edit_offers_no_change(self):
+        self.agent("Facilitated", owner=self.ben, tags=["Theirs"], access={"write": {"group_ids": ["g"]}})
+        self.sign_in(person("facilitator"))
+        with mock.patch.object(models_router, "has_facilitator_access", lambda *a: True):
+            html = self.page(tag="Theirs")
+            self.assertEqual(self.rows(html), ["facilitated"])
+            for hook in ("agents-folder-rename", "agents-folder-delete", "agents-menu-label", "agents-menu-move"):
+                self.assertNotIn(f'data-cy="{hook}"', html)
+            html = self.folder("delete", "Theirs", sure="1")
+            self.assertEqual((self.said(html), self.tags("facilitated")), ("No agent you may edit is in this folder.", ["Theirs"]))
+
+    def test_undo_leaves_what_someone_changed_meanwhile(self):
+        html = self.folder("rename", "Sales", to="Clients")
+        self.press("label", self.low, {"to": "Urgent"})
+        Models.delete_model_by_id(self.old)
+        self.assertEqual(self.said(self.undo(html)), "Undone. Changed since, and left as they are: 2.")
+        self.assertEqual((self.tags(self.top), self.tags(self.low)), (["Sales", "Mine"], ["Clients/Leads", "Urgent"]))
+
+    def test_undo_is_no_way_around_the_permissions(self):
+        forged = json.dumps({self.top: [["Hacked"], ["Sales", "Mine"]]})
+        self.sign_in(self.ana)
+        self.folder("undo", "Sales", was=forged)
+        self.assertEqual(self.tags(self.top), ["Sales", "Mine"])
+        for broken in ("", "{", "[1]", '{"top": "Sales"}'):
+            self.assertEqual(self.said(self.folder("undo", "Sales", was=broken)), "Nothing to undo.")
 
 
 if __name__ == "__main__":

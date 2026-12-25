@@ -149,15 +149,56 @@ describe('Workshop: Agents', () => {
 		cy.get('@total').then((total) => rows().should('have.length', total));
 	});
 
-	it('narrows the list to a tag, and All brings the rest back', () => {
-		// The tag row only renders when some agent carries a tag, which two of
-		// the seeded three do.
-		cy.get('[data-cy="agents-tag"]').contains('cy-one').click();
+	it('opens a folder made of a tag, and All brings the rest back', () => {
+		cy.get('[data-cy="agents-folder"][data-folder="cy-one"]').click();
 		row('cy-agent-alpha').should('exist');
 		row('cy-agent-beta').should('not.exist');
 
-		cy.get('[data-cy="agents-tag-all"]').click();
+		cy.get('[data-cy="agents-view"][data-view="all"]').click();
 		row('cy-agent-beta').should('exist');
+	});
+
+	it('keeps the folders behind one button on a phone', () => {
+		cy.viewport(390, 844);
+		cy.get('[data-cy="agents-folder"][data-folder="cy-one"]').should('not.be.visible');
+		cy.get('[data-cy="agents-folders-open"]').click();
+		cy.get('[data-cy="agents-folder"][data-folder="cy-one"]').should('be.visible').click();
+		row('cy-agent-alpha').should('exist');
+		row('cy-agent-beta').should('not.exist');
+	});
+
+	it('asks which folder in a modal, and Undo takes the label off', () => {
+		const tags = () =>
+			readAgent('cy-agent-gamma').then((a) => (a.meta.tags ?? []).map((t) => t.name));
+		const ask = () => {
+			row('cy-agent-gamma').find('[data-cy="agents-menu"]').click();
+			row('cy-agent-gamma').find('[data-cy="agents-menu-label"] button').click();
+			cy.get('[data-cy="agents-ask"][data-ask="label"]').should('be.visible');
+		};
+		ask();
+		// Raised to a real modal, so Escape and the focus trap are the browser's.
+		cy.get('dialog:modal').should('exist');
+		cy.get('[data-cy="agents-ask-cancel"]').click();
+		cy.get('[data-cy="agents-ask"]').should('not.be.visible');
+
+		ask();
+		cy.get('[data-cy="agents-ask-to"]').type('cy-one/deep{enter}');
+		cy.get('[data-cy="agents-folder"][data-folder="cy-one/deep"]').should('exist');
+		cy.then(() => tags().should('deep.equal', ['cy-one/deep']));
+		cy.get('[data-cy="agents-undo"] button').click();
+		cy.get('[data-cy="agents-folder"][data-folder="cy-one/deep"]').should('not.exist');
+		cy.then(() => tags().should('deep.equal', []));
+	});
+
+	it('asks before it deletes a folder, and the agent stays', () => {
+		cy.get('[data-cy="agents-folder"][data-folder="cy-two"]').click();
+		cy.get('[data-cy="agents-folder-delete"]').click();
+		cy.get('[data-cy="agents-ask-cancel"]').should('have.focus');
+		cy.get('[data-cy="agents-ask-confirm"]').click();
+		cy.get('[data-cy="agents-folder"][data-folder="cy-two"]').should('not.exist');
+		cy.get('[data-cy="agents-undo"] button').click();
+		row('cy-agent-beta').should('exist');
+		cy.then(() => readAgent('cy-agent-beta').its('meta.tags.0.name').should('eq', 'cy-two'));
 	});
 
 	it('links each row to its own editor', () => {
