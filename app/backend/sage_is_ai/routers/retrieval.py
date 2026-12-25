@@ -94,6 +94,7 @@ from sage_is_ai.retrieval.utils import (
     can_write_collection,
     file_allows,
     get_embedding_function,
+    get_finished,
     get_reranking_function,
     get_model_path,
     query_collection,
@@ -2121,8 +2122,8 @@ def query_doc_handler(
     try:
         if request.app.state.config.ENABLE_RAG_HYBRID_SEARCH:
             collection_results = {}
-            collection_results[form_data.collection_name] = (
-                factory.VECTOR_DB_CLIENT.get(collection_name=form_data.collection_name)
+            collection_results[form_data.collection_name] = get_finished(
+                form_data.collection_name
             )
             return query_doc_with_hybrid_search(
                 collection_name=form_data.collection_name,

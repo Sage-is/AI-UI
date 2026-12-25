@@ -15,8 +15,9 @@ from unittest import mock
 
 from langchain_core.documents import Document
 
+from sage_is_ai.retrieval import utils as search
 from sage_is_ai.retrieval.vector import factory
-from sage_is_ai.retrieval.vector.main import GetResult
+from sage_is_ai.retrieval.vector.main import GetResult, SearchResult
 from sage_is_ai.routers import retrieval as route
 
 TEXT = "\n".join(f"line {n} of a long file about nothing much" for n in range(400))
@@ -60,6 +61,22 @@ class Store:
             ids=[[r["id"] for r in found]],
             documents=[[r["text"] for r in found]],
             metadatas=[[r["metadata"] for r in found]],
+        )
+
+    def count(self, collection_name, filter):
+        return len(self._match(collection_name, filter))
+
+    def get(self, collection_name):
+        return self.query(collection_name, {})
+
+    def search(self, collection_name, vectors, limit):
+        """The rows in the order they were saved, as if the first were the nearest."""
+        found = self._match(collection_name, {})[:limit]
+        return SearchResult(
+            ids=[[r["id"] for r in found]],
+            documents=[[r["text"] for r in found]],
+            metadatas=[[r["metadata"] for r in found]],
+            distances=[[1.0] * len(found)],
         )
 
     def vectors(self, name, where):
@@ -132,6 +149,47 @@ class Indexing(unittest.TestCase):
         self.assertEqual(len(self.embedded), self.total - 16)
         texts = [r["text"] for r in self.store.rows["file-f1"].values()]
         self.assertEqual("".join(texts), TEXT)
+
+    def found(self, k=3):
+        """The texts a search of the knowledge base gives, by each of its three ways."""
+        near = search.query_doc("kb", [1.0, 1.0], k).documents[0]
+        retriever = search.VectorSearchRetriever(
+            collection_name="kb", embedding_function=lambda q, prefix: [1.0, 1.0], top_k=k
+        )
+        self.assertEqual([d.page_content for d in retriever.invoke("hi")], near)
+        whole = search.get_doc("kb")
+        self.assertEqual((whole.documents[0] if whole else [])[:k], near)
+        return near
+
+    def test_half_a_file_is_not_found_until_a_retry_finishes_it(self):
+        self.cut_off(name="kb", add=True)
+        self.assertEqual((len(self.store.rows["kb"]), self.found()), (16, []))
+        self.save("kb", add=True)
+        self.assertEqual(len(self.embedded), self.total - 16)
+        self.assertEqual(self.found(), [TEXT[i : i + 500] for i in (0, 500, 1000)])
+
+    def test_half_a_file_takes_no_finished_files_place(self):
+        self.cut_off(name="kb", add=True)
+        self.save("kb", text="b" * 900, digest="h2", file_id="f2", add=True)
+        self.store.upsert("kb", [{"id": "old", "text": "old", "vector": [1.0], "metadata": {"hash": "h0"}}])
+        self.store.upsert("kb", [{"id": "plain", "text": "plain", "vector": [1.0], "metadata": {}}])
+        self.assertEqual(self.found(4), ["b" * 500, "b" * 400, "old", "plain"])
+
+    def test_a_file_being_indexed_now_is_found_once_it_is_whole(self):
+        seen = []
+
+        def wanted():
+            if "kb" in self.store.rows:
+                seen.append(self.found())
+            return True
+
+        self.save("kb", add=True, wanted=wanted)
+        self.assertEqual((any(seen), len(seen), len(self.found())), (False, 4, 3))
+
+    def test_a_store_that_cannot_count_hides_nothing(self):
+        self.cut_off(name="kb", add=True)
+        with mock.patch.object(self.store, "count", lambda *a: None):
+            self.assertEqual(len(self.found()), 3)
 
     def test_a_knowledge_base_uses_the_uploads_vectors(self):
         self.save()

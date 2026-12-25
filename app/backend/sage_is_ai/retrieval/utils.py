@@ -4,6 +4,7 @@ from typing import Optional, Union
 
 import requests
 import hashlib
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import time
 
@@ -81,6 +82,71 @@ from langchain_core.callbacks import CallbackManagerForRetrieverRun
 from langchain_core.retrievers import BaseRetriever
 
 
+# A file is saved a few chunks at a time, so a restart can leave half of one in a
+# collection. Its rows stay, for the retry, and every search leaves them out. A row
+# says how many chunks its file has; rows from before 3.5.3 do not, and always count.
+
+
+def _unfinished(collection_name: str, rows: list[dict], known=()) -> dict[str, int]:
+    """The files among these rows that are not all there: hash -> chunks saved."""
+    out = {}
+    for digest, chunks in {
+        row["hash"]: row["chunks"]
+        for row in rows
+        if row and row.get("hash") and row.get("chunks") and row["hash"] not in known
+    }.items():
+        saved = factory.VECTOR_DB_CLIENT.count(collection_name, {"hash": digest})
+        if saved and saved < chunks:
+            out[digest] = saved
+    return out
+
+
+def _without(result: GetResult, hidden, limit: Optional[int] = None) -> GetResult:
+    keep = [
+        i
+        for i, row in enumerate(result.metadatas[0])
+        if (row or {}).get("hash") not in hidden
+    ][:limit]
+    return type(result)(
+        **{
+            name: [[column[0][i] for i in keep]]
+            for name, column in result.model_dump().items()
+        }
+    )
+
+
+def search_finished(collection_name: str, vector: list[float], limit: int):
+    """The store's search over finished files only. It asks for more when some hits
+    are left out, so half a file never takes a finished one's place."""
+    hidden: dict[str, int] = {}
+    while True:
+        result = factory.VECTOR_DB_CLIENT.search(
+            collection_name=collection_name,
+            vectors=[vector],
+            limit=limit + sum(hidden.values()) if hidden else limit,
+        )
+        if not result or not result.metadatas:
+            return result
+        more = _unfinished(collection_name, result.metadatas[0], hidden)
+        if not more:
+            return _without(result, hidden, limit) if hidden else result
+        hidden.update(more)
+
+
+def get_finished(collection_name: str) -> Optional[GetResult]:
+    """All rows of a collection's finished files; None when it has only half ones."""
+    result = factory.VECTOR_DB_CLIENT.get(collection_name=collection_name)
+    if not result or not result.metadatas:
+        return result
+    rows = result.metadatas[0]
+    held = Counter((row or {}).get("hash") for row in rows)
+    short = [r for r in rows if r and held[r.get("hash")] < (r.get("chunks") or 0)]
+    hidden = _unfinished(collection_name, short)
+    if hidden:
+        result = _without(result, hidden)
+    return result if result.ids[0] or not hidden else None
+
+
 class VectorSearchRetriever(BaseRetriever):
     collection_name: Any
     embedding_function: Any
@@ -92,10 +158,10 @@ class VectorSearchRetriever(BaseRetriever):
         *,
         run_manager: CallbackManagerForRetrieverRun,
     ) -> list[Document]:
-        result = factory.VECTOR_DB_CLIENT.search(
-            collection_name=self.collection_name,
-            vectors=[self.embedding_function(query, RAG_EMBEDDING_QUERY_PREFIX)],
-            limit=self.top_k,
+        result = search_finished(
+            self.collection_name,
+            self.embedding_function(query, RAG_EMBEDDING_QUERY_PREFIX),
+            self.top_k,
         )
 
         ids = result.ids[0]
@@ -118,11 +184,7 @@ def query_doc(
 ):
     try:
         log.debug(f"query_doc:doc {collection_name}")
-        result = factory.VECTOR_DB_CLIENT.search(
-            collection_name=collection_name,
-            vectors=[query_embedding],
-            limit=k,
-        )
+        result = search_finished(collection_name, query_embedding, k)
 
         if result:
             log.info(f"query_doc:result {result.ids} {result.metadatas}")
@@ -136,7 +198,7 @@ def query_doc(
 def get_doc(collection_name: str, user: UserModel = None):
     try:
         log.debug(f"get_doc:doc {collection_name}")
-        result = factory.VECTOR_DB_CLIENT.get(collection_name=collection_name)
+        result = get_finished(collection_name)
 
         if result:
             log.info(f"query_doc:result {result.ids} {result.metadatas}")
@@ -376,11 +438,9 @@ def query_collection_with_hybrid_search(
     for collection_name in collection_names:
         try:
             log.debug(
-                f"query_collection_with_hybrid_search:factory.VECTOR_DB_CLIENT.get:collection {collection_name}"
+                f"query_collection_with_hybrid_search:get_finished:collection {collection_name}"
             )
-            collection_results[collection_name] = factory.VECTOR_DB_CLIENT.get(
-                collection_name=collection_name
-            )
+            collection_results[collection_name] = get_finished(collection_name)
         except Exception as e:
             log.exception(f"Failed to fetch collection {collection_name}: {e}")
             collection_results[collection_name] = None
