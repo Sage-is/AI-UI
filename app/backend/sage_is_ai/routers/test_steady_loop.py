@@ -225,6 +225,13 @@ class MemoriesIndex(Case):
         self.assertEqual((self.rows[id]["text"], Memories.get_memory_by_id(id).content), ("second", "second"))
         self.assertEqual(len(memories._LINES), 0)
 
+    def test_another_persons_memory_is_not_found_and_not_shown(self):
+        self.embedder(Slow([1.0], nap=0))
+        theirs = Memories.insert_new_memory("someone-else", "their secret tea")
+        got = self.send(("POST", f"/memories/{theirs.id}/update", {"json": {"content": "x"}}))[0]
+        self.assertEqual((got.status_code, "secret" in got.text), (404, False))
+        self.assertEqual((Memories.get_memory_by_id(theirs.id).content, self.rows), ("their secret tea", {}))
+
     def test_a_memory_deleted_while_an_edit_is_embedded_stays_deleted(self):
         self.embedder(Slow([1.0], nap=0.2))
         id = self.add("old").id
