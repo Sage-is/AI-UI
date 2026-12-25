@@ -297,6 +297,80 @@ class Clone(PageCase):
         self.assertTrue(self.said(reply.text))
 
 
+class Share(PageCase):
+    PICTURE = "data:image/png;base64,iVBORw0KGgo="
+    PRIVATE = ("know-1", "Price list", "tool-1", "filter-1", "action-1", "group-1", "sk-secret", "https://sink.example", "Client A", "note-1")
+
+    def shared(self, **more):
+        """An agent that has everything a file must leave behind."""
+        ident = "helper"
+        Models.insert_new_model(ModelForm(
+            id=ident, base_model_id="base-model", name="Helper",
+            access_control={"read": {"group_ids": ["group-1"], "user_ids": []}},
+            params={"system": "Be kind.", "temperature": 0.2, "custom_params": {"api_key": "sk-secret"}, "unheard_of": "note-1"},
+            meta={
+                "description": "Helps.", "profile_image_url": self.PICTURE, "capabilities": {"vision": True},
+                "suggestion_prompts": [{"content": "Hello?"}], "tags": [{"name": "Client A"}], "team_favorite": True,
+                "knowledge": [{"id": "know-1", "name": "Price list"}], "toolIds": ["tool-1"], "filterIds": ["filter-1"],
+                "actionIds": ["action-1"], "embed": {"enabled": True, "sink": "https://sink.example"}, "unheard_of": "note-1", **more,
+            }), self.ana.id)
+        return ident
+
+    def file(self, ident):
+        reply = self.client.get(f"{BASE}/share/{ident}")
+        self.assertEqual(reply.status_code, 200, reply.text[:300])
+        self.assertIn("attachment", reply.headers["content-disposition"])
+        return reply
+
+    def test_share_says_what_goes_and_offers_a_link_and_a_file(self):
+        ident = self.shared()
+        self.assertIn(f"{BASE}/share/{ident}?lang=en-US", self.addresses(self.page(), "agents-menu-share"))
+        html = self.press("share", ident)
+        kind, ask = FolderCase.question(html)
+        self.assertEqual((kind, "Share Helper" in ask), ("share", True))
+        self.assertIn('data-copy="/?models=helper"', ask)
+        self.assertEqual(self.addresses(html, "agents-share-file"), [f"{BASE}/share/{ident}"])
+        for said in ("the people here who may already use it", "The instructions go word for word", "Not in the file: knowledge"):
+            self.assertIn(said, ask)
+        self.assertNotRegex(ask, r'(href|action)="https?:')  # nothing in it leads off this box
+
+    def test_the_file_holds_what_was_chosen_and_nothing_else(self):
+        reply = self.file(self.shared())
+        for word in (*self.PRIVATE, self.ana.id, self.ana.name, self.ana.email):
+            self.assertNotIn(word, reply.text)
+        (agent,) = reply.json()
+        self.assertRegex(agent.pop("id"), r"^helper-[0-9a-f]{6}$")
+        self.assertEqual(agent, {
+            "name": "Helper", "base_model_id": "base-model", "access_control": {},
+            "params": {"system": "Be kind.", "temperature": 0.2},
+            "meta": {"description": "Helps.", "profile_image_url": self.PICTURE, "capabilities": {"vision": True}, "suggestion_prompts": [{"content": "Hello?"}]},
+        })
+
+    def test_a_picture_that_is_an_address_stays_here(self):
+        (agent,) = self.file(self.shared(profile_image_url="/api/v1/files/note-1/content")).json()
+        self.assertNotIn("profile_image_url", agent["meta"])
+
+    def test_the_file_comes_in_private_and_writes_over_nothing(self):
+        ident = self.shared()
+        before = Models.get_model_by_id(ident)
+        upload = {"file": ("helper.json", self.file(ident).content, "application/json")}
+        self.assertEqual(self.said(self.client.post(f"{BASE}/import", files=upload).text), "Imported 1 agents.")
+        (new,) = [m for m in Models.get_models() if m.id != ident]
+        self.assertEqual((new.name, new.params.system, new.access_control, new.user_id), ("Helper", "Be kind.", {}, self.admin.id))
+        self.assertEqual(Models.get_model_by_id(ident), before)
+
+    def test_an_agent_you_may_only_chat_with_is_not_yours_to_share(self):
+        ident = self.agent("Team Pick", team_favorite=True)
+        self.sign_in(self.ana)
+        self.assertNotIn("agents-menu-share", self.page(view="favorites"))
+        self.assertEqual(self.said(self.press("share", ident)), "No such agent")
+        self.assertEqual(self.client.get(f"{BASE}/share/{ident}").status_code, 404)
+
+    def test_any_name_makes_a_file(self):
+        Models.insert_new_model(ModelForm(id="équipe/aide \"1\"", base_model_id="base-model", name="Aide", params={}, meta={}), self.admin.id)
+        self.file("équipe/aide \"1\"")
+
+
 class Delete(PageCase):
     def test_delete_asks_first_and_offers_the_safe_way_out(self):
         ident = self.agent("Helper & Co")

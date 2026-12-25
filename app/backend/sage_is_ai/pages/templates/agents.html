@@ -133,7 +133,7 @@
   <h2 id="agents-ask-title"{% if ask.choices is defined %} tabindex="-1" autofocus{% endif %} style="--size:1rem; --m:0 0 .6rem; --oe:none; overflow-wrap:anywhere">{{ ask.title }}</h2>
   {% if ask.note %}<p style="--size:.85rem; --m:0 0 .6rem">{{ ask.note }}</p>{% endif %}
   {% if ask.facts %}
-  <ul style="--size:.85rem; --lis:none; --p:0; --m:0 0 .6rem">
+  <ul style="--d:grid; --g:.4rem; --size:.85rem; --lis:none; --p:0; --m:0 0 .6rem">
     {% for fact in ask.facts %}<li>{{ fact }}</li>{% endfor %}
   </ul>
   {% endif %}
@@ -165,6 +165,8 @@
   </form>
   <div style="{{ ws.dialog_actions_s }}; --jc:flex-end">
     <form method="dialog" data-swap-off style="--m:0"><button class="btn" type="submit" data-cy="agents-ask-cancel"{% if not ask.field and not ask.selects %} autofocus{% endif %} style="{{ tap_s }}">{{ ask.cancel }}</button></form>
+    {% if ask.link %}<button class="btn" type="button" data-copy="{{ ask.link }}" data-cy="agents-share-link" style="{{ tap_s }}">{{ copy_link_label }}</button>{% endif %}
+    {% if ask.file %}<a class="btn btn-primary" data-cy="agents-share-file" href="{{ base }}/{{ ask.file }}" download style="{{ tap_s }}">{{ share_file_label }}</a>{% endif %}
     {% if ask.submit %}<button class="btn{{ " btn-danger" if ask.danger else " btn-primary" }}" type="submit" form="agents-ask-form" data-cy="agents-ask-confirm" style="{{ tap_s }}">{{ ask.submit }}</button>{% endif %}
   </div>
 </dialog>
@@ -313,9 +315,7 @@
           {{ post("agents-menu-clone", "clone", a.id, clone_label) }}
           <li><button type="button" data-cy="agents-menu-copy-link" data-copy="{{ a.open_url }}" style="{{ item_s }}">{{ copy_link_label }}</button></li>
           <li><a data-cy="agents-menu-export" href="{{ base }}/export/{{ a.id | urlencode }}" download style="{{ item_s }}">{{ export_label }}</a></li>
-          {% if community %}
-          <li><a data-cy="agents-menu-share" href="{{ community_url }}" target="_blank" rel="noopener" style="{{ item_s }}">{{ share_label }}</a></li>
-          {% endif %}
+          {{ post("agents-menu-share", "share", a.id, share_label ~ "…") }}
           {% if is_admin %}{{ post("agents-menu-team", a.team_verb, a.id, a.team_label) }}{% endif %}
           <li><button type="button" data-cy="agents-menu-delete" popovertarget="agents-delete-{{ loop.index }}" style="{{ item_s }}">{{ delete_label }}…</button></li>
         </ul>

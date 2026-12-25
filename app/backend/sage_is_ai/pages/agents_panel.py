@@ -73,6 +73,7 @@ import base64
 import binascii
 import hashlib
 import json
+import secrets
 from collections import Counter
 from typing import Literal, get_args
 from urllib.parse import quote
@@ -106,6 +107,7 @@ __all__ = [
     "run_folder_action",
     "run_model_action",
     "export_agents",
+    "share_agent",
     "import_agents",
     "avatar_bytes",
     "AVATAR_CACHE",
@@ -256,7 +258,7 @@ PAGE_SIZE = 24
 AgentVerb = Literal[
     "toggle", "clone", "delete",
     "archive", "restore", "star", "unstar", "team", "unteam",
-    "label", "unlabel", "move", "putback",
+    "label", "unlabel", "move", "putback", "share",
 ]  # fmt: skip
 
 # What can be done to the open folder. Undo is here for one agent's label too: they
@@ -426,7 +428,7 @@ async def render_agents(
                 "can_edit": _can_edit(user, m),
                 "model": about_models.get(m.id),
                 "edit_url": _edit_url(m.id),
-                "open_url": f"/?models={quote(m.id, safe='')}",
+                "open_url": _open_url(m.id),
                 "toggle_label": _("Disable") if m.is_active else _("Enable"),
                 "archive_verb": "restore" if hidden else "archive",
                 "archive_label": _("Bring back") if hidden else _("Archive"),
@@ -562,7 +564,7 @@ async def render_agents(
         # An admin's way to an agent's prompt and its settings for other sites.
         embed_base="/pages/admin/agent-embed" if ENABLE_EMBED and user.role == "admin" else "",
         embed_label=_("Embed"),
-        # The community links render only when the instance has the feature on,
+        # The community link renders only when the instance has the feature on,
         # matching the legacy page. Read from app config rather than assumed,
         # because a zero-egress Rootstock turns it off and a dead outbound link
         # on an air-gapped deployment is worse than no link.
@@ -573,6 +575,7 @@ async def render_agents(
         community_heading=_("Sage.is AI Community"),
         community_label=_("Discover your next agent"),
         share_label=_("Share"),
+        share_file_label=_("Download the file"),
         heading_count=_("{{count}} agents", {"count": len(rows)}),
         search_label=_("Search agents"),
         search_action=_("Search"),
@@ -681,8 +684,8 @@ def _reach(user, models, folder: str) -> tuple[list, int]:
 
 
 def _question(_, kind: str, about: str, *, user, seen, folders, tag) -> dict:
-    """What the dialog says, or nothing. `about` is the agent for a label or a move,
-    and the name typed so far for a rename or a merge.
+    """What the dialog says, or nothing. `about` is the agent for a label, a move or
+    a share, and the name typed so far for a rename or a merge.
 
     A count sits after its words, so no sentence has to agree with a number."""
     if not kind:
@@ -710,6 +713,29 @@ def _question(_, kind: str, about: str, *, user, seen, folders, tag) -> dict:
             "field": {"label": _("New folder"), "value": ""},
             "hint": _("A / puts it inside another: Sales/Leads"),
             "submit": submit,
+            "cancel": _("Cancel"),
+        }
+
+    if kind == "share":
+        agent = _pick(seen, about)
+        return {
+            "kind": kind,
+            "return": f"agents-menu-{agent.id}",
+            "title": _("Share {{name}}", {"name": agent.name}),
+            "facts": [
+                _("The link works for the people here who may already use it."),
+                _(
+                    "The file is for another box: an admin there imports it on the Agents page. Nothing leaves here until you send it."
+                ),
+                _(
+                    "In the file: name, picture, description, instructions, suggested prompts, settings and the name of its model. The instructions go word for word, so read them first."
+                ),
+                _(
+                    "Not in the file: knowledge, tools, custom parameters, folders, website settings, who may use it and who owns it."
+                ),
+            ],
+            "link": _open_url(agent.id),
+            "file": f"share/{quote(agent.id)}",
             "cancel": _("Cancel"),
         }
 
@@ -763,6 +789,10 @@ def _question(_, kind: str, about: str, *, user, seen, folders, tag) -> dict:
         "danger": kind == "delete",
         "cancel": _("Cancel"),
     }
+
+
+def _open_url(agent_id: str) -> str:
+    return f"/?models={quote(agent_id, safe='')}"
 
 
 def _edit_url(agent_id: str) -> str:
@@ -938,6 +968,12 @@ async def run_action(
             "{{name}} moved to {{folder}}.",
         )
 
+    async def _share():
+        nonlocal ask
+        await _find(user, agent_id)
+        ask = (verb, agent_id)
+        return ""
+
     async def _put_back():
         agent = await _find(user, agent_id)
         _admins_only(user)
@@ -965,6 +1001,7 @@ async def run_action(
         "unlabel": _unlabel,
         "move": _move,
         "putback": _put_back,
+        "share": _share,
     }
     _check_verbs(handlers)
 
@@ -1250,6 +1287,44 @@ async def export_agents(user, agent_id: str = "") -> list[dict]:
     """
     models = [await _find(user, agent_id)] if agent_id else await _visible(user)
     return [m.model_dump(exclude={"user"}) for m in models]
+
+
+# All that a shared file holds of an agent's `params` and `meta`. A list of what goes,
+# so a field nobody thought of stays here: custom parameters can hold a key, knowledge
+# and tools name things of this box, tags name its folders, `embed` its websites.
+_SHARED_PARAMS = (
+    "system", "temperature", "top_p", "top_k", "min_p", "max_tokens", "num_ctx",
+    "frequency_penalty", "presence_penalty", "repeat_penalty", "seed", "stop",
+    "reasoning_effort", "think", "function_calling", "stream_response", "format",
+)  # fmt: skip
+_SHARED_META = ("description", "profile_image_url", "capabilities", "suggestion_prompts")
+
+
+async def share_agent(user, agent_id: str) -> list[dict]:
+    """One agent to hand to somebody, in the shape the import reads. `export_agents` is
+    the whole agent, for this box; this is the part that may travel.
+
+    It comes in private, and under an id of its own, so it is never open to everyone
+    there and never writes over an agent of theirs."""
+    agent = await _find(user, agent_id)
+
+    def kept(held, names):
+        held = held.model_dump()
+        return {name: held[name] for name in names if held.get(name) is not None}
+
+    meta = kept(agent.meta, _SHARED_META)
+    if not meta.get("profile_image_url", "").startswith(_DATA_PREFIX):
+        meta.pop("profile_image_url", None)  # an address on this box means nothing elsewhere
+    return [
+        {
+            "id": f"{agent.id}-{secrets.token_hex(3)}",
+            "name": agent.name,
+            "base_model_id": agent.base_model_id,
+            "params": kept(agent.params, _SHARED_PARAMS),
+            "meta": meta,
+            "access_control": {},
+        }
+    ]
 
 
 async def import_agents(request: Request, user, payload: bytes) -> str:

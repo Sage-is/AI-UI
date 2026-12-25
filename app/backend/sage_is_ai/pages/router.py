@@ -16,6 +16,7 @@ meant to measure that difference.
 from html import escape
 from uuid import uuid4
 from typing import AsyncIterator, Literal
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
@@ -101,6 +102,7 @@ from sage_is_ai.pages.agents_panel import (
     export_agents,
     import_agents,
     render_agents,
+    share_agent,
     # Aliased: `sprigs_panel` exports a `run_action` too, and two callables
     # with one name in one module is how the wrong one gets called.
     run_action as run_agent_action,
@@ -801,6 +803,18 @@ async def agents_export(
     return JSONResponse(
         await export_agents(user, agent_id),
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@router.get("/workshop/agents/share/{agent_id:path}")
+async def agents_share(
+    agent_id: str, user=Depends(require_agents_reader)
+) -> JSONResponse:
+    """The file Share hands over: the part of an agent that may leave this box."""
+    name = quote(f"{agent_id}.json", safe="")
+    return JSONResponse(
+        await share_agent(user, agent_id),
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"},
     )
 
 
