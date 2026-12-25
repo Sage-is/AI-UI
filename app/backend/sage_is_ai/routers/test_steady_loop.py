@@ -162,13 +162,21 @@ class StoredFiles(Case):
     def test_two_quick_edits_leave_one_text_in_both_places(self):
         naps = iter([0.2, 0.0])
         self.store.delete_collection = lambda **k: time.sleep(next(naps))
-        index = self.patch(retrieval, "save_docs_to_vector_db", mock.Mock(return_value=True))
+        index = []
+
+        def save(request, docs, wanted, **_):
+            if not wanted():  # as the real one asks before it saves each batch
+                raise ValueError("changed")
+            index.append("".join(doc.page_content for doc in docs))
+            return True
+
+        self.patch(retrieval, "save_docs_to_vector_db", save)
         id = self.file(content="old").id
         self.send(*[("POST", f"/files/{id}/data/content/update", {"json": {"content": c}}) for c in ("first", "second")])
         # Whichever the server took last: the index was given the text the file kept.
         kept = Files.get_file_by_id(id).data["content"]
         self.assertIn(kept, ("first", "second"))
-        self.assertEqual("".join(doc.page_content for doc in index.call_args.kwargs["docs"]), kept)
+        self.assertEqual(index[-1], kept)
 
 
 class KnowledgeBases(Case):
