@@ -178,6 +178,21 @@ class Program(SitesCase):
                                   json={"agent": self.team, "actor": "user:isa", "origin": "https://shop.example.com"})
         self.assertEqual(minted.status_code, 200, minted.text)
 
+    def test_a_key_adds_only_so_many_sites_a_day(self):
+        with mock.patch("sage_is_ai.models.sites.KEY_SITES_A_DAY", 2):
+            for n in (1, 2):
+                self.assertEqual(self.call("POST", json={"id": f"{self.new_id}-{n}"}).status_code, 201)
+            third = self.call("POST", json={"id": f"{self.new_id}-3"})
+            self.assertEqual((third.status_code, "24 hours" in third.json()["detail"]), (429, True))
+            self.assertIsNone(Sites.get(f"{self.new_id}-3"))
+            self.assertEqual(self.change(site_id=f"{self.new_id}-1", name="Renamed").status_code, 200)
+            Sites.create(f"{self.new_id}-3", {}, by=ADMIN)  # a person has no such limit
+            _, other = SiteKeys.add("Another", ADMIN)
+            self.assertEqual(self.call("POST", token=other, json={"id": f"{self.new_id}-4"}).status_code, 201)
+            day = time.time() + 24 * 60 * 60 + 1
+            with mock.patch("sage_is_ai.models.sites.time.time", return_value=day):
+                self.assertEqual(self.call("POST", json={"id": f"{self.new_id}-5"}).status_code, 201)
+
     def test_adding_twice_changes_nothing_and_hands_out_no_secret(self):
         first = self.add(name="Shop", agents=[self.team]).json()["secret"]
         before = (Sites.get(self.new_id), len(SiteChanges.recent(500)))

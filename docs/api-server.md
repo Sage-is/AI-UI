@@ -177,6 +177,8 @@ These are the fields you may send:
 | `daily_cap` | Credits the site may spend in a day, from 1 to the key's highest limit. `0`, no limit, is refused. A new site starts at 200,000, or at the key's highest limit when that is lower. |
 | `is_active` | Only `false`, on a site that exists. It switches the site off and ends its open chats at once. A new site starts on, and only a person switches one back on. |
 
+One key can add 10 sites in 24 hours. The next one is refused with `429`; a person can still add sites on the page.
+
 - **A program changes only the sites it may.** That is every site a program added, and any site where a person ticked "Programs may change this site". Every other site is read only. The answer shows which, as `programs_may_change`. A key cannot set it.
 - **Some things need a person.** A program cannot accept the terms (`terms`), prove a domain (`proven`), choose who may keep a copy of each chat (`transcripts`), or set where filled-in forms go (`sink_url`, `sink_secret`). Sending one is refused. Answers show the first three, and never the CRM address. A new site starts with no copies kept. There is no delete.
 - **A public chat still needs both the terms and the proof.** A new web address needs a fresh proof, so a public chat stops until a person has checked it.

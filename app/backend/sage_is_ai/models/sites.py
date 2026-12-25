@@ -30,6 +30,7 @@ from sage_is_ai.utils import embed
 log = logging.getLogger(__name__)
 
 DEFAULT_DAILY_CAP = 200_000  # credits a site may spend in a day
+KEY_SITES_A_DAY = 10  # sites one program's key may add in 24 hours
 DEFAULT_TRANSCRIPTS = ["none"]  # a new site starts private; a person ticks who else may keep a copy
 MAX_DAILY_CAP = 10**12
 
@@ -207,6 +208,17 @@ def _within(by: By, clean: dict, row: Optional[Site]) -> None:
         raise embed.Refused(403, f"daily_cap is above this key's highest, {key.max_daily_cap:,}")
 
 
+def _room_for_one_more(by: By) -> None:
+    """A daily limit holds one site, so the sites one key may add in a day are held too."""
+    if by.key is None:
+        return
+    with get_db() as db:
+        added = db.query(SiteChange.id).filter(SiteChange.by_id == by.id, SiteChange.action == "added",
+                                               SiteChange.at > int(time.time()) - 24 * 60 * 60).count()
+    if added >= KEY_SITES_A_DAY:
+        raise embed.Refused(429, f"This key added {added} sites in the last 24 hours, the most it may. A person can add more on the Sites page")
+
+
 def _clean(fields: dict) -> dict:
     """The fields of a site, checked: the one place, for the page and the API alike. An
     unknown field, a wrong kind of value, a bad address or an agent that is not set up
@@ -297,6 +309,7 @@ class SitesTable:
         now = int(time.time())
         clean = _clean({"name": site_id, "origins": [], "agents": [], "transcripts": DEFAULT_TRANSCRIPTS, **fields})
         _within(by, clean, None)
+        _room_for_one_more(by)
         clean.setdefault("daily_cap", min(DEFAULT_DAILY_CAP, by.key.max_daily_cap) if by.key else DEFAULT_DAILY_CAP)
         clean.setdefault("programs_may_change", by.key is not None)
         if clean.pop("terms", False):
