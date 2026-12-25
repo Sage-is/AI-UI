@@ -21,6 +21,7 @@ from sage_is_ai.models.models import ModelForm, Models
 from sage_is_ai.models.privacy import PrivacyMaps
 from sage_is_ai.models.sites import Sites
 from sage_is_ai.routers import embed as embed_router
+from sage_is_ai.routers import embed_sites
 from sage_is_ai.utils import embed
 from sage_is_ai.utils.auth import get_verified_user
 
@@ -62,6 +63,7 @@ class EmbedCase(unittest.TestCase):
         Sites.proven(self.site_id)  # its owner holds the domain: the guards' own tests start without
         app = FastAPI()
         app.include_router(embed_router.router)
+        app.include_router(embed_sites.router)
 
         @app.get("/api/who")
         def who(user=Depends(get_verified_user)):

@@ -1,6 +1,9 @@
 {# The Sites pages' shared looks: style strings and three small macros.
    Use it with `{% import "_sites_looks.html" as looks %}`. Borders are outlines, not `--b`. #}
 {% set btn = "--d:inline-block; --p:.4rem .9rem; --radius:.5rem; outline:1px solid var(--line); --cur:pointer" %}
+{# The same button, tall enough for a thumb. #}
+{% set tap = btn ~ "; --d:inline-flex; --ai:center; --jc:center; --minh:3rem" %}
+{% set message = "--p:.6rem .8rem; --radius:.5rem; outline:1px solid var(--line); --m:0 0 1rem" %}
 {# The shadow stands in for a backdrop: `::backdrop` cannot be set from a style attribute. #}
 {% set dialog = "--p:1rem 1.1rem; --radius:.6rem; --w:min(34rem, calc(100% - 2rem)); --maxh:calc(100vh - 2rem); --ofy:auto; border:0; outline:1px solid var(--line); box-shadow:0 0 0 100vmax rgba(0,0,0,.35)" %}
 {% set card = "--p:1rem; --radius:.6rem; outline:1px solid var(--line); --m:0 0 1rem" %}
@@ -8,6 +11,9 @@
 {% set td = "--d:block; --d-md:table-cell; --p:.1rem .2rem; --p-md:.6rem; --va:middle; --bb-md:1px solid var(--line)" %}
 {% set pre = "--ws:pre-wrap; --wb:break-all; --p:.6rem; --radius:.4rem; outline:1px solid var(--line); --size:.75rem; --m:.4rem 0 0" %}
 {% set note = "--m:.2rem 0 0; --size:.8rem; --c:var(--muted)" %}
+{% set title = "--size:1rem; --m:0 0 .5rem" %}
+{% set list = "--lis:none; --p:0; --m:0" %}
+{% set item = "--p:.7rem 0; --bb:1px solid var(--line)" %}
 {% set step = "--d:flex; --g:.75rem; --ai:flex-start; --p:.7rem 0; --bb:1px solid var(--line)" %}
 
 {# One word for whether a site's public chat can run; the missing steps ride in the title. #}
@@ -27,7 +33,16 @@
 {% macro copy_block(text, hook) -%}
 <div>
   <pre data-cy="{{ hook }}" style="{{ pre }}">{{ text }}</pre>
-  <button type="button" data-copy style="{{ btn }}; --p:.25rem .7rem; --size:.75rem; --mt:.35rem">Copy</button>
+  <button type="button" data-copy style="{{ tap }}; --mt:.35rem">Copy</button>
+</div>
+{%- endmacro %}
+
+{# A secret on the one page that ever shows it. The caller says what it is and where it goes. #}
+{% macro once(secret, hook, done) -%}
+<div data-cy="{{ hook }}-note" style="{{ card }}">
+  <p role="status" style="--m:0">{{ caller() }} You won't see it again.</p>
+  {{ copy_block(secret, hook) }}
+  <p style="--m:.6rem 0 0"><a href="{{ done }}" style="{{ tap }}; --c:inherit">I've saved it</a></p>
 </div>
 {%- endmacro %}
 

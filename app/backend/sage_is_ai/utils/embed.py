@@ -29,6 +29,7 @@ CAPABILITIES = {
 }
 
 SITE_PREFIX = "ss_"
+KEY_PREFIX = "sp_"  # a program's key to the Sites API (routers/embed_sites.py)
 TICKET_PREFIX = "st_"
 TRANSCRIPTS = ("host", "aiui", "none")
 ASK_MODES = ("up_front", "at_intent", "at_reward", "never")

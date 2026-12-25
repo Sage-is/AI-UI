@@ -21,7 +21,7 @@
 </fieldset>
 <fieldset>
   <legend>Who may keep a copy of each chat</legend>
-  {% set allowed = site.transcripts if site is defined else ["none"] %}
+  {% set allowed = site.transcripts if site is defined else new_keepers %}
   {% for mode in keepers %}
   <p><label><input type="checkbox" name="transcripts" value="{{ mode }}" {% if mode in allowed %}checked{% endif %}>
     {% if mode == "none" %}Private: no copy is kept{% elif mode == "host" %}The website{% else %}Sage.is AI, saved as a chat here{% endif %}</label></p>
@@ -29,4 +29,4 @@
   <p style="--size:.8rem; --c:var(--muted); --m:0">Each chat uses one of the choices ticked here. Tick more than one when the site runs chats that need different ones. A chat that asks for a choice you haven't ticked won't open.</p>
 </fieldset>
 <p><label>Daily credit limit (0 means no limit)<br>
-  <input name="daily_cap" type="number" min="0" value="{{ site.daily_cap if site is defined else 200000 }}"></label></p>
+  <input name="daily_cap" type="number" min="0" required value="{{ site.daily_cap if site is defined else 200000 }}"></label></p>

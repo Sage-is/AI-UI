@@ -1,6 +1,7 @@
 {# Sites: every website that may show this box's chat, one row each (docs/contracts/embed.md).
    Adding a site opens a dialog through the popover attribute, so no script. A site's settings,
-   install steps and receipts live on its own page (site.html). #}
+   install steps and receipts live on its own page (site.html). Below the sites: the keys programs
+   use (routers/embed_sites.py) and the latest changes, whoever made them. #}
 {% import "_sites_looks.html" as looks %}
 <section data-cy="sites-panel">
   {% include "_sites_notes.html" %}
@@ -54,4 +55,53 @@
     </tbody>
   </table>
   {% endif %}
+
+  <section id="sites-keys" data-cy="sites-keys" aria-labelledby="sites-keys-title" style="--m:2.5rem 0 0">
+    <h2 id="sites-keys-title" style="{{ looks.title }}">Keys for programs</h2>
+    <p style="{{ looks.note }}; --m:0 0 .75rem">With a key, a program of yours can add sites, change their settings and give them new secrets. It can't delete a site, accept the terms, verify a domain or choose who may keep a copy of a chat. The key opens nothing else in Sage.is AI.{% if not keys %} Until you make one, no program can.{% endif %}</p>
+    {% if key_message %}<p role="status" data-cy="sites-key-message" style="{{ looks.message }}">{{ key_message }}</p>{% endif %}
+    {% if secret %}
+    {% call looks.once(secret, "sites-key-secret", base) %}This is the key called <strong>{{ key_name }}</strong>. Put it in your program's server settings, never in a web page.{% endcall %}
+    {% endif %}
+    {% for row in keys if not row.key.ended_at %}
+    {% if loop.first %}<ul style="{{ looks.list }}">{% endif %}
+      <li data-cy="sites-key" style="{{ looks.item }}; --d:flex; --ai:center; --jc:space-between; --g:.75rem">
+        <span style="--minw:0; --wb:break-word"><strong>{{ row.key.name }}</strong><br>
+          <small style="--c:var(--muted)">Made by {{ row.key.made_by }}, {{ row.made }} UTC</small></span>
+        <button type="button" popovertarget="sites-key-{{ row.key.id }}" aria-label="End the key {{ row.key.name }}" data-cy="sites-key-end" style="{{ looks.tap }}; --fs:0">End</button>
+        <div popover id="sites-key-{{ row.key.id }}" data-cy="sites-key-end-dialog" style="{{ looks.dialog }}">
+          <h3 style="{{ looks.title }}">End the key {{ row.key.name }}?</h3>
+          <p style="--m:0 0 1rem">The program that uses it is refused right away. Its sites stay as they are. You can't undo this, but you can make a new key.</p>
+          <form method="post" action="{{ base }}/keys/{{ row.key.id }}/end#sites-keys" style="--d:flex; --g:.5rem; --jc:flex-end">
+            <button type="button" popovertarget="sites-key-{{ row.key.id }}" popovertargetaction="hide" style="{{ looks.tap }}">Keep it</button>
+            <button type="submit" data-cy="sites-key-end-confirm" style="{{ looks.tap }}; --bgc:#b91c1c; --c:#fff">End the key</button>
+          </form>
+        </div>
+      </li>
+    {% if loop.last %}</ul>{% endif %}
+    {% endfor %}
+    <form method="post" action="{{ base }}/keys/add#sites-keys" data-cy="sites-key-add" style="--d:flex; --fw:wrap; --ai:flex-end; --g:.5rem; --m:1rem 0 0">
+      <label style="--fx:1 1 14rem">Name of the program<br>
+        <input name="name" required maxlength="80" autocomplete="off" data-cy="sites-key-name" style="--w:100%; --minh:3rem; --m:0"></label>
+      <button type="submit" data-cy="sites-key-save" style="{{ looks.tap }}">Make a key</button>
+    </form>
+    {% for row in keys if row.key.ended_at %}
+    {% if loop.first %}<details data-cy="sites-keys-ended" style="--m:.75rem 0 0"><summary style="--p:.7rem 0; --cur:pointer">Ended keys: {{ loop.length }}</summary><ul style="{{ looks.list }}">{% endif %}
+      <li style="{{ looks.item }}; --wb:break-word">{{ row.key.name }} <small style="--c:var(--muted)">ended {{ row.ended }} UTC</small></li>
+    {% if loop.last %}</ul></details>{% endif %}
+    {% endfor %}
+  </section>
+
+  <section data-cy="sites-changes" aria-labelledby="sites-changes-title" style="--m:2.5rem 0 0">
+    <h2 id="sites-changes-title" style="{{ looks.title }}">Latest changes</h2>
+    {% if not changes %}<p style="{{ looks.note }}">Nothing has changed yet.</p>{% endif %}
+    {% for row in changes %}
+    {% if loop.first %}<ul style="{{ looks.list }}">{% endif %}
+      <li data-cy="sites-change" style="{{ looks.item }}; --wb:break-word">
+        <p style="--m:0"><strong>{{ row.who }}</strong>{% if row.key %} <small style="--c:var(--muted)">(key)</small>{% endif %} {{ row.did }} <strong>{{ row.site }}</strong> <small style="--c:var(--muted)">{{ row.when }} UTC</small></p>
+        {% if row.fields %}<p style="{{ looks.note }}">{{ row.fields | join(" · ") }}</p>{% endif %}
+      </li>
+    {% if loop.last %}</ul>{% endif %}
+    {% endfor %}
+  </section>
 </section>

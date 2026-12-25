@@ -61,7 +61,8 @@ from sage_is_ai.pages.privacy_panel import (
 )
 from sage_is_ai.pages.features_panel import render_features, save_features
 from sage_is_ai.pages.sites_panel import (
-    add_site, delete_site, prove_site, render_site, render_sites, rotate_site, save_site, switch_site,
+    add_key, add_site, delete_site, end_key, prove_site, render_site, render_sites, rotate_site, save_site,
+    switch_site,
 )
 from sage_is_ai.pages.agent_embed_panel import render_agent_embed, save_agent_embed
 from sage_is_ai.utils.embed import same_origin
@@ -469,7 +470,26 @@ async def sites_add(
     request: Request, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
     user=Depends(require_admin_page),
 ) -> HTMLResponse:
-    return _whole_page(request, "admin/sites", await add_site(request, await request.form()))
+    return _whole_page(request, "admin/sites", await add_site(request, await request.form(), user))
+
+
+@router.post("/admin/sites/keys/add", response_class=HTMLResponse)
+async def sites_key_add(
+    request: Request, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
+    user=Depends(require_admin_page),
+) -> HTMLResponse:
+    """A key for a program that sets up sites (routers/embed_sites.py). The answer shows it once."""
+    page = _whole_page(request, "admin/sites", await add_key(request, await request.form(), user))
+    page.headers["Cache-Control"] = "no-store"
+    return page
+
+
+@router.post("/admin/sites/keys/{key_id}/end", response_class=HTMLResponse)
+async def sites_key_end(
+    request: Request, key_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
+    user=Depends(require_admin_page),
+) -> HTMLResponse:
+    return _whole_page(request, "admin/sites", await end_key(request, key_id))
 
 
 @router.post("/admin/sites/{site_id}/save", response_class=HTMLResponse)
@@ -477,7 +497,7 @@ async def sites_save(
     request: Request, site_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
     user=Depends(require_admin_page),
 ) -> HTMLResponse:
-    return _whole_page(request, "admin/sites", await save_site(request, site_id, await request.form()))
+    return _whole_page(request, "admin/sites", await save_site(request, site_id, await request.form(), user))
 
 
 @router.post("/admin/sites/{site_id}/rotate", response_class=HTMLResponse)
@@ -485,7 +505,7 @@ async def sites_rotate(
     request: Request, site_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
     user=Depends(require_admin_page),
 ) -> HTMLResponse:
-    return _whole_page(request, "admin/sites", await rotate_site(request, site_id, await request.form()))
+    return _whole_page(request, "admin/sites", await rotate_site(request, site_id, await request.form(), user))
 
 
 @router.post("/admin/sites/{site_id}/switch", response_class=HTMLResponse)
@@ -493,7 +513,7 @@ async def sites_switch(
     request: Request, site_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
     user=Depends(require_admin_page),
 ) -> HTMLResponse:
-    return _whole_page(request, "admin/sites", await switch_site(request, site_id, await request.form()))
+    return _whole_page(request, "admin/sites", await switch_site(request, site_id, await request.form(), user))
 
 
 @router.post("/admin/sites/{site_id}/delete", response_class=HTMLResponse)
@@ -501,7 +521,7 @@ async def sites_delete(
     request: Request, site_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
     user=Depends(require_admin_page),
 ) -> HTMLResponse:
-    return _whole_page(request, "admin/sites", await delete_site(request, site_id, await request.form()))
+    return _whole_page(request, "admin/sites", await delete_site(request, site_id, await request.form(), user))
 
 
 @router.get("/admin/sites/{site_id}/receipts", response_class=HTMLResponse)
@@ -526,7 +546,7 @@ async def sites_prove(
     request: Request, site_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
     user=Depends(require_admin_page),
 ) -> HTMLResponse:
-    return _whole_page(request, "admin/sites", await prove_site(request, site_id))
+    return _whole_page(request, "admin/sites", await prove_site(request, site_id, user))
 
 
 @router.get("/admin/agent-embed", response_class=HTMLResponse)

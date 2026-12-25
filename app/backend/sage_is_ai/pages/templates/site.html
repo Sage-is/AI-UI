@@ -12,11 +12,7 @@
 
   {% include "_sites_notes.html" %}
   {% if secret %}
-  <div data-cy="sites-secret-note" style="{{ looks.card }}">
-    <p style="--m:0">This is the secret for <strong>{{ site.id }}</strong>. Put it in the site's server settings, never in a web page. You won't see it again.</p>
-    {{ looks.copy_block(secret, "sites-secret") }}
-    <p style="--m:.6rem 0 0"><a href="{{ base }}/{{ site.id }}" style="{{ looks.btn }}">I've saved it</a></p>
-  </div>
+  {% call looks.once(secret, "sites-secret", base ~ "/" ~ site.id) %}This is the secret for <strong>{{ site.id }}</strong>. Put it in the site's server settings, never in a web page.{% endcall %}
   {% endif %}
   {% if row.public_refusal %}<p role="alert" data-cy="sites-public-off">Public chats are off on this site. {{ row.public_refusal }}.</p>{% endif %}
   {% if not site.is_active %}
@@ -72,6 +68,9 @@
         <p style="{{ looks.note }}">Use the Switch on button above.</p>
         {% elif not step.done and step.key != "proof" %}
         <p style="{{ looks.note }}">Do this on the <a href="{{ base }}/{{ site.id }}?tab=settings">Settings</a> tab.</p>
+        {% endif %}
+        {% if step.key == "proof" %}
+        <p style="{{ looks.note }}" data-cy="sites-proof-scope">Only public chats need this. A team chat works without it.</p>
         {% endif %}
         {% if step.key == "proof" and row.to_prove %}
         <form method="post" action="{{ base }}/{{ site.id }}/prove" data-cy="sites-prove">
