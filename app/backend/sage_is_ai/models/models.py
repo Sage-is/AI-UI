@@ -130,6 +130,12 @@ class ModelResponse(ModelModel):
     pass
 
 
+def tag_names(model: ModelModel) -> list[str]:
+    """An agent's tags as they are stored. On the Agents page they are its folders."""
+    tags = getattr(model.meta, "tags", None) or []
+    return [str(t["name"]) for t in tags if isinstance(t, dict) and t.get("name")]
+
+
 class ModelForm(BaseModel):
     id: str
     base_model_id: Optional[str] = None
