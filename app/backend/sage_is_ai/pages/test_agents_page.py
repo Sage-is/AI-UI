@@ -132,8 +132,12 @@ class Archive(PageCase):
 
     def test_disable_is_still_its_own_thing(self):
         ident = self.agent("Helper")
-        self.press("toggle", ident)
-        self.assertEqual((Models.get_model_by_id(ident).is_active, self.rows(self.page())), (False, [ident]))
+        self.assertNotIn('data-cy="agents-disabled"', self.page())
+        html = self.press("toggle", ident)
+        self.assertEqual((Models.get_model_by_id(ident).is_active, self.rows(html)), (False, [ident]))
+        self.assertEqual(self.said(html), "Helper is disabled.")
+        self.assertEqual(html.count('data-cy="agents-disabled"'), 1)  # its card says so
+        self.assertEqual(self.said(self.press("toggle", ident)), "Helper is enabled.")
 
     def test_nobody_archives_someone_else_s_agent(self):
         theirs = self.agent("Helper", owner=self.ana)
@@ -154,9 +158,12 @@ class ArchivedStillAnswers(EmbedCase):
         vars(self.app.state.config).update(vars(config()))
         with mock.patch.object(agents_panel, "ENABLE_EMBED", True):
             on_site = self.client.post(f"{BASE}/archive/{self.team}").text
-            elsewhere = self.client.post(f"{BASE}/archive/{self.other}").text
+            elsewhere = self.client.post(f"{BASE}/archive/{self.other}?view=archived").text
         self.assertEqual(PageCase.said(on_site), "Guide is archived. Its website keeps working.")
         self.assertEqual(PageCase.said(elsewhere), "Guide is archived.")
+        # The card a website uses is marked, and only that one.
+        card = {c.split('"', 1)[0]: "agents-on-site" in c for c in elsewhere.split('data-agent-id="')[1:]}
+        self.assertEqual((card[self.team], card[self.other]), (True, False))
         self.assertTrue(Models.get_model_by_id(self.team).meta.model_dump()["hidden"])
         reply, _ = self.turn(self.ticket())
         self.assertEqual((reply.status_code, reply.json()["message"]["content"]), (200, "Hello."))
@@ -264,6 +271,23 @@ class TeamFavorites(PageCase):
         self.assertFalse(self.meta(f"{ident}-copy").get("team_favorite"))
 
 
+class Delete(PageCase):
+    def test_delete_asks_first_and_offers_the_safe_way_out(self):
+        ident = self.agent("Helper & Co")
+        html = self.page()
+        ask = html.split('data-cy="agents-delete-ask"', 1)[1].split("</li>", 1)[0]
+        self.assertIn("Delete Helper &amp; Co?", ask)
+        self.assertIn("Archive takes it out of every list and keeps it.", ask)
+        self.assertRegex(ask, r'data-cy="agents-delete-cancel" autofocus')
+        # The menu's Delete posts nothing: only the question's own button does.
+        (opener,) = re.findall(r'<button[^>]*data-cy="agents-menu-delete"[^>]*>', html)
+        self.assertIn('type="button"', opener)
+        target = re.search(r'popovertarget="([^"]+)"', opener).group(1)
+        self.assertRegex(html, rf'<div popover id="{target}"')
+        self.assertEqual(html.count(f"{BASE}/delete/"), 1)
+        self.assertEqual(self.rows(self.press("delete", ident)), [])
+
+
 class Views(PageCase):
     def setUp(self):
         super().setUp()
@@ -283,17 +307,24 @@ class Views(PageCase):
         self.assertIn("(32)", html)
         self.assertEqual(len(self.client.get(f"{BASE}/export").json()), 32)
 
-    def test_search_tag_page_and_language_survive_a_switch(self):
+    def test_search_tag_and_language_survive_a_switch_and_it_starts_at_page_1(self):
         html = self.page(q="writer", tag="writing", page=2, lang="es-ES")
         self.assertEqual(self.addresses(html, "agents-view"), [
-            f"{BASE}?lang=es-ES&q=writer&tag=writing&view=favorites&page=2",
-            f"{BASE}?lang=es-ES&q=writer&tag=writing&page=2",
-            f"{BASE}?lang=es-ES&q=writer&tag=writing&view=archived&page=2",
+            f"{BASE}?lang=es-ES&q=writer&tag=writing&view=favorites",
+            f"{BASE}?lang=es-ES&q=writer&tag=writing",
+            f"{BASE}?lang=es-ES&q=writer&tag=writing&view=archived",
         ])
-        # A view with fewer pages shows its last one, and the way back still knows page 2.
-        html = self.page(q="writer", tag="writing", page=2, lang="es-ES", view="archived")
-        self.assertEqual(self.rows(html), [self.old])
-        self.assertIn(f"{BASE}?lang=es-ES&q=writer&tag=writing&page=2", self.addresses(html, "agents-view"))
+
+    def test_an_action_answers_with_the_page_it_was_pressed_on(self):
+        html = self.page(q="writer", page=2)
+        second = self.rows(html)
+        self.assertEqual(len(second), 6)
+        self.assertIn(f"{BASE}/toggle/{second[0]}?lang=en-US&q=writer&page=2", self.addresses(html, "agents-toggle"))
+        self.assertEqual(self.rows(self.press("toggle", second[0], q="writer", page=2)), second)
+
+    def test_search_finds_an_owner_s_name(self):
+        theirs = self.agent("Plain", owner=self.ana)
+        self.assertEqual(self.rows(self.page(q=self.ana.name)), [theirs])
 
     def test_an_action_a_tag_and_a_search_stay_in_the_view(self):
         html = self.page(q="writer", view="archived", lang="en-US")

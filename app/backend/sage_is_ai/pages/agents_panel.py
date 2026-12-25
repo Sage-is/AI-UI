@@ -193,14 +193,20 @@ def _ui(user) -> dict:
     return dict((person and person.settings and person.settings.ui) or {})
 
 
-def _on_a_site(agent_id: str) -> bool:
-    """Whether another website shows this agent, by the rule its tickets are minted with."""
+def _site_agents() -> set[str]:
+    """The agents other websites show, by the rule their tickets are minted with."""
     from sage_is_ai.models.sites import Sites
     from sage_is_ai.routers.embed import agent_for
 
-    return ENABLE_EMBED and any(
-        site.is_active and agent_for(site, agent_id) for site in Sites.all()
-    )
+    if not ENABLE_EMBED:
+        return set()
+    return {
+        agent_id
+        for site in Sites.all()
+        if site.is_active
+        for agent_id in site.agents
+        if agent_for(site, agent_id)
+    }
 
 
 # Rows per page. Twenty-four divides evenly by 1, 2 and 3, so a page never ends
@@ -302,6 +308,7 @@ async def render_agents(
     chat_only = _chat_only(user, models)
     chat_only_ids = {m.id for m in chat_only}
     stars = set(_ui(user).get("pinnedModels") or [])
+    on_sites = _site_agents()
     all_tags = sorted(
         {
             str(t.get("name"))
@@ -318,7 +325,8 @@ async def render_agents(
     for m in [*models, *chat_only]:
         meta = m.meta
         description = (getattr(meta, "description", None) or "").strip()
-        if needle and needle not in f"{m.name} {m.id} {description}".lower():
+        owner = (m.user and m.user.name) or ""
+        if needle and needle not in f"{m.name} {m.id} {description} {owner}".lower():
             continue
         if tag and tag not in {
             str(t.get("name"))
@@ -355,6 +363,13 @@ async def render_agents(
                 "is_active": bool(m.is_active),
                 "hidden": hidden,
                 "chat_only": m.id in chat_only_ids,
+                "tags": [
+                    str(t.get("name"))
+                    for t in (getattr(meta, "tags", None) or [])
+                    if isinstance(t, dict) and t.get("name")
+                ],
+                # Its editors' business, not every reader's.
+                "on_site": m.id in on_sites and m.id not in chat_only_ids,
                 "can_edit": _can_edit(user, m),
                 "edit_url": f"/workshop/models/edit?id={quote(m.id, safe='')}",
                 "open_url": f"/?models={quote(m.id, safe='')}",
@@ -365,6 +380,7 @@ async def render_agents(
                 "star_label": _("Remove from favorites")
                 if starred
                 else _("Add to favorites"),
+                "delete_ask": _("Delete {{name}}?", {"name": m.name}),
                 "team": team,
                 "team_verb": "unteam" if team else "team",
                 "team_label": _("Remove from team favorites")
@@ -377,7 +393,6 @@ async def render_agents(
     # is actually looking at. Paging before filtering would show "page 2 of 3"
     # over a search that matched two things.
     total = len(rows)
-    asked = page  # a switch of view carries this one, so a short view does not lose the place
     pages = max(1, -(-total // PAGE_SIZE))  # ceiling division
     # Clamp rather than 404. A stale bookmark to page 9 of a list that shrank
     # should show the last page, not an error — the reader did nothing wrong.
@@ -388,7 +403,7 @@ async def render_agents(
         return _url(base, locale, **{"q": query, "tag": tag, "view": view, **kw})
 
     # The query string a row action posts to, so its answer is the same place.
-    state = _url("", locale, q=query, tag=tag, view=view, page=asked)
+    state = _url("", locale, q=query, tag=tag, view=view, page=page)
 
     return render(
         "agents.html",
@@ -407,7 +422,7 @@ async def render_agents(
                 "label": label,
                 "icon": icon,
                 "count": len(lists[name]),
-                "href": url(view=name, page=asked),
+                "href": url(view=name),
             }
             for name, label, icon in (
                 ("favorites", _("Favorites"), "star"),
@@ -423,6 +438,12 @@ async def render_agents(
             ),
         }.get(view, ""),
         team_favorite_label=_("Team favorite"),
+        disabled_label=_("Disabled"),
+        on_site_label=_("Used on a website"),
+        delete_note=_(
+            "Delete removes the agent for good. Archive takes it out of every list and keeps it."
+        ),
+        cancel_label=_("Cancel"),
         tags=all_tags,
         tag_urls={t: url(tag=t) for t in all_tags},
         all_tags_url=url(tag=""),
@@ -466,7 +487,7 @@ async def render_agents(
         community_label=_("Discover your next agent"),
         share_label=_("Share"),
         heading_count=_("{{count}} agents", {"count": len(rows)}),
-        search_label=_("Search Models"),
+        search_label=_("Search agents"),
         search_action=_("Search"),
         clear_label=_("Clear"),
         all_label=_("All"),
@@ -519,8 +540,9 @@ async def run_action(
     _ = translator(request)
 
     async def _toggle():
-        await toggle_model_by_id(request=request, id=agent_id, user=user)
-        return ""
+        agent = await toggle_model_by_id(request=request, id=agent_id, user=user)
+        said = "{{name}} is enabled." if agent.is_active else "{{name}} is disabled."
+        return _(said, {"name": agent.name})
 
     async def _delete():
         await delete_model_by_id(request=request, id=agent_id, user=user)
@@ -543,7 +565,7 @@ async def run_action(
 
     async def _archive():
         said = await _mark("hidden", True, "{{name}} is archived.")
-        if _on_a_site(agent_id):
+        if agent_id in _site_agents():
             said += " " + _("Its website keeps working.")
         return said
 

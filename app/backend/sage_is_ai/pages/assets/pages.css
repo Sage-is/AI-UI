@@ -31,9 +31,15 @@
  * only where the layout genuinely changes going up. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --line: color-mix(in srgb, currentColor 18%, transparent);
   --muted: color-mix(in srgb, currentColor 60%, transparent);
+}
+
+/* The kit's switch, so the browser's own controls and the app that hosts a page
+   agree on light or dark. "light dark" followed the computer instead. */
+[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 .page-muted {
@@ -136,6 +142,10 @@
   border-radius: 999px;
   border: 1px solid var(--line);
   background: none;
+  /* The kit gives a <button> a shadow and a link none, so one `.btn` looked
+     two ways, and in dark mode the shadow reads as a glow. The kit's focus ring
+     (`button:focus`) still wins over this. */
+  box-shadow: none;
   color: inherit;
   cursor: pointer;
   text-decoration: none;
@@ -152,6 +162,7 @@
    matching :focus-visible leaves keyboard users with no feedback at all. */
 .btn:hover:not(:disabled) {
   background: color-mix(in srgb, currentColor 8%, transparent);
+  box-shadow: none;
 }
 
 .btn:focus-visible {
@@ -220,10 +231,6 @@
 .btn-star {
   border-color: transparent;
   color: var(--muted);
-}
-
-.btn-star:not(:focus) {
-  box-shadow: none;
 }
 
 @media (hover: hover) {
@@ -317,7 +324,8 @@
  * you are when you click Prune on the fortieth card. */
 .toast-float {
   position: fixed;
-  top: 1rem;
+  /* A host sets this to clear its own tabs (`/workshop/models`). */
+  top: var(--toast-top, 1rem);
   left: 50%;
   z-index: 30;
   width: min(34rem, calc(100vw - 2rem));
