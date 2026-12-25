@@ -194,7 +194,7 @@ One key can add 10 sites in 24 hours. The next one is refused with `429`; a pers
 | 404 | There is no such site. When every address answers 404, no key was ever made, or `ENABLE_EMBED` is off. |
 | 409 | A site with that `id` already exists. |
 | 422 | A field is unknown, or its value is wrong. The answer names it. |
-| 429 | More than ten wrong keys came from your network in a minute. A right key still works. |
+| 429 | More than ten wrong keys came from your network in a minute (a right key still works), or this key added its 10 sites for the day. The answer says which. |
 | 503 | The box could not save the change. Try again. |
 
 ## Before you ship
