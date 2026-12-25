@@ -160,7 +160,6 @@
 }
 
 .btn-primary {
-  background: Canvas;
   border-color: currentColor;
   font-weight: 600;
 }
@@ -185,7 +184,7 @@
   padding: 0.6rem 0.8rem;
   border-radius: 0.5rem;
   border: 1px solid var(--line);
-  background: Canvas;
+  background: var(--background);
   font-size: 0.82rem;
   box-shadow: 0 2px 10px rgb(0 0 0 / 0.15);
 }
@@ -200,6 +199,43 @@
 
 .toast-warning {
   border-color: #d97706;
+}
+
+/* --- an agent's star --------------------------------------------------------
+ * Three looks by state: an outline, pale gold under a pointer, solid gold when
+ * on. `color` draws the outline; `--icon-fill` reaches inside the sprite, where
+ * no selector does. Pressed comes last, so it wins over hover. */
+:root {
+  --gold: #f5b301;
+  --gold-edge: #a86f00;
+  --gold-tint: #fff1c9;
+}
+
+[data-theme='dark'] {
+  --gold: #ffc933;
+  --gold-edge: #ffdf80;
+  --gold-tint: #4a3b0c;
+}
+
+.btn-star {
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.btn-star:not(:focus) {
+  box-shadow: none;
+}
+
+@media (hover: hover) {
+  .btn-star:hover {
+    color: var(--gold-edge);
+    --icon-fill: var(--gold-tint);
+  }
+}
+
+.btn-star[aria-pressed='true'] {
+  color: var(--gold-edge);
+  --icon-fill: var(--gold);
 }
 
 /* --- diagnostics ---------------------------------------------------------- */
@@ -291,6 +327,12 @@
      the same property that does the centring, so omitting it in one frame
      snaps the toast to the left edge mid-flight. */
   animation: toast-life 6s ease forwards;
+}
+
+/* A message with something to press waits while it is pointed at or focused. */
+.toast-float:hover,
+.toast-float:focus-within {
+  animation-play-state: paused;
 }
 
 /* Errors outlive successes. "Pruned X" is an acknowledgement and can go; a

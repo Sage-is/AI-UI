@@ -92,6 +92,7 @@ from sage_is_ai.pages.sprigs_panel import render_panel, run_action, save_wires
 from sage_is_ai.pages.agents_panel import (
     AVATAR_CACHE,
     AgentVerb,
+    AgentView,
     avatar_bytes,
     export_agents,
     import_agents,
@@ -638,29 +639,38 @@ async def branding_save(
 
 # ── The Agents surface ────────────────────────────────────────────────────────
 #
-@router.get("/workshop/agents", response_class=HTMLResponse)
-async def agents_page(
-    request: Request,
+def _agents_place(
     q: str = "",
     tag: str = "",
+    view: AgentView = "all",
     # `int` so FastAPI rejects `?page=abc` with a 422 before the handler runs;
     # `ge=1` so a negative page cannot index backwards into the list. The panel
     # clamps the upper end, because a stale bookmark past the last page should
     # land on the last page rather than an error.
     page: int = Query(1, ge=1),
+) -> dict:
+    """Where the reader is in the list. The page and its actions both read it, so
+    an action answers with the list it was pressed on."""
+    return {"query": q, "tag": tag, "view": view, "page": page}
+
+
+@router.get("/workshop/agents", response_class=HTMLResponse)
+async def agents_page(
+    request: Request,
+    place: dict = Depends(_agents_place),
     user=Depends(require_agents_reader),
 ) -> HTMLResponse:
     """The agent list, rendered. No script on the page at all.
 
-    Search and the tag filter are a GET form and links, so their state is in the
-    URL: shareable, back-button-correct, and cacheable per query. The Svelte
-    page holds them in component state and ships `marked`, `sortablejs` and
+    Search, the view and the tag filter are a GET form and links, so their state
+    is in the URL: shareable, back-button-correct, and cacheable per query. The
+    Svelte page holds them in component state and ships `marked`, `sortablejs` and
     `file-saver` to draw the same list.
     """
     return _whole_page(
         request,
         "workshop/agents",
-        await render_agents(request, user, query=q, tag=tag, page=page),
+        await render_agents(request, user, **place),
     )
 
 
@@ -669,6 +679,7 @@ async def agents_action(
     verb: AgentVerb,
     agent_id: str,
     request: Request,
+    place: dict = Depends(_agents_place),
     user=Depends(require_agents_reader),
 ) -> HTMLResponse:
     """One row action, then the whole page back.
@@ -690,7 +701,7 @@ async def agents_action(
     return _whole_page(
         request,
         "workshop/agents",
-        await run_agent_action(request, user, agent_id, verb),
+        await run_agent_action(request, user, agent_id, verb, **place),
     )
 
 

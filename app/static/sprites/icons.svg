@@ -769,7 +769,7 @@
 	/>
   </symbol>
 
-  <symbol id="star" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+  <symbol id="star" viewBox="0 0 24 24" fill="var(--icon-fill, none)" stroke="currentColor">
     <path
 		stroke-linecap="round"
 		stroke-linejoin="round"

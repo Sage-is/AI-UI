@@ -73,6 +73,7 @@ from sage_is_ai.pages.templates import render
 
 __all__ = [
     "AgentVerb",
+    "AgentView",
     "render_agents",
     "run_action",
     "export_agents",
@@ -168,6 +169,40 @@ def _visible(user, agent_id: str = ""):
     return get_models(user=user)
 
 
+def _chat_only(user, listed) -> list:
+    """The agents this reader may chat with but not edit.
+
+    Shown in Favorites alone, or a team favorite would reach nobody but its owner
+    and the admins. Never handed to `_find`: an export carries the system prompt.
+    """
+    from sage_is_ai.models.models import Models
+
+    if user.role == "admin":
+        return []
+    known = {m.id for m in listed}
+    readable = Models.get_models_by_user_id(user.id, "read")
+    return [m for m in readable if m.is_active and m.id not in known]
+
+
+def _ui(user) -> dict:
+    """The person's own interface settings, read now. `pinnedModels` in here is
+    the one list of stars: the chat's picker and sidebar read it too."""
+    from sage_is_ai.models.users import Users
+
+    person = Users.get_user_by_id(user.id)
+    return dict((person and person.settings and person.settings.ui) or {})
+
+
+def _on_a_site(agent_id: str) -> bool:
+    """Whether another website shows this agent, by the rule its tickets are minted with."""
+    from sage_is_ai.models.sites import Sites
+    from sage_is_ai.routers.embed import agent_for
+
+    return ENABLE_EMBED and any(
+        site.is_active and agent_for(site, agent_id) for site in Sites.all()
+    )
+
+
 # Rows per page. Twenty-four divides evenly by 1, 2 and 3, so a page never ends
 # with a half-empty row at any of the column counts the list uses.
 PAGE_SIZE = 24
@@ -175,7 +210,26 @@ PAGE_SIZE = 24
 # The row actions, declared ONCE. The route annotates its path parameter with
 # this, so FastAPI refuses an off-list verb with a 422 before any handler runs,
 # and `run_action` builds its dispatch table against the same tuple.
-AgentVerb = Literal["toggle", "hide", "clone", "delete"]
+#
+# Archive, star and team come as pairs that SET a state, never as a flip: a stale
+# page or a second press cannot do the opposite of what its button said. Undo is
+# the other half of the pair.
+AgentVerb = Literal[
+    "toggle", "clone", "delete",
+    "archive", "restore", "star", "unstar", "team", "unteam",
+]  # fmt: skip
+
+_UNDO = {
+    "archive": "restore",
+    "restore": "archive",
+    "star": "unstar",
+    "unstar": "star",
+    "team": "unteam",
+    "unteam": "team",
+}
+
+# Archived is the old Hide: the same `meta.hidden` the chat's picker leaves out.
+AgentView = Literal["favorites", "all", "archived"]
 
 
 def _check_verbs(handlers: dict) -> None:
@@ -196,7 +250,15 @@ def _check_verbs(handlers: dict) -> None:
         )
 
 
-def _url(base: str, locale: str, *, q: str = "", tag: str = "", page: int = 1) -> str:
+def _url(
+    base: str,
+    locale: str,
+    *,
+    q: str = "",
+    tag: str = "",
+    view: str = "all",
+    page: int = 1,
+) -> str:
     """Every internal link on this page, built in one place.
 
     The template used to concatenate query strings itself, which meant escaping
@@ -212,6 +274,8 @@ def _url(base: str, locale: str, *, q: str = "", tag: str = "", page: int = 1) -
         params["q"] = q
     if tag:
         params["tag"] = tag
+    if view != "all":
+        params["view"] = view
     if page > 1:
         params["page"] = str(page)
     return f"{base}?{urlencode(params)}"
@@ -224,8 +288,10 @@ async def render_agents(
     base: str = "/pages/workshop/agents",
     query: str = "",
     tag: str = "",
+    view: AgentView = "all",
     page: int = 1,
     message: str = "",
+    undo: str = "",
 ) -> str:
     """Build the context; `templates/agents.html` decides how it looks."""
     _ = translator(request)
@@ -233,6 +299,9 @@ async def render_agents(
     locale = lang.split("=", 1)[1]
 
     models = await _visible(user)
+    chat_only = _chat_only(user, models)
+    chat_only_ids = {m.id for m in chat_only}
+    stars = set(_ui(user).get("pinnedModels") or [])
     all_tags = sorted(
         {
             str(t.get("name"))
@@ -243,9 +312,10 @@ async def render_agents(
         }
     )
 
+    # Every view is filtered the same way, so each count is what its view shows.
     needle = query.strip().lower()
-    rows = []
-    for m in models:
+    lists = {name: [] for name in get_args(AgentView)}
+    for m in [*models, *chat_only]:
         meta = m.meta
         description = (getattr(meta, "description", None) or "").strip()
         if needle and needle not in f"{m.name} {m.id} {description}".lower():
@@ -256,6 +326,22 @@ async def render_agents(
             if isinstance(t, dict)
         }:
             continue
+        if getattr(meta, "hidden", False):
+            if m.id not in chat_only_ids:
+                lists["archived"].append(m)
+            continue
+        if m.id not in chat_only_ids:
+            lists["all"].append(m)
+        if m.id in stars or getattr(meta, "team_favorite", False):
+            lists["favorites"].append(m)
+
+    rows = []
+    for m in lists[view]:
+        meta = m.meta
+        description = (getattr(meta, "description", None) or "").strip()
+        hidden = bool(getattr(meta, "hidden", False))
+        team = bool(getattr(meta, "team_favorite", False))
+        starred = m.id in stars
         author = (m.user and (m.user.name or m.user.email)) or _("Deleted User")
         rows.append(
             {
@@ -267,14 +353,23 @@ async def render_agents(
                 "author": _("By {{name}}", {"name": author}),
                 "avatar": _avatar(m, base, lang),
                 "is_active": bool(m.is_active),
-                "hidden": bool(getattr(meta, "hidden", False) or False),
+                "hidden": hidden,
+                "chat_only": m.id in chat_only_ids,
                 "can_edit": _can_edit(user, m),
                 "edit_url": f"/workshop/models/edit?id={quote(m.id, safe='')}",
                 "open_url": f"/?models={quote(m.id, safe='')}",
                 "toggle_label": _("Disable") if m.is_active else _("Enable"),
-                "hide_label": _("Show Model")
-                if getattr(meta, "hidden", False)
-                else _("Hide Model"),
+                "archive_verb": "restore" if hidden else "archive",
+                "archive_label": _("Bring back") if hidden else _("Archive"),
+                "starred": starred,
+                "star_label": _("Remove from favorites")
+                if starred
+                else _("Add to favorites"),
+                "team": team,
+                "team_verb": "unteam" if team else "team",
+                "team_label": _("Remove from team favorites")
+                if team
+                else _("Make a team favorite"),
             }
         )
 
@@ -282,6 +377,7 @@ async def render_agents(
     # is actually looking at. Paging before filtering would show "page 2 of 3"
     # over a search that matched two things.
     total = len(rows)
+    asked = page  # a switch of view carries this one, so a short view does not lose the place
     pages = max(1, -(-total // PAGE_SIZE))  # ceiling division
     # Clamp rather than 404. A stale bookmark to page 9 of a list that shrank
     # should show the last page, not an error — the reader did nothing wrong.
@@ -289,21 +385,49 @@ async def render_agents(
     visible = rows[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
 
     def url(**kw):
-        return _url(base, locale, q=query, tag=tag, **kw)
+        return _url(base, locale, **{"q": query, "tag": tag, "view": view, **kw})
+
+    # The query string a row action posts to, so its answer is the same place.
+    state = _url("", locale, q=query, tag=tag, view=view, page=asked)
 
     return render(
         "agents.html",
         base=base,
         lang=lang,
         message=message,
+        undo_url=undo and f"{base}/{undo}{state}",
+        undo_label=_("Undo"),
+        state=state,
         query=query,
         tag=tag,
+        view=view,
+        views=[
+            {
+                "key": name,
+                "label": label,
+                "icon": icon,
+                "count": len(lists[name]),
+                "href": url(view=name, page=asked),
+            }
+            for name, label, icon in (
+                ("favorites", _("Favorites"), "star"),
+                ("all", _("All"), "menu-lines"),
+                ("archived", _("Archived"), "archive-box"),
+            )
+        ],
+        views_label=_("Views"),
+        view_note={
+            "favorites": _("Your stars, and the ones chosen for the team."),
+            "archived": _(
+                "Out of every list for everyone. Chats and websites that use these agents keep working."
+            ),
+        }.get(view, ""),
+        team_favorite_label=_("Team favorite"),
         tags=all_tags,
-        tag_urls={t: _url(base, locale, q=query, tag=t) for t in all_tags},
-        all_tags_url=_url(base, locale, q=query),
-        clear_url=_url(base, locale, tag=tag),
+        tag_urls={t: url(tag=t) for t in all_tags},
+        all_tags_url=url(tag=""),
+        clear_url=url(q=""),
         agents=visible,
-        count=total,
         # The pager. Rendered only when there is more than one page, so a small
         # instance never sees paging machinery it does not need.
         page=page,
@@ -355,11 +479,19 @@ async def render_agents(
         delete_label=_("Delete"),
         import_label=_("Import Agents"),
         export_all_label=_("Export Agents"),
-        empty_label=_("No agents yet."),
+        export_count=len(models),
+        empty_label=_("No agent matches that search.")
+        if needle or tag
+        else {
+            "favorites": _("No favorites yet. Press the star on an agent."),
+            "archived": _("Nothing is archived."),
+        }.get(view, _("No agents yet.")),
     )
 
 
-async def run_action(request: Request, user, agent_id: str, verb: str) -> str:
+async def run_action(
+    request: Request, user, agent_id: str, verb: str, **place
+) -> str:
     """Run one row action through the API handler, then re-render the page.
 
     Every action has the same shape — call, catch, report, re-render — so they
@@ -370,8 +502,13 @@ async def run_action(request: Request, user, agent_id: str, verb: str) -> str:
 
     `verb` is a `Literal` at the route, so FastAPI refuses anything off-list
     before this runs and there is no unknown-verb branch to write.
+
+    `place` is the view, search, tag and page the reader was in, handed back to
+    `render_agents` so an action answers with the list it was pressed on.
     """
+    from sage_is_ai.constants import ERROR_MESSAGES
     from sage_is_ai.models.models import ModelForm
+    from sage_is_ai.models.users import Users
     from sage_is_ai.routers.models import (
         create_new_model,
         delete_model_by_id,
@@ -395,15 +532,48 @@ async def run_action(request: Request, user, agent_id: str, verb: str) -> str:
             **model.model_dump(exclude={"user", "updated_at", "created_at"})
         )
 
-    async def _hide():
+    async def _mark(key: str, on: bool, said: str) -> str:
+        """Set one flag in the agent's `meta`, saved the way the editor saves."""
         form = await _form()
-        meta = form.meta.model_dump()
-        meta["hidden"] = not bool(meta.get("hidden"))
-        form.meta = type(form.meta)(**meta)
+        form.meta = type(form.meta)(**{**form.meta.model_dump(), key: on})
         await update_model_by_id(
             request=request, id=agent_id, form_data=form, user=user
         )
-        return ""
+        return _(said, {"name": form.name})
+
+    async def _archive():
+        said = await _mark("hidden", True, "{{name}} is archived.")
+        if _on_a_site(agent_id):
+            said += " " + _("Its website keeps working.")
+        return said
+
+    async def _restore():
+        return await _mark("hidden", False, "{{name}} is back.")
+
+    async def _team(on: bool, said: str) -> str:
+        # The API handler drops the flag from anyone else's save without a word;
+        # a person who asked for it by name is told.
+        if user.role != "admin":
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, ERROR_MESSAGES.ACCESS_PROHIBITED
+            )
+        return await _mark("team_favorite", on, said)
+
+    async def _star(on: bool, said: str) -> str:
+        """The person's own list. Read and saved with nothing awaited between, and
+        only `pinnedModels` differs: a save replaces the whole of `ui`."""
+        listed = await _visible(user)
+        agent = _pick([*listed, *_chat_only(user, listed)], agent_id)
+        ui = _ui(user)
+        pins = ui.get("pinnedModels") or []
+        if on and agent_id in pins:
+            return _(said, {"name": agent.name})  # already there: it keeps its place
+        ui["pinnedModels"] = [p for p in pins if p != agent_id] + [agent_id] * on
+        if not Users.update_user_settings_by_id(user.id, {"ui": ui}):
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, ERROR_MESSAGES.USER_NOT_FOUND
+            )
+        return _(said, {"name": agent.name})
 
     async def _clone():
         form = await _form()
@@ -412,6 +582,9 @@ async def run_action(request: Request, user, agent_id: str, verb: str) -> str:
         # id, so a second clone is refused rather than overwriting the first.
         form.id = f"{form.id}-copy"
         form.name = f"{form.name} (copy)"
+        form.meta = type(form.meta)(
+            **{**form.meta.model_dump(), "team_favorite": False}
+        )
         await create_new_model(request=request, form_data=form, user=user)
         return _("Cloned {{name}}", {"name": agent_id})
 
@@ -423,24 +596,40 @@ async def run_action(request: Request, user, agent_id: str, verb: str) -> str:
     handlers = {
         "toggle": _toggle,
         "delete": _delete,
-        "hide": _hide,
         "clone": _clone,
+        "archive": _archive,
+        "restore": _restore,
+        "star": lambda: _star(True, "{{name}} is in your favorites."),
+        "unstar": lambda: _star(False, "{{name}} is out of your favorites."),
+        "team": lambda: _team(True, "{{name}} is a team favorite."),
+        "unteam": lambda: _team(False, "{{name}} is no longer a team favorite."),
     }
     _check_verbs(handlers)
 
+    undo = _UNDO.get(verb, "")
     try:
         message = await handlers[verb]()
     except HTTPException as exc:
-        message = str(exc.detail)
-    return await render_agents(request, user, message=message)
+        message, undo = str(exc.detail), ""
+    return await render_agents(
+        request,
+        user,
+        message=message,
+        undo=undo and f"{undo}/{quote(agent_id)}",
+        **place,
+    )
+
+
+def _pick(models, agent_id: str):
+    for model in models:
+        if model.id == agent_id:
+            return model
+    raise HTTPException(status.HTTP_404_NOT_FOUND, "No such agent")
 
 
 async def _find(user, agent_id: str):
     """One agent, through the same visibility filter as the list."""
-    for model in await _visible(user):
-        if model.id == agent_id:
-            return model
-    raise HTTPException(status.HTTP_404_NOT_FOUND, "No such agent")
+    return _pick(await _visible(user), agent_id)
 
 
 async def export_agents(user, agent_id: str = "") -> list[dict]:
@@ -522,7 +711,8 @@ async def avatar_bytes(user, agent_id: str) -> tuple[bytes, str]:
     cannot see by guessing an id. A 404 for both "no such agent" and "not yours",
     because telling them apart tells an outsider which ids exist.
     """
-    for model in await _visible(user):
+    listed = await _visible(user)
+    for model in [*listed, *_chat_only(user, listed)]:
         if model.id == agent_id:
             return _decode(
                 (getattr(model, "meta", None) and model.meta.profile_image_url) or ""

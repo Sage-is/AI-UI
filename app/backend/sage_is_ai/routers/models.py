@@ -4,6 +4,7 @@ from typing import Optional
 from sage_is_ai.env import SRC_LOG_LEVELS
 from sage_is_ai.models.models import (
     ModelForm,
+    ModelMeta,
     ModelModel,
     ModelResponse,
     ModelUserResponse,
@@ -40,6 +41,16 @@ async def _reindex(request: Request, user) -> None:
         log.warning(
             f"model index refresh failed after a write: {type(e).__name__}: {e}"
         )
+
+
+def _keep_team_favorite(form_data: ModelForm, user, stored=None) -> None:
+    """Only an admin chooses a team favorite. Anyone else's save goes through with
+    the flag as it stands, so the editor and an import can neither set nor lose it."""
+    if user.role == "admin":
+        return
+    meta = form_data.meta.model_dump()
+    meta["team_favorite"] = bool(stored and getattr(stored.meta, "team_favorite", False))
+    form_data.meta = ModelMeta(**meta)
 
 
 ###########################
@@ -101,6 +112,7 @@ async def create_new_model(
         )
 
     else:
+        _keep_team_favorite(form_data, user)
         model = Models.insert_new_model(form_data, user.id)
         if model:
             await _reindex(request, user)
@@ -203,6 +215,7 @@ async def update_model_by_id(
             detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
         )
 
+    _keep_team_favorite(form_data, user, stored=model)
     model = Models.update_model_by_id(id, form_data)
     await _reindex(request, user)
     return model
