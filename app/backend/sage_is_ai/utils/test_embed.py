@@ -45,7 +45,10 @@ class Origins(unittest.TestCase):
     def test_only_a_bare_origin_counts(self):
         self.assertEqual(embed.origin("https://Site.Example/"), "https://site.example")
         self.assertEqual(embed.origin("http://localhost:8099"), "http://localhost:8099")
-        for bad in ("site.example", "https://site.example/page", "https://a@site.example", "ftp://x", "*", "", None):
+        self.assertEqual(embed.origin("http://[::1]:8099"), "http://[::1]:8099")
+        for bad in ("site.example", "https://site.example/page", "https://a@site.example", "ftp://x", "*", "", None,
+                    # Each of these would say more than one host in the frame's policy.
+                    "https://*", "https://*.example", "https://a.example frame-ancestors *", "https://a.example;x"):
             self.assertIsNone(embed.origin(bad), bad)
 
     def test_a_bad_origin_is_refused_not_dropped(self):

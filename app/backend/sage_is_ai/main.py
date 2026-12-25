@@ -92,6 +92,7 @@ from sage_is_ai.routers import (
     magic_links,
     sage_dummy_tools,
     embed as embed_router,
+    embed_sites,
     sage_runtime,
     tinker_node,
     memories,
@@ -1606,6 +1607,8 @@ app.include_router(tinker_node.router, tags=["tinker-node"])
 # /embed, so it too comes before the SPA mount and answers its own 404 while
 # ENABLE_EMBED is off.
 app.include_router(embed_router.router, tags=["embed"])
+# The same sites, set up by an admin's own program with a key of its own.
+app.include_router(embed_sites.router, tags=["embed"])
 app.include_router(files.router, prefix="/api/v1/files", tags=["files"])
 app.include_router(functions.router, prefix="/api/v1/functions", tags=["functions"])
 app.include_router(

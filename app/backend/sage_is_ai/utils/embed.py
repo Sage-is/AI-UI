@@ -29,6 +29,7 @@ CAPABILITIES = {
 }
 
 SITE_PREFIX = "ss_"
+KEY_PREFIX = "sp_"  # a program's key to the Sites API (routers/embed_sites.py)
 TICKET_PREFIX = "st_"
 TRANSCRIPTS = ("host", "aiui", "none")
 ASK_MODES = ("up_front", "at_intent", "at_reward", "never")
@@ -113,6 +114,10 @@ def sign(secret: str, raw: bytes) -> str:
 # ---- origins and the frame ----
 
 
+# A host and its port, and nothing that could mean more in the frame's policy: no `*`, space or `;`.
+HOST = re.compile(r"([a-z0-9_.-]+|\[[0-9a-f:.]+\])(:[0-9]{1,5})?")
+
+
 def origin(value: str) -> str | None:
     """`scheme://host[:port]` when `value` is exactly an origin, else None."""
     if not isinstance(value, str):
@@ -121,6 +126,8 @@ def origin(value: str) -> str | None:
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return None
     if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment or "@" in parsed.netloc:
+        return None
+    if not HOST.fullmatch(parsed.netloc.lower()):
         return None
     return f"{parsed.scheme}://{parsed.netloc.lower()}"
 

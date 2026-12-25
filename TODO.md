@@ -42,6 +42,16 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [ ] [MANUALLY] Before the release: check on each box which connections have the filter switched off
   - [ ] [WE] Upstream in Startr.Style: `input { display: block }` overrides `hidden`; `pages.css` carries the workaround
   - [ ] [WE] Upstream in Startr Swap: Back after a reload changes the address and not the page; `pages/assets/place.js` carries the workaround
+- [ ] **Sites by program: an admin's own program lists, adds and changes embedding sites through a small API** #embed #security (Alexander, 2026-12-25): branch `feature/sites-by-program`, ships in 3.6.0
+  - [x] [WE] Sites keys: made and ended on the Sites page, shown once, kept as a digest, good for `/api/embed/v1/sites` only; no key, no API (404)
+  - [x] [WE] List, read, add, change, new secret; no delete; terms, the domain proof and who may keep a copy stay with a person
+  - [x] [WE] One set of checks for the page and the API (`models/sites.py`); one record of every change, shown on the Sites page
+  - [x] [WE] The Install tab says the domain check is for public chats only
+  - [x] [WE] A stolen key can hurt little (2026-12-25): each key has its own agents and highest daily limit; it changes only sites programs may change; the CRM address and switching on stay with a person; the page lists what each key did
+  - [x] [WE] Checked (2026-12-25): 48 new tests, ten unit modules 221 OK; on a running box the key opened none of 459 other routes, and no secret reached a log
+  - [ ] [WE] Run the upgrade on a Postgres box before release: run on SQLite, read by eye for Postgres
+  - [ ] [WE] Dark mode: the Sites pages' links are dark purple on navy, from before this card
+  - [ ] [MANUALLY] Review the Sites page's new parts, then merge
 
 - [ ] **Sage chat: one embeddable chat built in AI-UI, with Trellis as its first host** #embed #security (Alexander, 2026-12-07): plan at SilverBullet `Plans/sage-chat`; branch `feature/sage-chat`; phases S0 to S10 run in one session, S11 to S13 wait
   - [x] [WE] S0 hardening (2026-12-07): a chat request names only its own chat, sockets and tools (`utils/chat_guards.py`); no other origin calls the API with a login unless `CORS_ALLOW_ORIGIN` names it (`utils/cors.py`, audit H6); a route's own security header stays; 17 new tests, the unit gate 51 OK

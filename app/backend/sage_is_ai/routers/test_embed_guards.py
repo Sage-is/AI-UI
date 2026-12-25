@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
 
 from sage_is_ai.models.embed import EmbedReceipts
+from sage_is_ai.models import sites as sites_model
 from sage_is_ai.models.models import ModelForm, Models
 from sage_is_ai.models.sites import Sites
 from sage_is_ai.pages import sites_panel
@@ -203,8 +204,9 @@ class Guards(EmbedCase):
     def test_a_long_agent_list_gets_a_filter_and_puts_the_chosen_first(self):
         box = types.SimpleNamespace(base_url="http://box.test/")
         many = [{"id": f"agent-{n}", "name": f"Agent {n}", "kind": "team", "forms": []} for n in range(7)]
-        Sites.update(self.site_id, {"agents": ["agent-5"]})
-        with mock.patch.object(sites_panel, "embed_agents", return_value=many):
+        with mock.patch.object(sites_panel, "embed_agents", return_value=many), \
+                mock.patch.object(sites_model, "embed_agents", return_value=many):
+            Sites.update(self.site_id, {"agents": ["agent-5"]})
             page = sites_panel.render_site(box, self.site_id)
             self.assertIn('data-cy="sites-agents-filter"', page)
             self.assertLess(page.index('value="agent-5"'), page.index('value="agent-0"'))  # the chosen one leads
@@ -382,6 +384,7 @@ class OwnPages(unittest.TestCase):
 
     POSTS = ("/pages/admin/sites/add", "/pages/admin/sites/s1/save", "/pages/admin/sites/s1/rotate",
              "/pages/admin/sites/s1/prove", "/pages/admin/sites/s1/switch", "/pages/admin/sites/s1/delete",
+             "/pages/admin/sites/keys/add", "/pages/admin/sites/keys/k1/end", "/pages/admin/sites/keys/k1/change",
              "/pages/admin/agent-embed/save")
 
     def setUp(self):
@@ -398,7 +401,7 @@ class OwnPages(unittest.TestCase):
                         mock.patch.object(pages, "_whole_page", return_value=HTMLResponse("done")),
                         mock.patch.multiple(pages, add_site=self.done, save_site=self.done, rotate_site=self.done,
                                             prove_site=self.done, switch_site=self.done, delete_site=self.done,
-                                            save_agent_embed=self.done)):
+                                            save_agent_embed=self.done, add_key=self.done, end_key=self.done, change_key=self.done)):
             patcher.start()
             self.addCleanup(patcher.stop)
 

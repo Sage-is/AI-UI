@@ -137,6 +137,66 @@ jq -n --arg model "$SAGE_MODEL" --arg kb "$KNOWLEDGE_ID" '{model: $model, messag
 
 To send a file's whole text instead of the matching parts, add `context: "full"` to its item: `{type: "file", id: $file, context: "full"}`.
 
+## Set up embedding sites from a program
+
+An embedding site is a website that shows this box's chat. An admin usually sets one up at `/pages/admin/sites`. Your own program can do the same through five addresses.
+
+1. Make a key. As an admin, open `/pages/admin/sites`, go to Keys for programs and click Make a key. Type a name for your program, tick the agents it may use, and set the highest daily limit it may give one site. You can change the agents and the limit later, and the key stays the same. The key looks like `sp_...` and shows once. Your personal `sk-...` key does not work here, and this key works nowhere else.
+
+2. Tell your shell where the box is and what the key is. Paste the key when the command waits. Nothing shows on screen.
+
+   ```sh
+   export SAGE_URL="https://your-box.example.com" && read -rs SAGE_SITES_KEY && export SAGE_SITES_KEY
+   ```
+
+3. Add a site. The answer holds the site's secret, this once. This command sends the secret straight to your secret store and never prints it. `save-secret my-shop` stands for your own command that reads a secret from standard input. If the box refuses, the reason prints and nothing is sent on.
+
+   ```sh
+   jq -n '{id: "my-shop", name: "My shop", origins: ["https://shop.example.com"], agents: ["shop-guide"], daily_cap: 50000}' \
+     | curl -sS --config <(printf 'header = "Authorization: Bearer %s"\n' "$SAGE_SITES_KEY") -H "Content-Type: application/json" -d @- "$SAGE_URL/api/embed/v1/sites" \
+     | jq -r 'if .secret then .secret else (.detail | tostring | halt_error) end' \
+     | save-secret my-shop
+   ```
+
+| Address | What it does |
+| --- | --- |
+| `GET /api/embed/v1/sites` | Lists every site, as `{"sites": [...]}`. |
+| `GET /api/embed/v1/sites/<id>` | Reads one site. |
+| `POST /api/embed/v1/sites` | Adds a site. Answers 201 with the site and its `secret`. |
+| `PATCH /api/embed/v1/sites/<id>` | Changes the fields you send and no others, on a site that programs may change. Answers with the site. |
+| `POST /api/embed/v1/sites/<id>/secret` | Makes a new secret, and answers with it. The old one stops at once. Refused when the site has an agent the key may not use, because the secret opens every agent of the site. |
+
+These are the fields you may send:
+
+| Field | Value |
+| --- | --- |
+| `id` | Lowercase letters, digits and dashes. Only when you add a site; it never changes. |
+| `name` | Text, up to 80 characters. |
+| `origins` | The web addresses that show the chat, like `["https://shop.example.com"]`. |
+| `agents` | Agent ids. Each must be one the key may use, and be switched on for websites on its Embed page. An agent that a person ticked on the site may stay. |
+| `daily_cap` | Credits the site may spend in a day, from 1 to the key's highest limit. `0`, no limit, is refused. A new site starts at 200,000, or at the key's highest limit when that is lower. |
+| `is_active` | Only `false`, on a site that exists. It switches the site off and ends its open chats at once. A new site starts on, and only a person switches one back on. |
+
+One key can add 10 sites in 24 hours. The next one is refused with `429`; a person can still add sites on the page.
+
+- **A program changes only the sites it may.** That is every site a program added, and any site where a person ticked "Programs may change this site". Every other site is read only. The answer shows which, as `programs_may_change`. A key cannot set it.
+- **Some things need a person.** A program cannot accept the terms (`terms`), prove a domain (`proven`), choose who may keep a copy of each chat (`transcripts`), or set where filled-in forms go (`sink_url`, `sink_secret`). Sending one is refused. Answers show the first three, and never the CRM address. A new site starts with no copies kept. There is no delete.
+- **A public chat still needs both the terms and the proof.** A new web address needs a fresh proof, so a public chat stops until a person has checked it.
+- **A refused request changes nothing.** The answer names the field or agent that was wrong. An unknown field is refused too.
+- **Adding twice is safe.** A second add with the same `id` answers 409, changes nothing and holds no secret. If you lost the first secret, ask for a new one.
+- **Every change is recorded**, with the key that made it. The Sites page shows the latest ones, and the sites each key added and changed.
+- **To stop a program**, end its key on the Sites page. Give each program its own key, so you can end one without the others. If a key was stolen, also make a new secret for each site it added or changed.
+
+| Status | What it means |
+| --- | --- |
+| 401 | The key is missing, wrong or ended. The answer does not say which. |
+| 403 | Only a person may set that field, the site is read only for programs, or the agent or limit is outside the key's own. The answer says which. |
+| 404 | There is no such site. When every address answers 404, no key was ever made, or `ENABLE_EMBED` is off. |
+| 409 | A site with that `id` already exists. |
+| 422 | A field is unknown, or its value is wrong. The answer names it. |
+| 429 | More than ten wrong keys came from your network in a minute (a right key still works), or this key added its 10 sites for the day. The answer says which. |
+| 503 | The box could not save the change. Try again. |
+
 ## Before you ship
 
 - A key has its owner's role and model permissions. It does not grant extra access. A person has one key, and creating a replacement key replaces the old one.

@@ -386,4 +386,6 @@ class SinkAddress(unittest.TestCase):
             Sites.update(site_id, {"sink_url": "file:///etc/passwd"})
         self.assertEqual(Sites.update(site_id, {"sink_url": SINK}).sink_url, SINK)
         Sites.update(site_id, {"sink_secret": SINK_SECRET})
-        self.assertEqual(Sites.update(site_id, {"sink_secret": ""}).sink_secret, SINK_SECRET)
+        with self.assertRaises(embed.Refused):  # the page leaves a blank one out, which keeps the saved one
+            Sites.update(site_id, {"sink_secret": ""})
+        self.assertEqual(Sites.get(site_id).sink_secret, SINK_SECRET)
