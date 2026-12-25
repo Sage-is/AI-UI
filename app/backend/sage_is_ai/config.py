@@ -1,3 +1,4 @@
+import copy
 import json
 import logging
 import os
@@ -6,7 +7,7 @@ import redis
 
 from datetime import datetime
 from pathlib import Path
-from typing import Generic, Optional, TypeVar
+from typing import Callable, Generic, Optional, TypeVar
 from urllib.parse import urlparse
 
 import requests
@@ -123,15 +124,22 @@ def get_config():
 CONFIG_DATA = get_config()
 
 
-def get_config_value(config_path: str):
+def get_config_value(config_path: str, config: Optional[dict] = None):
     path_parts = config_path.split(".")
-    cur_config = CONFIG_DATA
+    cur_config = CONFIG_DATA if config is None else config
     for key in path_parts:
         if key in cur_config:
             cur_config = cur_config[key]
         else:
             return None
     return cur_config
+
+
+def put_config_value(config: dict, config_path: str, value) -> None:
+    *parents, last = config_path.split(".")
+    for key in parents:
+        config = config.setdefault(key, {})
+    config[last] = value
 
 
 PERSISTENT_CONFIG_REGISTRY = []
@@ -198,15 +206,33 @@ class PersistentConfig(Generic[T]):
 
     def save(self):
         log.info(f"Saving '{self.env_name}' to the database")
-        path_parts = self.config_path.split(".")
-        sub_config = CONFIG_DATA
-        for key in path_parts[:-1]:
-            if key not in sub_config:
-                sub_config[key] = {}
-            sub_config = sub_config[key]
-        sub_config[path_parts[-1]] = self.value
+        put_config_value(CONFIG_DATA, self.config_path, self.value)
         save_to_db(CONFIG_DATA)
         self.config_value = self.value
+
+    def fresh(self) -> T:
+        """The value as the database holds it now, whichever worker saved it."""
+        value = get_config_value(self.config_path, get_config())
+        return self.env_value if value is None else value
+
+    def change(self, change: Callable[[T], T]) -> T:
+        """Save what `change` makes of the value the database holds now, and nothing
+        else. `save` writes everything this process has in memory, which would undo
+        what another worker saved meanwhile: not for something a timer does."""
+        with get_db() as db:
+            entry = db.query(Config).order_by(Config.id.desc()).with_for_update().first()
+            data = copy.deepcopy(entry.data if entry else DEFAULT_CONFIG)
+            value = get_config_value(self.config_path, data)
+            value = change(self.env_value if value is None else value)
+            put_config_value(data, self.config_path, value)
+            if entry:
+                entry.data, entry.updated_at = data, datetime.now()
+            else:
+                db.add(Config(data=data, version=0))
+            db.commit()
+        put_config_value(CONFIG_DATA, self.config_path, value)
+        self.value = self.config_value = value
+        return value
 
 
 class AppConfig:
@@ -1027,6 +1053,16 @@ ENABLE_BASE_MODELS_CACHE = PersistentConfig(
     "models.base_models_cache",
     os.environ.get("ENABLE_BASE_MODELS_CACHE", "True").lower() == "true",
 )
+
+# Agents whose model is gone (utils/gone_models.py): the model they move to, named by
+# an admin, and what the checks have seen so far. Read with `fresh` and saved with
+# `change`, never through app.state.config, so every worker sees one truth.
+AGENT_REPLACEMENT = PersistentConfig(
+    "AGENT_REPLACEMENT",
+    "models.agent_replacement",
+    {"model": "", "reasoning_effort": ""},
+)
+AGENT_MODEL_WATCH = PersistentConfig("AGENT_MODEL_WATCH", "models.agent_model_watch", {})
 
 
 ####################################
