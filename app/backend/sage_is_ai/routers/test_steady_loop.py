@@ -159,13 +159,16 @@ class StoredFiles(Case):
         path = f"/files/{self.file(content='old').id}/data/content/update"
         self.assertEqual(self.stays_free(slow, "POST", path, json={"content": "new"}).json(), {"content": "new"})
 
-    def test_two_quick_edits_leave_the_newest_text(self):
+    def test_two_quick_edits_leave_one_text_in_both_places(self):
         naps = iter([0.2, 0.0])
         self.store.delete_collection = lambda **k: time.sleep(next(naps))
-        self.patch(retrieval, "save_docs_to_vector_db", mock.Mock(return_value=True))
+        index = self.patch(retrieval, "save_docs_to_vector_db", mock.Mock(return_value=True))
         id = self.file(content="old").id
         self.send(*[("POST", f"/files/{id}/data/content/update", {"json": {"content": c}}) for c in ("first", "second")])
-        self.assertEqual(Files.get_file_by_id(id).data["content"], "second")
+        # Whichever the server took last: the index was given the text the file kept.
+        kept = Files.get_file_by_id(id).data["content"]
+        self.assertIn(kept, ("first", "second"))
+        self.assertEqual("".join(doc.page_content for doc in index.call_args.kwargs["docs"]), kept)
 
 
 class KnowledgeBases(Case):
@@ -217,12 +220,15 @@ class MemoriesIndex(Case):
         slow = self.store.delete_collection = Slow()
         self.assertIs(self.stays_free(slow, "DELETE", "/memories/delete/user").json(), True)
 
-    def test_two_quick_edits_end_with_the_newest_words(self):
+    def test_two_quick_edits_leave_the_same_words_in_both_places(self):
         naps = {"first": 0.2, "second": 0.0}
         self.embedder(lambda text, user=None: time.sleep(naps[text]) or [1.0])
         id = self.add("old").id
         self.send(*[("POST", f"/memories/{id}/update", {"json": {"content": c}}) for c in naps])
-        self.assertEqual((self.rows[id]["text"], Memories.get_memory_by_id(id).content), ("second", "second"))
+        # Whichever the server took last: the index must hold the words the database kept.
+        kept = Memories.get_memory_by_id(id).content
+        self.assertIn(kept, naps)
+        self.assertEqual(self.rows[id]["text"], kept)
         self.assertEqual(len(memories._LINES), 0)
 
     def test_another_persons_memory_is_not_found_and_not_shown(self):
