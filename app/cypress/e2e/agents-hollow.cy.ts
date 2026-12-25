@@ -1,0 +1,112 @@
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference
+/// <reference path="../support/index.d.ts" />
+
+// The hollowed `/workshop/models` route: the server's Agents page inside the app.
+//
+// It judges the HOST. The page itself is `workshop-agents.cy.ts`'s, and what
+// every hollow shares (one shell, the back button) is `home-hollow.cy.ts` and
+// `hollow-navigation.cy.ts`. What is new here: the page's own stylesheet comes
+// and goes with it, a file upload stays inside, and the app hears of a change.
+
+const HOST = '[data-cy="agents-host"]';
+const ID = 'cy-hollow-agent';
+const row = () => cy.get(`${HOST} [data-agent-id="${ID}"]`);
+
+const authed = (options: Partial<Cypress.RequestOptions>) =>
+	cy.window().then((win) =>
+		cy.request({
+			...options,
+			headers: { Authorization: `Bearer ${win.localStorage.getItem('token')}` }
+		} as Cypress.RequestOptions)
+	);
+
+const remove = () =>
+	authed({
+		method: 'DELETE',
+		url: `/api/v1/models/model/delete?id=${ID}`,
+		failOnStatusCode: false
+	});
+
+const agent = {
+	id: ID,
+	name: 'Cypress Hollow',
+	base_model_id: 'cy-base-model',
+	meta: { description: 'hosted' },
+	params: {},
+	is_active: true
+};
+
+const inTheApp = () => {
+	cy.location('pathname').should('eq', '/workshop/models');
+	cy.get('#workshop-container').should('exist');
+	cy.get('a[href="/workshop/knowledge"]').should('exist');
+};
+
+describe('the hollowed /workshop/models hosts the Agents page', () => {
+	beforeEach(() => {
+		cy.loginAdmin();
+		cy.visit('/');
+		remove();
+		authed({ method: 'POST', url: '/api/v1/models/create', body: agent });
+		// Searched for, so the fixture is on the first page however many there are.
+		cy.visit('/workshop/models?q=cy-hollow');
+		cy.get(`${HOST} [data-cy="agents-list"]`, { timeout: 30000 }).should('exist');
+	});
+
+	afterEach(() => {
+		remove();
+	});
+
+	it('keeps the address, the Workshop tabs and one shell', () => {
+		inTheApp();
+		cy.get(`${HOST} [data-cy="page-heading"]`).should('exist');
+		cy.get(`${HOST} main, ${HOST} #toasts`).should('not.exist');
+		cy.get('[data-cy="agents-failed"]').should('not.exist');
+	});
+
+	it('keeps search and views in the app, and back returns', () => {
+		cy.get(`${HOST} [data-cy="agents-search"]`).clear().type('Cypress Hollow{enter}');
+		cy.location('search').should('contain', 'q=Cypress');
+		cy.get(`${HOST} [data-cy="agents-view"][data-view="archived"]`).click();
+		cy.location('search').should('contain', 'view=archived');
+		row().should('not.exist');
+		inTheApp();
+
+		cy.go('back');
+		row().should('exist');
+		inTheApp();
+	});
+
+	it('archives and brings back without leaving the app', () => {
+		row().find('[data-cy="agents-menu-hide"]').click();
+		cy.get(`${HOST} [data-cy="agents-undo"] button`).click();
+		row().should('exist');
+		inTheApp();
+	});
+
+	it("a star reaches the app's own settings, so its next save keeps it", () => {
+		cy.intercept('GET', '**/api/v1/users/user/settings').as('settings');
+		row().find('[data-cy="agents-star"] button').click();
+		cy.wait('@settings').its('response.body.ui.pinnedModels').should('include', ID);
+	});
+
+	it('imports a file without leaving the app', () => {
+		cy.get(`${HOST} input[type="file"]`).selectFile({
+			contents: Cypress.Buffer.from(JSON.stringify([{ ...agent, name: 'Cypress Imported' }])),
+			fileName: 'agents.json'
+		});
+		cy.get(`${HOST} [data-cy="agents-import"]`).click();
+		cy.get(`${HOST} [data-cy="agents-message"]`).should('contain', 'Imported');
+		authed({ url: `/api/v1/models/model?id=${ID}` })
+			.its('body.name')
+			.should('eq', 'Cypress Imported');
+		inTheApp();
+	});
+
+	it('takes its stylesheet away when the reader leaves', () => {
+		cy.get('head link[href*="/pages.css"]').should('exist');
+		cy.get('a[href="/workshop/knowledge"]').click();
+		cy.location('pathname').should('eq', '/workshop/knowledge');
+		cy.get('head link[href*="/pages.css"]').should('not.exist');
+	});
+});

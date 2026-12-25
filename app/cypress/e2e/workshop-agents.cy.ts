@@ -1,13 +1,13 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference
 /// <reference path="../support/index.d.ts" />
-import { surfacePath } from '../support/surfaces';
 
-// The Agents surface — the guard-rail, written against the SvelteKit page
-// before any code moves, per docs/no-build-surface-convention.md.
+// The Agents page, at its own address. It was written against the SvelteKit page
+// before any code moved, per docs/no-build-surface-convention.md, and judged both
+// until 2026-12-25, when `/workshop/models` was hollowed and one implementation
+// was left. `agents-hollow.cy.ts` judges the host.
 //
-// This spec judges whichever implementation the run is pointed at, so it may
-// only assert what BOTH must do. Three consequences worth stating, because each
-// one is a place where a lazier spec would quietly stop checking something:
+// Three consequences of that origin worth stating, because each one is a place
+// where a lazier spec would quietly stop checking something:
 //
 // 1. Search is asserted after a COMMIT (`{enter}`), not per keystroke. The
 //    Svelte page filters on every input event against a client-side array; a
@@ -123,7 +123,7 @@ describe('Workshop: Agents', () => {
 
 	beforeEach(() => {
 		cy.loginAdmin();
-		cy.visit(surfacePath('agents'));
+		cy.visit('/pages/workshop/agents');
 		// The list is the surface. Waiting on it rather than on a fixed timeout
 		// keeps every later assertion honest about what it is measuring.
 		cy.get('[data-cy="agents-list"]', { timeout: 30000 }).should('exist');
@@ -182,6 +182,7 @@ describe('Workshop: Agents', () => {
 		// server-rendered page would post a form — a `<button>` or a checkbox
 		// that submits. Both shapes are legitimate; naming one would make this
 		// spec a vote for an implementation it is supposed to be neutral about.
+		row('cy-agent-alpha').find('[data-cy="agents-menu"]').click();
 		row('cy-agent-alpha').find('[data-cy="agents-toggle"]').find('button, input').first().click();
 
 		// The rendered switch is not the assertion. A control that looks flipped
@@ -216,6 +217,18 @@ describe('Workshop: Agents', () => {
 		['hide', 'copy-link', 'clone', 'export', 'delete'].forEach((action) =>
 			cy.get(`[data-cy="agents-menu-${action}"]`).should('exist')
 		);
+	});
+
+	it('asks before it deletes, and Cancel keeps the agent', () => {
+		row('cy-agent-gamma').find('[data-cy="agents-menu"]').click();
+		row('cy-agent-gamma').find('[data-cy="agents-menu-delete"]').click();
+		row('cy-agent-gamma')
+			.find('[data-cy="agents-delete-ask"]')
+			.should('be.visible')
+			.and('contain', 'Cypress Gamma');
+		row('cy-agent-gamma').find('[data-cy="agents-delete-cancel"]').should('have.focus').click();
+		row('cy-agent-gamma').find('[data-cy="agents-delete-ask"]').should('not.be.visible');
+		cy.then(() => readAgent('cy-agent-gamma').its('id').should('eq', 'cy-agent-gamma'));
 	});
 
 	it('offers import and export to an admin', () => {
