@@ -35,7 +35,7 @@ Four rules hold everywhere:
 | --- | --- | --- | --- |
 | Site secret | `ss_<site>.<secret>` | The host's server | `POST /api/embed/v1/tickets` only |
 | Ticket | `st_<id>.<secret>`, at most 10 minutes | The frame, in memory | The `/api/embed/v1/` routes below only |
-| Sites key | `sp_<id>.<secret>` | An admin's own program | `/api/embed/v1/sites` only: it sets sites up ([api-server.md](../api-server.md#set-up-embedding-sites-from-a-program)) |
+| Sites key | `sp_<id>.<secret>` | An admin's own program | `/api/embed/v1/sites` only, within its own agents and daily limit: it sets sites up ([api-server.md](../api-server.md#set-up-embedding-sites-from-a-program)) |
 | Sink secret | The site's own | AI-UI and the sink | Signing sink events |
 
 AI-UI stores the site secret, the Sites key and the ticket hashed. A ticket is never an AI-UI login: every other route refuses it. A ticket never goes in a URL, storage or a cookie.

@@ -36,8 +36,9 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [x] [WE] List, read, add, change, new secret; no delete; terms, the domain proof and who may keep a copy stay with a person
   - [x] [WE] One set of checks for the page and the API (`models/sites.py`); one record of every change, shown on the Sites page
   - [x] [WE] The Install tab says the domain check is for public chats only
-  - [x] [WE] Checked (2026-12-25): 34 new tests, ten unit modules 207 OK; on a running box the key opened none of 458 other routes, and no secret reached a log
-  - [ ] [WE] Check the upgrade on a Postgres box before release: tested on SQLite only
+  - [x] [WE] A stolen key can hurt little (2026-12-25): each key has its own agents and highest daily limit; it changes only sites programs may change; the CRM address and switching on stay with a person; the page lists what each key did
+  - [x] [WE] Checked (2026-12-25): 48 new tests, ten unit modules 221 OK; on a running box the key opened none of 459 other routes, and no secret reached a log
+  - [ ] [WE] Run the upgrade on a Postgres box before release: run on SQLite, read by eye for Postgres
   - [ ] [WE] Dark mode: the Sites pages' links are dark purple on navy, from before this card
   - [ ] [MANUALLY] Review the Sites page's new parts, then merge
 
