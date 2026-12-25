@@ -55,6 +55,18 @@
 {% macro icon(name) %}<svg aria-hidden="true" style="--w:1.1rem; --h:1.1rem; --fs:0; stroke-width:1.6"><use href="/static/sprites/icons.svg#{{ name }}" /></svg>{% endmacro %}
 {% macro post(hook, verb, id, label) %}<li><form data-cy="{{ hook }}" method="post" action="{{ base }}/{{ verb }}/{{ id | urlencode }}{{ state }}"><button type="submit" style="{{ item_s }}">{{ label }}</button></form></li>{% endmacro %}
 
+{# For the admins: the agents that lost their model, where they move to, and what can be
+   done about it. Above the list while there is something to see, and under it when
+   there is not, where it only says what would happen. #}
+{% macro models_line(r) %}
+<section data-cy="agents-models" aria-label="{{ r.heading }}" style="--d:flex; --fw:wrap; --ai:center; --g:.5rem; --m:{{ "0 0 .75rem" if r.counts else "0 0 1rem" }}; --p:.6rem .7rem; --radius:.6rem; --size:.85rem; outline:1px solid var(--line){% if r.warns %}; --bgc:var(--gold-tint){% endif %}">
+  <p style="--m:0; --fx:1 1 16rem; --minw:0; overflow-wrap:anywhere">{% if r.counts %}<strong data-cy="agents-models-count">{{ r.counts }}</strong> {% endif %}{{ r.to }}</p>
+  {% if r.show_url %}<a class="btn" data-cy="agents-models-show" href="{{ r.show_url }}"{% if view == "lost" %} aria-current="page"{% endif %} style="{{ tap_s }}{{ here_s if view == "lost" }}">{{ r.show_label }}</a>{% endif %}
+  {% if r.can_move %}<form method="post" action="{{ base }}/models/move{{ state }}" style="--m:0"><button class="btn" type="submit" id="agents-models-move" data-cy="agents-models-move" style="{{ tap_s }}">{{ r.move_label }}…</button></form>{% endif %}
+  <form method="post" action="{{ base }}/models/name{{ state }}" style="--m:0"><button class="btn" type="submit" id="agents-models-name" data-cy="agents-models-name" style="{{ tap_s }}">{{ r.name_label }}…</button></form>
+</section>
+{% endmacro %}
+
 {# Search, the create link and the count on one bar. Stacked on a phone, one
    row from 640px up — the only place the toolbar's shape changes. #}
 <div style="--d:flex; --fd:column; --g:.5rem; --fd-sm:row; --ai-sm:center; --jc-sm:space-between; --m:0 0 .75rem">
@@ -143,11 +155,17 @@
     <input id="agents-ask-to" data-cy="agents-ask-to" name="to" value="{{ ask.field.value }}" required maxlength="200" autocomplete="off" aria-describedby="agents-ask-hint"{% if ask.kind == "rename" %} autofocus{% endif %} style="{{ field_s }}" />
     <small id="agents-ask-hint" style="--d:block; --size:.75rem; --c:var(--muted); --m:.25rem 0 0">{{ ask.hint }}</small>
     {% endif %}
+    {% for s in ask.selects or [] %}
+    <label for="agents-ask-{{ s.name }}" style="--d:block; --size:.8rem; --weight:600; --m:{{ "0" if loop.first else ".7rem" }} 0 .25rem">{{ s.label }}</label>
+    <select id="agents-ask-{{ s.name }}" data-cy="agents-ask-{{ s.name }}" name="{{ s.name }}"{% if loop.first %} autofocus{% endif %} style="{{ field_s }}">
+      {% for o in s.options %}<option value="{{ o.value }}"{% if o.value == s.value %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+    </select>
+    {% endfor %}
     {% for name, value in (ask.settled or {}).items() %}<input type="hidden" name="{{ name }}" value="{{ value }}" />{% endfor %}
   </form>
   <div style="{{ ws.dialog_actions_s }}; --jc:flex-end">
-    <form method="dialog" data-swap-off style="--m:0"><button class="btn" type="submit" data-cy="agents-ask-cancel"{% if not ask.field %} autofocus{% endif %} style="{{ tap_s }}">{{ ask.cancel }}</button></form>
-    <button class="btn{{ " btn-danger" if ask.danger else " btn-primary" }}" type="submit" form="agents-ask-form" data-cy="agents-ask-confirm" style="{{ tap_s }}">{{ ask.submit }}</button>
+    <form method="dialog" data-swap-off style="--m:0"><button class="btn" type="submit" data-cy="agents-ask-cancel"{% if not ask.field and not ask.selects %} autofocus{% endif %} style="{{ tap_s }}">{{ ask.cancel }}</button></form>
+    {% if ask.submit %}<button class="btn{{ " btn-danger" if ask.danger else " btn-primary" }}" type="submit" form="agents-ask-form" data-cy="agents-ask-confirm" style="{{ tap_s }}">{{ ask.submit }}</button>{% endif %}
   </div>
 </dialog>
 {% endif %}
@@ -190,6 +208,7 @@
 </nav>
 
 <div style="--minw:0">
+{% if replacement and replacement.counts %}{{ models_line(replacement) }}{% endif %}
 {% if view_note %}<p style="--size:.8rem; --c:var(--muted); --m:0 0 .75rem">{{ view_note }}</p>{% endif %}
 
 {# The open folder: where it is, what can be done to it, and what is inside. With
@@ -254,6 +273,13 @@
     </div>
 
     <p style="{{ desc_s }}">{{ a.description }}</p>
+    {% if a.model %}
+    <div data-cy="agents-model" data-lost="{{ "true" if a.model.lost else "false" }}" style="--size:.8rem; --p:.4rem .55rem; --radius:.4rem; overflow-wrap:anywhere; {{ "--bgc:var(--gold-tint)" if a.model.lost else "outline:1px solid var(--line)" }}">
+      <p style="--m:0"><strong>{{ a.model.title }}</strong>{% if a.model.name %}: {{ a.model.name }}{% endif %}</p>
+      {% if a.model.note %}<p style="--m:.15rem 0 0">{{ a.model.note }}</p>{% endif %}
+      {% if a.model.put_back %}<form data-cy="agents-putback" method="post" action="{{ base }}/putback/{{ a.id | urlencode }}{{ state }}" style="--m:.3rem 0 0"><button class="btn" type="submit" aria-label="{{ putback_label }}: {{ a.name }}" style="{{ tap_s }}">{{ putback_label }}</button></form>{% endif %}
+    </div>
+    {% endif %}
 
     {# One row: what it is and its folders on the left, what you do most on the right, the rest in
        the menu. The folders wrap; the buttons do not. #}
@@ -335,6 +361,7 @@
   <small style="--size:.75rem; --c:var(--muted); --ml:auto">{{ showing_label }}</small>
 </nav>
 {% endif %}
+{% if replacement and not replacement.counts %}{{ models_line(replacement) }}{% endif %}
 
 </div>
 </div>{# /agents-results #}

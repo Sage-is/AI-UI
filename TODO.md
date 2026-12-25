@@ -38,6 +38,9 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [x] [WE] The old Svelte list removed; `agents-hollow.cy.ts` judges the host
   - [x] [WE] Folders made of the agents' tags (`pages/agent_folders.py`): label, move, remove, rename, delete, each with Undo
   - [x] [WE] Startr Swap 1.1 vendored: `swap:after` fires once the content is in
+  - [x] [WE] Agents whose model is gone (`utils/gone_models.py`): an hourly look, one replacement an admin names, moves after 24 hours of looks, Move now with Undo, Put back; 49 tests
+  - [ ] [WE] Known gap: on a connection with a chosen model list, a model that was retired before the first look still reads as offered
+  - [ ] [MANUALLY] After the release: name a replacement on each box, then press Move now for the agents whose model went away before
   - [ ] [WE] Before the release: full suite, production build, Svelte type check, `models-direct-connections.cy.ts`
   - [ ] [MANUALLY] Before the release: check on each box which connections have the filter switched off
   - [ ] [WE] Upstream in Startr.Style: `input { display: block }` overrides `hidden`; `pages.css` carries the workaround
