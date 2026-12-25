@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from sage_is_ai.models.models import ModelForm, Models
 from sage_is_ai.models.users import Users
-from sage_is_ai.pages import agent_folders, agents_panel, auth, router as pages_router
+from sage_is_ai.pages import ASSETS_DIR, agent_folders, agents_panel, auth, router as pages_router
 from sage_is_ai.routers import models as models_router
 from sage_is_ai.routers.test_embed import EmbedCase
 from sage_is_ai.utils.auth import get_verified_user
@@ -110,6 +110,14 @@ class Title(PageCase):
         self.assertEqual(tab(), "Agents — Ours")
         self.app.state.config.BRANDING = {"title": "Desk & Co"}
         self.assertEqual(tab(), "Agents — Desk & Co")
+
+
+class DarkLinks(unittest.TestCase):
+    def test_both_sheets_lighten_the_brand_colour_the_same_way(self):
+        """The kit's purple on the dark ground reads at 1.4 to 1; 30% of any colour in white passes 4.5."""
+        rule = re.compile(r"""\[data-theme=['"]dark['"]\] [^{]+\{\s*--links: ([^;]+);""")
+        for sheet in ("pages.css", "embed/chat.css"):
+            self.assertEqual(rule.findall((ASSETS_DIR / sheet).read_text()), ["color-mix(in oklab, var(--primary) 30%, white)"], sheet)
 
 
 class Archive(PageCase):

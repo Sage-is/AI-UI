@@ -322,4 +322,4 @@ export function hollow(node: HTMLElement, opts: HollowOptions) {
  */
 export const PAGES_VARS =
 	'--line: color-mix(in srgb, currentColor 18%, transparent);' +
-	'--muted: color-mix(in srgb, currentColor 60%, transparent);';
+	'--muted: color-mix(in srgb, currentColor 65%, transparent);';

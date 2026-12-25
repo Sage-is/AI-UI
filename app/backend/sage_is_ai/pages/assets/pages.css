@@ -33,13 +33,21 @@
 :root {
   color-scheme: light;
   --line: color-mix(in srgb, currentColor 18%, transparent);
-  --muted: color-mix(in srgb, currentColor 60%, transparent);
+  --muted: color-mix(in srgb, currentColor 65%, transparent);
 }
 
 /* The kit's switch, so the browser's own controls and the app that hosts a page
    agree on light or dark. "light dark" followed the computer instead. */
 [data-theme="dark"] {
   color-scheme: dark;
+}
+
+/* The kit's links are the brand colour in both themes, and its purple on the dark
+   ground reads at 1.4 to 1. Mostly white keeps the hue and passes 4.5 for any
+   brand colour, black included. On the region, so the app that hosts a page keeps
+   its own links. The chat frame has the same rule (embed/chat.css). */
+[data-theme="dark"] [data-swap] {
+  --links: color-mix(in oklab, var(--primary) 30%, white);
 }
 
 /* The kit's `input { display: block }` beats the browser's own rule for `hidden`,
