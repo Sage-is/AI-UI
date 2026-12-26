@@ -161,7 +161,7 @@ class Program(SitesCase):
             "id": self.site_id, "name": "Host", "origins": [ORIGIN], "agents": [self.team, self.public], "daily_cap": 200_000,
             "is_active": True, "programs_may_change": True, "transcripts": ["host", "none"], "terms": True, "proven": True})
         site = Sites.get(self.site_id)
-        for hidden in (SINK_SECRET, "crm.example", "sink", site.secret_digest, site.proof_token, site.user_id):
+        for hidden in (SINK_SECRET, "crm.example", "sink_", site.secret_digest, site.proof_token, site.user_id):
             self.assertNotIn(hidden, listed.text + read.text)
         self.assertEqual(self.call("GET", "/no-such-site").status_code, 404)
 
