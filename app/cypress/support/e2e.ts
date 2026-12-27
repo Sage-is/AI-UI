@@ -11,6 +11,13 @@ export const adminUser = {
 	password: Cypress.env('ADMIN_PASSWORD') || 'password'
 };
 
+// Startr Swap fades from one view to the next, and the fade covers the page while it runs. A
+// hidden browser can hold it for seconds, so a press landed on nothing. Without the browser's
+// own fade the script swaps at once, as it does for readers who asked for less motion.
+Cypress.on('window:before:load', (win) => {
+	Object.defineProperty(win.document, 'startViewTransition', { value: undefined });
+});
+
 const login = (email: string, password: string) => {
 	return cy.session(
 		email,
