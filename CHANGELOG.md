@@ -4,6 +4,111 @@ All notable changes to [Sage.is AI-UI](https://github.com/Sage-is/AI-UI) are doc
 
 ---
 
+## [3.6.0] — 2026-12-27
+
+### Security
+
+**An agent follows its own model's privacy filter**
+Every agent followed the switch of the first model connection, whatever model it used. An agent now follows the connection of its own model, and that model's own rule when it has one. If the model cannot be found, the filter stays on. Read the first upgrade note.
+
+**A memory answers only its owner**
+Saving a change to a memory now checks whose it is before anything is shown. Update if people you do not know can sign in.
+
+**A site's address is one plain host**
+A chat site's web address may hold a host name and a port, and nothing else. Anything more is refused.
+
+**A shared copy goes only with its owner's chat**
+A person who asked to delete somebody else's chat could not, but its shared copy was deleted. It now stays.
+
+**The logs keep no embedded chats and no provider keys**
+At its fullest level the audit log also stored what the embedded chat sent and received, and the forms that hold provider keys. It now stores who called, what and when. The server's own log could show a provider's key after a failed call or a changed setting. It no longer does.
+
+### Added
+
+**The new Agents page**
+Workshop → Agents has new cards, with a view for each kind of list.
+- **Archive** puts an agent away for everyone, with Undo and Bring back. Its chats and the websites that use it keep working.
+- **Favorites** hold your own stars and the team favorites an admin picks.
+- **Folders** are made from the tags your agents already have. A `/` in a tag makes a folder inside a folder. Label, move, rename and delete each have Undo.
+- **Search** also finds an owner's name.
+
+**Agents whose model is gone say so**
+When a provider retires a model, its agents show it, and admins see how many there are. An admin can name one replacement. Agents then move to it by themselves after 24 hours of checks without their model, or at once with a button. An agent stays, with the reason on its card, when the move would switch off the privacy filter or take away something it needs. Undo and Put back return the old model. With no replacement named, nothing moves.
+
+**A program can insist on the privacy filter**
+A call to `/api/chat/completions` can send `"privacy": {"require": true}`. The box then refuses the call when the filter would not cover all of it, title and search calls included. `"memory": true` keeps the real values out of the box's shared map. See `docs/privacy.md`.
+
+**A program can set up chat sites**
+An admin can make a key for a program on the Sites page. With it the program lists, adds and changes chat sites through `/api/embed/v1/sites`. Each key has its own agents and a highest daily limit, and the Sites page shows what each key did. Accepting the terms, proving a domain and choosing who keeps a copy stay with a person. See `docs/api-server.md`.
+
+**A card's button in the host's own words**
+A website that offers a card in the chat can name its button with `submit_label`, such as "Send". Without it the button says "Apply".
+
+**Headers for each model connection**
+Admin → Connections → a connection has a list of headers: a name, and a fixed text or `{conversation}`. They go with every call to that connection. `{conversation}` stands for one code for each chat, never its id or a name. A value marked secret is not shown again. opencode.ai gets its `x-opencode-session` header by itself, so its cache stays warm. Headers that the box sets itself, such as `Authorization` and `Cookie`, are refused.
+
+### Changed
+
+**Delete asks first**
+Deleting an agent opens a question before anything goes.
+
+**Clone opens the copy**
+The copy opens in the editor, and an agent can be cloned more than once.
+
+**Share hands over the agent**
+Share offers a link for people on this box who may use the agent, and a file for another box. It says first what goes along. Knowledge, tools, access and website settings stay behind.
+
+**The product carries your box's name**
+Page titles, the install dialog and the server-made pages show the name you gave the box. Links to our own sites, social badges and the sponsor note are gone. About keeps the copyright line, the licence, the credits and a link to the source.
+
+**A chat keeps its day**
+The list in the sidebar now shows every chat on the day you last talked in it, in a folder or not, with the folder's name beside it. Only a conversation moves a chat to today. Filing, pinning, archiving and renaming no longer do.
+
+**Dragging shows what you hold**
+A chat can be picked up at once. Its title travels with the pointer, and every folder that can take it is marked. "Take out of folder" appears while you hold a chat that is in one.
+
+**Deleting a folder asks about its chats**
+It used to delete every chat inside. The question now says how many there are, and offers to delete the folder only.
+
+**The folder button hides the folders**
+In the chat sidebar it hid only the heading and left every name in the list. Now the whole list goes away and comes back, and each folder stays open or closed as it was.
+
+### Fixed
+
+**One slow job no longer holds up the site**
+Storing files, saving memories, voices, webhooks, sign-in and calls to other servers ran where every request is answered. They now run beside it. A webhook gives up after 10 seconds.
+
+**Search leaves out half-indexed files**
+A file that a restart cut off no longer answers with the part that was saved. It comes back when its indexing is finished. This covers Chroma, the store that ships.
+
+**Archived agents leave every picker**
+They still showed in the sidebar, in notes and in the list of agents for a Space. A Space that already has one keeps it.
+
+**The Workshop is readable in dark mode**
+Its frame stayed white under light text, so on a phone the button for the sidebar could not be seen. The app's sidebar and the editor's test chat are still light.
+
+**Titles, tags and suggestions on request work again**
+The button that writes a chat's title, and three calls like it, sent the wrong value as the model.
+
+**An agent with a name in any script can be exported**
+An id outside Latin letters gave a server error.
+
+**Links are readable in dark mode**
+Links on the server-made pages and in the embedded chat were too dark to read.
+
+### Upgrade notes
+
+- **Look at the privacy filter first.** Open `/pages/admin/privacy` before you update. An agent whose own connection is switched off, or marked local, is no longer filtered, even if it was until now. An embedded chat that needs the filter stops when its agent's connection has it off.
+- **Back up first.** One migration adds two tables and a column for the Sites keys. 3.5.4 does not start on a database that 3.6.0 has opened, so the way back is your backup.
+- A website's snippet goes on working. A snippet copied from 3.6.0 does not work on an older version.
+- **Put old chat dates right, once.** Chats that were filed, pinned, archived or renamed before this version stand on the day that happened. Inside the box, `python3 -m sage_is_ai.utils.chat_dates` counts them, and `--apply` sets each to its last message. Run it once, soon after the update.
+- `GET /api/v1/chats/` now includes chats that are in a folder, with their `folder_id`. `DELETE /api/v1/folders/{id}` keeps the chats inside unless you add `?chats=delete`.
+- Agents that were hidden are now under Archived.
+- Older log files may still hold embedded chats or a provider's key. Delete them if you do not need them, and change a key you find there.
+- A site whose address holds more than a host and a port must be corrected the next time you save it.
+- `/api/chat/completions` refuses an unknown key in `privacy` with a 400. Routes that skip the filter, such as `/openai` and `/ollama`, refuse `require` and `memory` with a 409.
+- Once an hour the box asks each connection for its model list, with the box's own key.
+
 ## [3.5.4] — 2026-12-23
 
 ### Security
