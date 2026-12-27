@@ -92,6 +92,7 @@ from sage_is_ai.routers import (
     magic_links,
     sage_dummy_tools,
     embed as embed_router,
+    embed_sites,
     sage_runtime,
     tinker_node,
     memories,
@@ -440,7 +441,10 @@ from sage_is_ai.utils.embeddings import generate_embeddings
 from sage_is_ai.utils.middleware import process_chat_payload, process_chat_response
 from sage_is_ai.utils.access_control import has_access, is_restricted
 from sage_is_ai.utils.chat_guards import refuse_foreign_chat
-from sage_is_ai.utils import embed as embed_contract
+from sage_is_ai.utils.misc import get_available_models
+from sage_is_ai.utils.task import resolve_task_model_id
+from sage_is_ai.privacy import insist
+from sage_is_ai.utils import embed as embed_contract, gone_models
 from sage_is_ai.env import ENABLE_EMBED
 
 from sage_is_ai.utils.auth import (
@@ -628,6 +632,25 @@ async def periodic_try_sage_reset(app):
             log.exception("try_sage.reset.error")
 
 
+def internal_request(app: FastAPI) -> Request:
+    """A request nobody sent, for what the box does by itself. It names no person."""
+    return Request(
+        {
+            "type": "http",
+            "asgi.version": "3.0",
+            "asgi.spec_version": "2.0",
+            "method": "GET",
+            "path": "/internal",
+            "query_string": b"",
+            "headers": Headers({}).raw,
+            "client": ("127.0.0.1", 12345),
+            "server": ("127.0.0.1", 80),
+            "scheme": "http",
+            "app": app,
+        }
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.instance_id = INSTANCE_ID
@@ -720,25 +743,12 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(periodic_try_sage_reset(app))
 
     if app.state.config.ENABLE_BASE_MODELS_CACHE:
-        await get_all_models(
-            Request(
-                # Creating a mock request object to pass to get_all_models
-                {
-                    "type": "http",
-                    "asgi.version": "3.0",
-                    "asgi.spec_version": "2.0",
-                    "method": "GET",
-                    "path": "/internal",
-                    "query_string": b"",
-                    "headers": Headers({}).raw,
-                    "client": ("127.0.0.1", 12345),
-                    "server": ("127.0.0.1", 80),
-                    "scheme": "http",
-                    "app": app,
-                }
-            ),
-            None,
-        )
+        await get_all_models(internal_request(app), None)
+
+    # Agents whose model is gone. Its first look waits until the box is up.
+    app.state.gone_models_watch = asyncio.create_task(
+        gone_models.keep_watch(internal_request(app))
+    )
 
     # Initialize Bridge Manager
     if app.state.config.ENABLE_BRIDGES:
@@ -769,6 +779,8 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(ensure_try_sage_vector_backend(app))
 
     yield
+
+    app.state.gone_models_watch.cancel()
 
     if loop_watch:
         loop_watch.stop()
@@ -1553,15 +1565,19 @@ async def _endpoint_unreachable_handler(request, exc: EndpointUnreachable):
 app.mount("/ws", socket_app)
 
 
-app.include_router(ollama.router, prefix="/ollama", tags=["ollama"])
-app.include_router(openai.router, prefix="/openai", tags=["openai"])
+# Routes that reach a model past the privacy filter, or take no `privacy` field:
+# a call that sends one asking for `require` or `memory` is refused there.
+UNFILTERED = [Depends(insist.refuse_here)]
+
+app.include_router(ollama.router, prefix="/ollama", tags=["ollama"], dependencies=UNFILTERED)
+app.include_router(openai.router, prefix="/openai", tags=["openai"], dependencies=UNFILTERED)
 
 
 app.include_router(pipelines.router, prefix="/api/v1/pipelines", tags=["pipelines"])
-app.include_router(tasks.router, prefix="/api/v1/tasks", tags=["tasks"])
-app.include_router(images.router, prefix="/api/v1/images", tags=["images"])
+app.include_router(tasks.router, prefix="/api/v1/tasks", tags=["tasks"], dependencies=UNFILTERED)
+app.include_router(images.router, prefix="/api/v1/images", tags=["images"], dependencies=UNFILTERED)
 
-app.include_router(audio.router, prefix="/api/v1/audio", tags=["audio"])
+app.include_router(audio.router, prefix="/api/v1/audio", tags=["audio"], dependencies=UNFILTERED)
 app.include_router(sprigs.router, prefix="/api/v1/retrieval/sprigs", tags=["sprigs"])
 app.include_router(retrieval.router, prefix="/api/v1/retrieval", tags=["retrieval"])
 
@@ -1606,6 +1622,8 @@ app.include_router(tinker_node.router, tags=["tinker-node"])
 # /embed, so it too comes before the SPA mount and answers its own 404 while
 # ENABLE_EMBED is off.
 app.include_router(embed_router.router, tags=["embed"])
+# The same sites, set up by an admin's own program with a key of its own.
+app.include_router(embed_sites.router, tags=["embed"])
 app.include_router(files.router, prefix="/api/v1/files", tags=["files"])
 app.include_router(functions.router, prefix="/api/v1/functions", tags=["functions"])
 app.include_router(
@@ -1717,7 +1735,7 @@ async def get_base_models(request: Request, user=Depends(get_admin_user)):
 ##################################
 
 
-@app.post("/api/embeddings")
+@app.post("/api/embeddings", dependencies=UNFILTERED)
 async def embeddings(
     request: Request, form_data: dict, user=Depends(get_verified_user)
 ):
@@ -1778,6 +1796,7 @@ async def chat_completion(
 
     # Before anything is written: the error path below writes into the chat too.
     refuse_foreign_chat(form_data.get("chat_id"), user)
+    insist.read(request, form_data.get("privacy"))
 
     metadata = {}
     try:
@@ -1815,7 +1834,8 @@ async def chat_completion(
             "files": form_data.get("files", None),
             "features": form_data.get("features", {}),
             "variables": form_data.get("variables", {}),
-            # Known values an API client wants pseudonymized too, e.g. surnames.
+            # Known values an API client wants pseudonymized too, e.g. surnames;
+            # `insist.read` above took its `require` and `memory`.
             "privacy": form_data.pop("privacy", None),
             "model": model,
             "direct": model_item.get("direct", False),
@@ -1833,6 +1853,13 @@ async def chat_completion(
 
         request.state.metadata = metadata
         form_data["metadata"] = metadata
+
+        # Before any side call leaves: the model asked for, and the one that
+        # writes the title and tags once the answer is out, too late to refuse.
+        insist.cover(request, model)
+        if insist.required(request) and any((tasks or {}).values()):
+            models = get_available_models(request)
+            insist.cover(request, models[resolve_task_model_id(request, model["id"], models)])
 
         form_data, metadata, events = await process_chat_payload(
             request, form_data, user, metadata, model
@@ -1876,6 +1903,8 @@ async def chat_completion(
                 },
             )
 
+        if isinstance(e, insist.Refused):
+            raise
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
@@ -1887,7 +1916,7 @@ generate_chat_completions = chat_completion
 generate_chat_completion = chat_completion
 
 
-@app.post("/api/chat/completed")
+@app.post("/api/chat/completed", dependencies=UNFILTERED)
 async def chat_completed(
     request: Request, form_data: dict, user=Depends(get_verified_user)
 ):
@@ -1906,7 +1935,7 @@ async def chat_completed(
         )
 
 
-@app.post("/api/chat/actions/{action_id}")
+@app.post("/api/chat/actions/{action_id}", dependencies=UNFILTERED)
 async def chat_action(
     request: Request, action_id: str, form_data: dict, user=Depends(get_verified_user)
 ):
@@ -2260,7 +2289,7 @@ PWA_SCREENSHOT_LABEL = (
 
 
 @app.get("/manifest.json")
-async def get_manifest_json():
+def get_manifest_json():
     if app.state.EXTERNAL_PWA_MANIFEST_URL:
         return requests.get(app.state.EXTERNAL_PWA_MANIFEST_URL, timeout=10).json()
     else:
@@ -2272,7 +2301,7 @@ async def get_manifest_json():
             "id": "/",
             "name": app.state.WEBUI_NAME,
             "short_name": app.state.WEBUI_NAME,
-            "description": "Sage.is AI is an open, extensible, user-friendly interface for AI that adapts to your workflow.",
+            "description": f"{app.state.WEBUI_NAME} is an open, extensible, user-friendly interface for AI that adapts to your workflow.",
             "start_url": "/",
             "scope": "/",
             "display": "standalone",

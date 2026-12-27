@@ -55,8 +55,8 @@ def _runs(raw: str, flat: str) -> list[dict]:
     the untouched `<li>`/`<p>` HTML — so nothing needed to change at the source.
 
     Returns runs, not HTML, so the template stays autoescaped and there is no
-    `| safe` anywhere in this path. Only `<code>` is preserved; other inline
-    markup still flattens to text, the same as it did before.
+    `| safe` anywhere in this path. Only `<code>` and links to a web address are
+    preserved; other inline markup still flattens to text, the same as it did before.
     """
     from bs4 import BeautifulSoup
 
@@ -86,6 +86,10 @@ def _runs(raw: str, flat: str) -> list[dict]:
                 continue
             if name == "code":
                 runs.append({"text": node.get_text(), "code": True})
+            elif name == "a" and str(node.get("href", "")).startswith("https://"):
+                runs.append(
+                    {"text": node.get_text(), "code": False, "href": node["href"]}
+                )
             else:
                 runs.append(
                     {
@@ -103,7 +107,7 @@ def _runs(raw: str, flat: str) -> list[dict]:
         for i, run in enumerate(runs):
             if not run["code"] and ": " in run["text"]:
                 tail = run["text"].split(": ", 1)[1]
-                runs = ([{"text": tail, "code": False}] if tail else []) + runs[i + 1 :]
+                runs = ([{**run, "text": tail}] if tail else []) + runs[i + 1 :]
                 break
 
     if runs:

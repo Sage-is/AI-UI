@@ -45,6 +45,9 @@ log.setLevel(SRC_LOG_LEVELS["MODELS"])
 
 router = APIRouter()
 
+# A route that reads or removes a stored file is a plain `def`: FastAPI runs it in a
+# thread, and a slow disk or bucket holds up nobody else.
+
 
 ############################
 # Check if the current user has access to a file through any knowledge bases the user may be in.
@@ -114,7 +117,7 @@ async def process_upload(request: Request, file: FileModel, user) -> None:
         if not any(t.strip() for t in spoken):
             spoken = ["audio/*", "video/webm"]
         if any(fnmatch(content_type, t) for t in spoken):
-            path = Storage.get_file(file.path)
+            path = await run_in_threadpool(Storage.get_file, file.path)
             result = await run_in_threadpool(transcribe, request, path, options)
             form = ProcessFileForm(file_id=file.id, content=result.get("text", ""))
         elif (
@@ -176,7 +179,9 @@ async def upload_file(
             "OpenWebUI-User-Name": user.name,
             "OpenWebUI-File-Id": id,
         }
-        contents, file_path = Storage.upload_file(file.file, filename, tags)
+        contents, file_path = await run_in_threadpool(
+            Storage.upload_file, file.file, filename, tags
+        )
 
         file_item = Files.insert_new_file(
             user.id,
@@ -292,7 +297,7 @@ async def search_files(
 
 
 @router.delete("/all")
-async def delete_all_files(user=Depends(get_admin_user)):
+def delete_all_files(user=Depends(get_admin_user)):
     result = Files.delete_all_files()
     if result:
         try:
@@ -420,7 +425,7 @@ async def update_file_data_content_by_id(
 
 
 @router.get("/{id}/content")
-async def get_file_content_by_id(
+def get_file_content_by_id(
     id: str, user=Depends(get_verified_user), attachment: bool = Query(False)
 ):
     file = Files.get_file_by_id(id)
@@ -490,7 +495,7 @@ async def get_file_content_by_id(
 
 
 @router.get("/{id}/content/html")
-async def get_html_file_content_by_id(id: str, user=Depends(get_verified_user)):
+def get_html_file_content_by_id(id: str, user=Depends(get_verified_user)):
     file = Files.get_file_by_id(id)
 
     if not file:
@@ -539,7 +544,7 @@ async def get_html_file_content_by_id(id: str, user=Depends(get_verified_user)):
 
 
 @router.get("/{id}/content/{file_name}")
-async def get_file_content_by_id_and_name(id: str, user=Depends(get_verified_user)):
+def get_file_content_by_id_and_name(id: str, user=Depends(get_verified_user)):
     file = Files.get_file_by_id(id)
 
     if not file:
@@ -600,7 +605,7 @@ async def get_file_content_by_id_and_name(id: str, user=Depends(get_verified_use
 
 
 @router.delete("/{id}")
-async def delete_file_by_id(id: str, user=Depends(get_verified_user)):
+def delete_file_by_id(id: str, user=Depends(get_verified_user)):
     file = Files.get_file_by_id(id)
 
     if not file:

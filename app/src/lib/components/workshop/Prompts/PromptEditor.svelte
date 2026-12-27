@@ -170,12 +170,6 @@
 					{$i18n.t('and')}
 					<span style="--c:var(--color-gray-600); --dark-c:var(--color-gray-300); --weight:500">{'}}'}</span>.
 				</div>
-
-				<div style="--size:0.6rem; --c:var(--color-gray-400); --dark-c:var(--color-gray-500); --td:underline">
-					<a href="https://docs.sage.is/features/workshop/prompts" target="_blank">
-						{$i18n.t('To learn more about powerful prompt variables, click here')}
-					</a>
-				</div>
 			</div>
 		</div>
 

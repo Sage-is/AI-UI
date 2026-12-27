@@ -135,6 +135,13 @@ class ChromaClient(VectorDBBase):
         except Exception:  # no such collection: nothing to use again
             return []
 
+    def count(self, collection_name: str, filter: dict) -> Optional[int]:
+        try:
+            collection = self.client.get_collection(name=collection_name)
+            return len(collection.get(where=filter, include=[])["ids"])
+        except Exception:
+            return None
+
     def get(self, collection_name: str) -> Optional[GetResult]:
         # Get all the items in the collection.
         collection = self.client.get_collection(name=collection_name)

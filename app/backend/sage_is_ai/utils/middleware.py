@@ -70,7 +70,7 @@ from sage_is_ai.utils.misc import (
 )
 from sage_is_ai.utils.chat_guards import allowed_tool_ids
 from sage_is_ai.utils.tools import get_tools
-from sage_is_ai.privacy import hooks as privacy
+from sage_is_ai.privacy import hooks as privacy, insist
 from sage_is_ai.utils.filter import (
     get_sorted_filter_ids,
     process_filter_functions,
@@ -791,7 +791,7 @@ def persist_message(metadata, payload):
     )
 
 
-def notify_webhook_if_offline(request, user, metadata, title, content):
+async def notify_webhook_if_offline(request, user, metadata, title, content):
     """Send a webhook notification if the user has no active session.
 
     `content` is whatever the caller shows the user — the streaming path
@@ -800,7 +800,7 @@ def notify_webhook_if_offline(request, user, metadata, title, content):
     if not get_active_status_by_user_id(user.id):
         webhook_url = Users.get_user_webhook_url_by_id(user.id)
         if webhook_url:
-            post_webhook(
+            await post_webhook(
                 request.app.state.WEBUI_NAME,
                 webhook_url,
                 f"{title} - {request.app.state.config.WEBUI_URL}/c/{metadata['chat_id']}\n\n{content}",
@@ -979,6 +979,7 @@ async def chat_completion_tools_handler(
 async def chat_memory_handler(
     request: Request, form_data: dict, extra_params: dict, user
 ):
+    insist.embedding(request)  # the search embeds the message
     try:
         results = await query_memory(
             request,
@@ -1018,6 +1019,7 @@ async def chat_memory_handler(
 async def chat_image_generation_handler(
     request: Request, form_data: dict, extra_params: dict, user
 ):
+    insist.stop(request, "it does not cover image generation")
     __event_emitter__ = extra_params["__event_emitter__"]
     await emit_event(
         __event_emitter__,
@@ -1159,14 +1161,14 @@ async def chat_completion_files_handler(
                         items=files,
                         queries=queries,
                         embedding_function=lambda query, prefix: (
-                            request.app.state.EMBEDDING_FUNCTION(
+                            insist.embedding(request)(
                                 query, prefix=prefix, user=user
                             )
                         ),
                         k=request.app.state.config.TOP_K,
                         reranking_function=(
                             (
-                                lambda sentences: request.app.state.RERANKING_FUNCTION(
+                                lambda sentences: insist.reranking(request)(
                                     sentences, user=user
                                 )
                             )
@@ -1732,7 +1734,7 @@ async def process_chat_response(
                         },
                     )
 
-                    notify_webhook_if_offline(request, user, metadata, title, content)
+                    await notify_webhook_if_offline(request, user, metadata, title, content)
 
                     await background_tasks_handler()
 
@@ -2364,7 +2366,7 @@ async def process_chat_response(
                     )
 
                 # The raw accumulator, not the serialized blocks — deliberate.
-                notify_webhook_if_offline(request, user, metadata, title, content)
+                await notify_webhook_if_offline(request, user, metadata, title, content)
 
                 await emit_completion(event_emitter, data)
 

@@ -107,7 +107,7 @@ WEBUI_NAME = os.environ.get("WEBUI_NAME", "Sage.is AI")
 if WEBUI_NAME != "Sage.is AI":
     WEBUI_NAME += " (Sage.is AI)"
 
-WEBUI_FAVICON_URL = "https://sage.is/favicon.png"
+WEBUI_FAVICON_URL = ""  # set by CUSTOM_NAME alone (config.py)
 
 TRUSTED_SIGNATURE_KEY = os.environ.get("TRUSTED_SIGNATURE_KEY", "")
 
@@ -165,7 +165,8 @@ def parse_section(h3_tag):
         if current.name == "ul":
             for li in current.find_all("li"):
                 raw_html = str(li)
-                text = li.get_text(separator=" ", strip=True)
+                # No separator: it put a space on either side of inline code, as below.
+                text = li.get_text().strip()
                 parts = text.split(": ", 1)
                 title = parts[0].strip() if len(parts) > 1 else ""
                 content = parts[1].strip() if len(parts) > 1 else text

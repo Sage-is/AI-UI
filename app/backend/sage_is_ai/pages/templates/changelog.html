@@ -26,7 +26,7 @@
         <dt style="--weight:600; --tt:uppercase; --size:.72rem; --ls:.02em">{{ row.title }}</dt>
         <dd style="--m:.15rem 0 .6rem; --size:.85rem">
           {%- for run in row.runs -%}
-          {%- if run.code %}<code style="--size:.85em; --p:.05rem .25rem; --br:.25rem; outline:1px solid var(--line); --wb:break-word">{{ run.text }}</code>{% else %}{{ run.text }}{% endif -%}
+          {%- if run.code %}<code style="--size:.85em; --p:.05rem .25rem; --br:.25rem; outline:1px solid var(--line); --wb:break-word">{{ run.text }}</code>{% elif run.href %}<a href="{{ run.href }}" target="_blank" rel="noopener">{{ run.text }}</a>{% else %}{{ run.text }}{% endif -%}
           {%- endfor -%}
         </dd>
         {% endfor %}

@@ -21,6 +21,7 @@ from sage_is_ai.models.models import ModelForm, Models
 from sage_is_ai.models.privacy import PrivacyMaps
 from sage_is_ai.models.sites import Sites
 from sage_is_ai.routers import embed as embed_router
+from sage_is_ai.routers import embed_sites
 from sage_is_ai.utils import embed
 from sage_is_ai.utils.auth import get_verified_user
 
@@ -62,6 +63,7 @@ class EmbedCase(unittest.TestCase):
         Sites.proven(self.site_id)  # its owner holds the domain: the guards' own tests start without
         app = FastAPI()
         app.include_router(embed_router.router)
+        app.include_router(embed_sites.router)
 
         @app.get("/api/who")
         def who(user=Depends(get_verified_user)):
@@ -420,6 +422,7 @@ class Embed(EmbedCase):
         self.assertEqual(reply.status_code, 200)
         self.assertIn("javascript", reply.headers["content-type"])
         self.assertIn("event.isTrusted", reply.text)
+        self.assertIn("wordOf(block.submit_label)", reply.text)  # a card's button may carry the host's own word
 
 
 if __name__ == "__main__":

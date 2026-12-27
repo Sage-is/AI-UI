@@ -24,7 +24,6 @@
 		isApp,
 		models,
 		selectedFolder,
-		folderCollapseAllTrigger,
 		sharedWithMeChats,
 		sharedByMeChats
 	} from '$lib/stores';
@@ -32,7 +31,7 @@
 	import { quintOut } from 'svelte/easing';
 	import { onMount, getContext, tick, onDestroy } from 'svelte';
 
-	const i18n = getContext('i18n');
+	const i18n: any = getContext('i18n');
 
 	import {
 		getChatList,
@@ -46,8 +45,7 @@
 	import {
 		createNewFolder,
 		getFolders,
-		updateFolderParentIdById,
-		updateFolderIsExpandedById
+		updateFolderParentIdById
 	} from '$lib/apis/folders';
 	import { getBranding } from '$lib/apis/configs';
 	import { WEBUI_BASE_URL } from '$lib/constants';
@@ -70,6 +68,7 @@
 	import SpaceItem from './Sidebar/SpaceItem.svelte';
 	import SearchModal from './SearchModal.svelte';
 	import FolderModal from './Sidebar/Folders/FolderModal.svelte';
+	import { held, MARK, offer, over, PLACE, watchDragging } from '$lib/utils/dragging';
 
 	const BREAKPOINT = 768;
 
@@ -79,18 +78,19 @@
 	let branding: { logo_url?: string; logo_dark_url?: string } = {};
 	let selectedChatId = null;
 	let showPinnedChat = true;
-	let pinnedDraggedOver = false;
+	let showFolders = true;
 
 	let showCreateSpace = false;
 	let showSharedWithMe = false;
 	let showSharedByMe = false;
 
 	// Pagination variables
+	const CHATS_PER_PAGE = 60; // routers/chats.py
 	let chatListLoading = false;
 	let allChatsLoaded = false;
 
 	let showCreateFolderModal = false;
-	let folders = {};
+	let folders: Record<string, any> = {};
 	let newFolderId = null;
 
 	const initFolders = async () => {
@@ -131,6 +131,12 @@
 				});
 			}
 		}
+	};
+
+	// The whole list goes away and comes back. Each folder keeps its own open or closed.
+	const setShowFolders = (show: boolean) => {
+		showFolders = show;
+		localStorage.setItem('showFolders', String(show));
 	};
 
 	const createFolder = async ({ name, data }) => {
@@ -174,6 +180,7 @@
 
 		if (res) {
 			// newFolderId = res.id;
+			setShowFolders(true);
 			await initFolders();
 		}
 	};
@@ -182,17 +189,19 @@
 		await spaces.set(await getSpaces(localStorage.token));
 	};
 
+	// Reads the list again as far as it is open, so whoever scrolled down to March stays there.
 	const initChatList = async () => {
-		// Reset pagination variables
 		tags.set(await getAllTags(localStorage.token));
 		pinnedChats.set(await getPinnedChatList(localStorage.token));
 		initFolders();
 		initSharedChats();
 
-		currentChatPage.set(1);
+		const open = $currentChatPage;
 		allChatsLoaded = false;
 
-		await chats.set(await getChatList(localStorage.token, $currentChatPage));
+		const pages = Array.from({ length: open }, (_, i) => getChatList(localStorage.token, i + 1));
+		await chats.set((await Promise.all(pages)).flat());
+		currentChatPage.set(open);
 
 		// Enable pagination
 		scrollPaginationEnabled.set(true);
@@ -220,9 +229,11 @@
 
 		newChatList = await getChatList(localStorage.token, $currentChatPage);
 
+		// A message somewhere else moves a chat up, and this page then starts with one already here.
+		const here = new Set(($chats ?? []).map((chat) => chat.id));
+		await chats.set([...($chats ?? []), ...newChatList.filter((chat: any) => !here.has(chat.id))]);
 		// once the bottom of the list has been reached (no results) there is no need to continue querying
 		allChatsLoaded = newChatList.length === 0;
-		await chats.set([...($chats ? $chats : []), ...newChatList]);
 
 		chatListLoading = false;
 	};
@@ -351,29 +362,6 @@
 		persistCollapsedDateGroups();
 	};
 
-	// --- Folder fold/unfold ---
-	$: allFoldersCollapsed =
-		Object.keys(folders).length > 0 &&
-		Object.values(folders).every((f: any) => f.is_expanded === false);
-
-	const foldAllFolders = async () => {
-		for (const id of Object.keys(folders)) {
-			folders[id].is_expanded = false;
-			await updateFolderIsExpandedById(localStorage.token, id, false).catch(() => {});
-		}
-		folders = folders;
-		folderCollapseAllTrigger.update((n) => n + 1);
-	};
-
-	const unfoldAllFolders = async () => {
-		for (const id of Object.keys(folders)) {
-			folders[id].is_expanded = true;
-			await updateFolderIsExpandedById(localStorage.token, id, true).catch(() => {});
-		}
-		folders = folders;
-		folderCollapseAllTrigger.update((n) => n + 1);
-	};
-
 	let draggedOver = false;
 
 	const onDragOver = (e) => {
@@ -455,6 +443,7 @@
 
 	onMount(async () => {
 		showPinnedChat = localStorage?.showPinnedChat ? localStorage.showPinnedChat === 'true' : true;
+		showFolders = localStorage?.showFolders !== 'false';
 		showSharedWithMe = localStorage?.showSharedWithMe
 			? localStorage.showSharedWithMe === 'true'
 			: false;
@@ -507,6 +496,8 @@
 
 		chats.subscribe((value) => {
 			initFolders();
+			// A message puts the list back to its first page. When that page is full, more follow.
+			if (value?.length === CHATS_PER_PAGE) allChatsLoaded = false;
 		});
 
 		await initSpaces();
@@ -527,6 +518,8 @@
 		dropZone?.addEventListener('drop', onDrop);
 		dropZone?.addEventListener('dragleave', onDragLeave);
 	});
+
+	onMount(watchDragging);
 
 	onDestroy(() => {
 		window.removeEventListener('keydown', onKeyDown);
@@ -786,7 +779,7 @@
 			{#if ($models ?? []).length > 0 && ($settings?.pinnedModels ?? []).length > 0}
 				<div style="--mt:0.125rem">
 					{#each $settings.pinnedModels as modelId (modelId)}
-						{@const model = $models.find((model) => model.id === modelId)}
+						{@const model = $models.find((model) => model.id === modelId && !model?.info?.meta?.hidden)}
 						{#if model}
 							<div
 								style="--px:0.4rem; --d:flex; --jc:center; --c:var(--color-gray-800); --dark-c:var(--color-gray-200)"
@@ -855,8 +848,10 @@
 			{/if}
 
 			<Folder
+				id="chats"
 				className="px-2 mt-0.5"
 				name={$i18n.t('Chats')}
+				markWhole={!$held || ($held.type === 'folder' && $held.from !== null)}
 				onAdd={() => {
 					showCreateFolderModal = true;
 				}}
@@ -1001,23 +996,19 @@
 						<!-- Display toggles: Folders, Fold Dates -->
 						{#if Object.keys(folders).length > 0}
 							<Tooltip
-								content={allFoldersCollapsed ? $i18n.t('Unfold Folders') : $i18n.t('Fold Folders')}
+								content={showFolders ? $i18n.t('Hide Folders') : $i18n.t('Show Folders')}
 							>
 								<button
 									style="--d:flex; --ai:center; --g:0.125rem; --p:0.125rem; --radius:0.2rem; --c:var(--color-gray-400); --dark-c:var(--color-gray-500); --hvr-c:var(--color-gray-600); --hvr-dark-c:var(--color-gray-300); --tn:color 150ms ease"
 									on:click={() => {
-										if (allFoldersCollapsed) {
-											unfoldAllFolders();
-										} else {
-											foldAllFolders();
-										}
+										setShowFolders(!showFolders);
 									}}
 								>
 									<Icon name="folder" className="size-[0.8rem]" strokeWidth="2" />
-									{#if allFoldersCollapsed}
-										<Icon name="chevron-right" className="size-2.5" strokeWidth="2.5" />
-									{:else}
+									{#if showFolders}
 										<Icon name="chevron-down" className="size-2.5" strokeWidth="2.5" />
+									{:else}
+										<Icon name="chevron-right" className="size-2.5" strokeWidth="2.5" />
 									{/if}
 								</button>
 							</Tooltip>
@@ -1056,12 +1047,7 @@
 					<div
 						transition:slide={{ duration: 200, easing: quintOut }}
 						style="--d:flex; --fd:column; --g:0.2rem; --radius:0.6rem; --pos:relative"
-						on:dragover|preventDefault|stopPropagation={() => {
-							pinnedDraggedOver = true;
-						}}
-						on:dragleave|preventDefault|stopPropagation={() => {
-							pinnedDraggedOver = false;
-						}}
+						on:dragover={(e) => offer(e, 'pinned', $held?.type !== 'folder')}
 						on:drop|preventDefault|stopPropagation={async (e) => {
 							if (e.dataTransfer?.items && e.dataTransfer.items.length > 0) {
 								for (const item of Array.from(e.dataTransfer.items)) {
@@ -1120,13 +1106,11 @@
 									}
 								}
 							}
-							pinnedDraggedOver = false;
 						}}
 					>
-						{#if pinnedDraggedOver}
+						{#if $over === 'pinned'}
 							<div
-								style="--pos:absolute; --top:0; --left:0; --w:100%; --h:100%; --bgc:rgb(236 236 236 / 0.5); --dark-bgc:rgb(78 78 78 / 0.2); --z:50; --pe:none; touch-action:none"
-								class="rounded-xs"
+								style="--pos:absolute; --top:0; --left:0; --w:100%; --h:100%; --z:50; --pe:none; {MARK}"
 							></div>
 						{/if}
 						<div
@@ -1138,6 +1122,7 @@
 									className=""
 									id={chat.id}
 									title={chat.title}
+									folderId={chat.folder_id}
 									{shiftKey}
 									selected={selectedChatId === chat.id}
 									on:select={() => {
@@ -1185,11 +1170,9 @@
 					</div>
 				{/if}
 
-				{#if folders && !allFoldersCollapsed}
+				<!-- Something held needs its places: a folded list opens until it is dropped. -->
+				{#if (showFolders || $held) && Object.keys(folders).length > 0}
 					<div style="--pl:0.6rem; --pt:0.4rem; --pb:0.2rem; --size:0.6rem; --c:var(--color-gray-400); --dark-c:var(--color-gray-500); --weight:500; --tt:uppercase; --ls:0.03em">{$i18n.t('Folders')}</div>
-				{/if}
-
-				{#if folders}
 					<Folders
 						{folders}
 						{shiftKey}
@@ -1208,6 +1191,19 @@
 							initChatList();
 						}}
 					/>
+				{/if}
+
+				{#if $held?.type === 'chat' && $held.from}
+					<div
+						data-cy="take-out"
+						data-drop={$over === 'chats' ? 'over' : 'place'}
+						style="--pos:sticky; --top:0; --z:20; --my:0.4rem; --mx:0.4rem; --p:0.5rem; --ta:center; --size:0.7rem; --weight:500; --c:var(--color-gray-700); --bgc:var(--color-gray-50); {$over ===
+						'chats'
+							? MARK
+							: PLACE}"
+					>
+						{$i18n.t('Take out of folder')}
+					</div>
 				{/if}
 
 				{#if !allDateGroupsCollapsed}
@@ -1272,6 +1268,8 @@
 												className=""
 												id={chat.id}
 												title={chat.title}
+												folderId={chat.folder_id}
+												folderName={folders[chat.folder_id]?.name}
 												{shiftKey}
 												selected={selectedChatId === chat.id}
 												on:select={() => {

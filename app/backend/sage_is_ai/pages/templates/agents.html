@@ -9,54 +9,77 @@
    MOBILE-FIRST, which is the framework's rule and not a preference: the
    suffixes are `min-width` queries, so a base value written for a desktop and
    patched downward produces a broken phone layout. Base values here are the
-   phone. Only two props earn a suffix now — the toolbar direction at `-sm` and
-   the description height at `-sm`. Everything else looks the same at every
-   size, so repeating it in a suffix would be noise.
+   phone. Two things earn a suffix — the toolbar direction at `-sm`, and the
+   views and folders, which are chips on a phone and a column from `-md`. Everything else
+   looks the same at every size, so repeating it in a suffix would be noise.
 
-   The list itself has NO breakpoints at all: flex-wrap with a fixed basis lets
-   the column count flow with the width instead of jumping at three fixed
-   points, and a landscape phone gets two columns without anyone naming 640px.
+   The list itself has NO breakpoints at all: as many equal columns as fit from
+   18rem, so the count flows with the width instead of jumping at three fixed
+   points, and the row is always full.
 
-   TWO CLASSES, both shared and both structural. `.btn` carries `:focus-visible`
-   and `:hover`, which the prop vocabulary cannot express and without which
-   keyboard users get no feedback at all. `.toast` fades itself with
-   `@keyframes`, same reason. Everything else is props, so this surface adds
-   ZERO lines to `pages.css` — the branding lesson, where 99 hand-written lines
-   took a 31% cut down to 8%.
+   THREE CLASSES, all structural. `.btn` carries `:focus-visible` and `:hover`,
+   which the prop vocabulary cannot express and without which keyboard users get
+   no feedback at all. `.toast` fades itself with `@keyframes`, same reason.
+   `.btn-star` paints a sprite by state, same reason. Everything else is props —
+   the branding lesson, where 99 hand-written lines took a 31% cut down to 8%.
 
    Borders are `outline:1px solid var(--line)` rather than `--b`, matching the
    other panels: `--b` collides with the framework's border shorthand, and
    `var(--line)` is defined in `pages.css` so the outline survives the CDN being
    unreachable even when the layout does not. #}
 
-{% set card_s = "--fb:18rem; --fg:0; --fs:1; --d:flex; --fd:column; --g:.4rem; --p:.65rem .7rem; --br:.6rem; outline:1px solid var(--line)" %}
-{% set head_s = "--d:flex; --g:.7rem; --ai:center" %}
-{% set name_s = "--size:.9rem; --weight:600; --m:0" %}
-{# Fixed height from 640px up, so cards in a row line up instead of stepping
-   with the length of each description. Left free below that: on a phone the
-   cards are one per row, nothing needs to align, and a fixed height would only
-   crop text or leave a gap.
+{# The card and menu values are `_workshop.html`'s, one copy for every
+   Workshop list (2026-12-11). The names stay so the markup below reads as it did. #}
+{% import "_workshop.html" as ws %}
+{% set card_s = ws.card_s %}
+{% set head_s = ws.head_s %}
+{% set name_s = ws.name_s %}
+{% set by_s = ws.by_s %}
+{% set menu_s = ws.menu_s %}
+{# The card's height is its content's: three lines of description at most, and no
+   reserved space (2026-12-25). Cards in one row still share a height, so the
+   bottom rows line up. #}
+{% set desc_s = "--size:.8rem; --c:var(--muted); --m:0; --line-clamp:3" %}
+{% set act_s = "--d:flex; --ai:flex-end; --g:.35rem; --mt:auto; --pt:.35rem" %}
+{# `--m:0` on the buttons: the kit gives a <button> a margin and a link none. #}
+{% set list_s = "--d:grid; --gtc:repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); --g:.6rem; --lis:none; --p:0; --m:0 0 1rem" %}
+{% set chip_s = "--size:.7rem; --c:var(--muted); --p:.1rem .4rem; --radius:.4rem; --bgc:color-mix(in srgb, currentColor 8%, transparent); overflow-wrap:anywhere" %}
+{% set label_s = "--d:inline-block; --size:.7rem; --p:.05rem .5rem; --radius:999px" %}
+{# A menu entry is 44 px to tap on a phone, and closer together from `-md`. #}
+{% set item_s = "--d:block; --w:100%; --bxs:border-box; --ta:left; --p:.8rem .6rem; --p-md:.4rem .6rem; --m:0; --size:.85rem; --weight:400; --radius:.4rem; --b:none; --bg:none; --boxs:none; --c:inherit; --td:none; --cur:pointer; --c-hover:inherit; --bgc-hover:color-mix(in srgb, currentColor 8%, transparent)" %}
+{% set tap_s = "--minh:44px; --m:0" %}
+{% set field_s = "--w:100%; --minw:0; --bxs:border-box; --m:0; --p:.4rem .65rem; --minh:44px; --size:1rem; --size-md:.85rem; --br:.5rem; outline:1px solid var(--line); --bgc:transparent; --c:inherit" %}
+{# A view or a folder, and what marks the one the reader is in. #}
+{% set place_s = "--minh:44px; --g:.5rem; --radius-md:.6rem" %}
+{% set here_s = "; --weight:600; border-color:currentColor" %}
+{% macro icon(name) %}<svg aria-hidden="true" style="--w:1.1rem; --h:1.1rem; --fs:0; stroke-width:1.6"><use href="/static/sprites/icons.svg#{{ name }}" /></svg>{% endmacro %}
+{% macro post(hook, verb, id, label) %}<li><form data-cy="{{ hook }}" method="post" action="{{ base }}/{{ verb }}/{{ id | urlencode }}{{ state }}"><button type="submit" style="{{ item_s }}">{{ label }}</button></form></li>{% endmacro %}
 
-   `--of:hidden` is not in the instruction and is here because without it a long
-   description spills out of its 5rem and lands on top of the buttons below —
-   a fixed height with no overflow rule is a visual bug waiting for the first
-   verbose agent. Say the word and it comes out. #}
-{% set desc_s = "--size:.75rem; --c:var(--muted); --m:0; --h-sm:5rem; --of:hidden" %}
-{% set by_s   = "--size:.7rem; --c:var(--muted); --m:0" %}
-{% set act_s  = "--d:flex; --fw:wrap; --ai:center; --g:.35rem; --mt:auto; --pt:.35rem" %}
-{% set menu_s = "--pos:absolute; --top:100%; --right:0; --z:10; --minw:11rem; --g:.25rem; --m:.2rem 0 0; --p:.4rem; --lis:none; --br:.5rem; --bgc:var(--background); outline:1px solid var(--line)" %}
+{# For the admins: the agents that lost their model, where they move to, and what can be
+   done about it. Above the list while there is something to see, and under it when
+   there is not, where it only says what would happen. #}
+{% macro models_line(r) %}
+<section data-cy="agents-models" aria-label="{{ r.heading }}" style="--d:flex; --fw:wrap; --ai:center; --g:.5rem; --m:{{ "0 0 .75rem" if r.counts else "0 0 1rem" }}; --p:.6rem .7rem; --radius:.6rem; --size:.85rem; outline:1px solid var(--line){% if r.warns %}; --bgc:var(--gold-tint){% endif %}">
+  <p style="--m:0; --fx:1 1 16rem; --minw:0; overflow-wrap:anywhere">{% if r.counts %}<strong data-cy="agents-models-count">{{ r.counts }}</strong> {% endif %}{{ r.to }}</p>
+  {% if r.show_url %}<a class="btn" data-cy="agents-models-show" href="{{ r.show_url }}"{% if view == "lost" %} aria-current="page"{% endif %} style="{{ tap_s }}{{ here_s if view == "lost" }}">{{ r.show_label }}</a>{% endif %}
+  {% if r.can_move %}<form method="post" action="{{ base }}/models/move{{ state }}" style="--m:0"><button class="btn" type="submit" id="agents-models-move" data-cy="agents-models-move" style="{{ tap_s }}">{{ r.move_label }}…</button></form>{% endif %}
+  <form method="post" action="{{ base }}/models/name{{ state }}" style="--m:0"><button class="btn" type="submit" id="agents-models-name" data-cy="agents-models-name" style="{{ tap_s }}">{{ r.name_label }}…</button></form>
+</section>
+{% endmacro %}
 
 {# Search, the create link and the count on one bar. Stacked on a phone, one
    row from 640px up — the only place the toolbar's shape changes. #}
 <div style="--d:flex; --fd:column; --g:.5rem; --fd-sm:row; --ai-sm:center; --jc-sm:space-between; --m:0 0 .75rem">
   <form method="get" action="{{ base }}" style="--d:flex; --g:.35rem; --ai:center; --fx-sm:1 1 auto; --maxw-sm:26rem">
-    <label for="agents-q" style="--size:.75rem; --c:var(--muted)">{{ search_label }}</label>
     <input data-cy="agents-search" id="agents-q" type="search" name="q" value="{{ query }}"
+           placeholder="{{ search_label }}" aria-label="{{ search_label }}"
            style="--fx:1 1 auto; --minw:0; --bxs:border-box; --p:.4rem .65rem; --size:.8rem; --br:.5rem; outline:1px solid var(--line); --bgc:transparent; --c:inherit" />
+    <input type="hidden" name="lang" value="{{ lang[6:] }}" />
+    {% if view != "all" %}<input type="hidden" name="view" value="{{ view }}" />{% endif %}
     {% if tag %}<input type="hidden" name="tag" value="{{ tag }}" />{% endif %}
     <button class="btn" type="submit">{{ search_action }}</button>
     {% if query %}
-    <a class="btn" data-cy="agents-search-clear" href="{{ clear_url }}">{{ clear_label }}</a>
+    <a class="btn" data-cy="agents-search-clear" href="{{ clear_url }}" style="--ws:nowrap">{{ clear_label }}</a>
     {% endif %}
   </form>
 
@@ -75,41 +98,145 @@
    thing that looked like a shape change when the whole panel was one target.
 
    The three regions inside all change together and none of them can be left
-   behind: the tag row carries `aria-current`, the pager carries the page number
+   behind: the folders carry `aria-current` and their counts, the pager carries the page number
    and the count of what is shown, and the list is what changed. Swapping the
    list alone would leave a pager describing a list that no longer exists.
 
    The message is in here because it is the RESULT of the action. It is
    `position: fixed`, so its place in the markup costs nothing — but outside this
-   element it would never update and "Cloned X" would never be seen.
+   element it would never update and "Deleted X" would never be seen.
 
    STILL OUTSIDE, and it goes stale: the `{{ heading_count }}` in the toolbar
    above. It sits with the create link, and a delete leaves it one too high until
    the next full load. Moving it in here is the fix; that is a visible change to
    a reviewed toolbar, so it is flagged rather than done. #}
-<div id="agents-results">
+<div id="agents-results" data-from-top{% if address %} data-address="{{ address }}"{% endif %} style="--d:grid; --g:.75rem; --g-md:1.25rem; --gtc:minmax(0, 1fr); --gtc-md:12rem minmax(0, 1fr); --ai-md:start">
 
 {% if message %}
-<p class="toast toast-float toast-info" role="status" data-cy="agents-message">{{ message }}</p>
+<div class="toast toast-float toast-info" role="status" data-cy="agents-message" style="--d:flex; --ai:center; --jc:space-between; --g:.75rem"><span>{{ message }}</span>
+  {% if undo_url %}
+  <form data-cy="agents-undo" method="post" action="{{ undo_url }}">{% if was %}<input type="hidden" name="was" value="{{ was }}" />{% endif %}<button class="btn" type="submit" style="--m:0; --weight:600">{{ undo_label }}</button></form>
+  {% endif %}
+</div>
 {% endif %}
 
-{% if tags %}
-{# Wraps rather than scrolls sideways. The Svelte row scrolls horizontally and
-   hijacks the wheel to do it, which is a thing to opt into deliberately rather
-   than inherit — on a phone a wrapped set of tags is reachable and a
-   horizontally-scrolling one hides its own overflow. #}
-<nav style="--d:flex; --fw:wrap; --g:.3rem; --m:0 0 .75rem">
-  <a class="btn" data-cy="agents-tag-all" href="{{ all_tags_url }}"{% if not tag %} aria-current="page" style="--weight:600; border-color:currentColor"{% endif %}>{{ all_label }}</a>
-  {% for t in tags %}
-  <a class="btn" data-cy="agents-tag" href="{{ tag_urls[t] }}"{% if t == tag %} aria-current="page" style="--weight:600; border-color:currentColor"{% endif %}>{{ t }}</a>
+{# One question at a time, asked by the server (`agents_panel._question`), so it is
+   there with no script. Startr Swap raises it to a real modal: Escape, the focus
+   kept inside. Cancel is the dialog's own close, so it asks the server nothing;
+   `--m:auto` is what centres it: the app that hosts this page resets margins.
+   `data-swap-off` keeps the swapper from reading that form as a search. A form per
+   folder and one for the new name, so Enter in the box never presses a folder. #}
+{% if ask %}
+<dialog open data-cy="agents-ask" data-ask="{{ ask.kind }}" data-return="{{ ask.return }}" aria-labelledby="agents-ask-title" style="{{ ws.dialog_s }}; --w:calc(100% - 2rem); --bxs:border-box; --m:auto; --c:inherit; --z:20; border:0; --boxs:0 0 0 100vmax rgba(0,0,0,.35)">
+  {# A list of folders starts at its title: a box in focus would open a phone's
+     keyboard over the list. #}
+  <h2 id="agents-ask-title"{% if ask.choices is defined %} tabindex="-1" autofocus{% endif %} style="--size:1rem; --m:0 0 .6rem; --oe:none; overflow-wrap:anywhere">{{ ask.title }}</h2>
+  {% if ask.note %}<p style="--size:.85rem; --m:0 0 .6rem">{{ ask.note }}</p>{% endif %}
+  {% if ask.facts %}
+  <ul style="--d:grid; --g:.4rem; --size:.85rem; --lis:none; --p:0; --m:0 0 .6rem">
+    {% for fact in ask.facts %}<li>{{ fact }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if ask.choices %}
+  {% if ask.choices | length > 8 %}
+  <input type="search" hidden data-filter="agents-ask-folders" aria-label="{{ ask.filter_label }}" placeholder="{{ ask.filter_label }}" style="{{ field_s }}; --mb:.4rem" />
+  {% endif %}
+  <ul id="agents-ask-folders" aria-label="{{ ask.choices_label }}" style="--lis:none; --p:.15rem; --m:0 0 .8rem; --maxh:40vh; --ofy:auto">
+    {% for c in ask.choices %}
+    <li data-filter-row><form method="post" action="{{ base }}/{{ ask.action }}{{ state }}" style="--m:0"><button class="btn" type="submit" name="to" value="{{ c.path }}" data-cy="agents-ask-folder" style="{{ tap_s }}; --ws:normal; --w:100%; --g:.5rem; --radius:.5rem; border-color:transparent; --ta:left; overflow-wrap:anywhere">{{ icon("folder") }}{{ c.shown }}</button></form></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {# Before the form's own buttons in the page, after them to the eye: Cancel is on
+     the left, as in every dialog here. #}
+  <form data-cy="agents-ask-form" id="agents-ask-form" method="post" action="{{ base }}/{{ ask.action }}{{ state }}" style="--m:0">
+    {% if ask.field %}
+    <label for="agents-ask-to" style="--d:block; --size:.8rem; --weight:600; --m:0 0 .25rem">{{ ask.field.label }}</label>
+    <input id="agents-ask-to" data-cy="agents-ask-to" name="to" value="{{ ask.field.value }}" required maxlength="200" autocomplete="off" aria-describedby="agents-ask-hint"{% if ask.kind == "rename" %} autofocus{% endif %} style="{{ field_s }}" />
+    <small id="agents-ask-hint" style="--d:block; --size:.75rem; --c:var(--muted); --m:.25rem 0 0">{{ ask.hint }}</small>
+    {% endif %}
+    {% for s in ask.selects or [] %}
+    <label for="agents-ask-{{ s.name }}" style="--d:block; --size:.8rem; --weight:600; --m:{{ "0" if loop.first else ".7rem" }} 0 .25rem">{{ s.label }}</label>
+    <select id="agents-ask-{{ s.name }}" data-cy="agents-ask-{{ s.name }}" name="{{ s.name }}"{% if loop.first %} autofocus{% endif %} style="{{ field_s }}">
+      {% for o in s.options %}<option value="{{ o.value }}"{% if o.value == s.value %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+    </select>
+    {% endfor %}
+    {% for name, value in (ask.settled or {}).items() %}<input type="hidden" name="{{ name }}" value="{{ value }}" />{% endfor %}
+  </form>
+  <div style="{{ ws.dialog_actions_s }}; --fw:wrap; --jc:flex-end">
+    <form method="dialog" data-swap-off style="--m:0"><button class="btn" type="submit" data-cy="agents-ask-cancel"{% if not ask.field and not ask.selects %} autofocus{% endif %} style="{{ tap_s }}">{{ ask.cancel }}</button></form>
+    {% if ask.link %}<button class="btn" type="button" data-copy="{{ ask.link }}" data-cy="agents-share-link" style="{{ tap_s }}">{{ copy_link_label }}</button>{% endif %}
+    {% if ask.file %}<a class="btn btn-primary" data-cy="agents-share-file" href="{{ base }}/{{ ask.file }}" download style="{{ tap_s }}; --ws:nowrap">{{ share_file_label }}</a>{% endif %}
+    {% if ask.submit %}<button class="btn{{ " btn-danger" if ask.danger else " btn-primary" }}" type="submit" form="agents-ask-form" data-cy="agents-ask-confirm" style="{{ tap_s }}">{{ ask.submit }}</button>{% endif %}
+  </div>
+</dialog>
+{% endif %}
+
+{# The three views and the folders: links, so the place sits in the URL beside the
+   search, and one of them is current. Chips that wrap on a phone, a column on the
+   left from `-md`.
+
+   The folders are one list. On a phone it is a popover behind one button, so many
+   folders never push the cards down; from `-md` its props lay it out in the column
+   whether it is open or not. No `--d` without a suffix here: it would show the
+   closed popover on a phone. #}
+<nav aria-label="{{ views_label }}" style="--d:flex; --fw:wrap; --g:.4rem; --fd-md:column; --fw-md:nowrap">
+  {% for v in views %}
+  <a class="btn" data-cy="agents-view" data-view="{{ v.key }}" data-count="{{ v.count }}"{% if v.current %} aria-current="page"{% endif %} href="{{ v.href }}" style="{{ place_s }}{{ here_s if v.current else "; --bc-md:transparent" }}">
+    {{ icon(v.icon) }}
+    {{ v.label }} <small style="--c:var(--muted); --ml-md:auto">{{ v.count }}</small>
+  </a>
+  {% endfor %}
+  {% if folders %}
+  <button class="btn" type="button" data-cy="agents-folders-open" popovertarget="agents-folders" style="{{ place_s }}; --m:0; --d-md:none{{ here_s if tag }}">
+    {{ icon("folder") }}
+    {{ folders_label }} <small style="--c:var(--muted)">{{ folders | length }}</small>
+  </button>
+  <div popover id="agents-folders" data-cy="agents-folders" style="--w:calc(100% - 2rem); --maxw:26rem; --maxh:75vh; --bxs:border-box; --m:auto; --p:1rem; --radius:.6rem; --bgc:var(--background); --c:inherit; border:0; --boxs:0 0 0 100vmax rgba(0,0,0,.35);
+              --d-md:block; --pos-md:static; --w-md:100%; --maxh-md:none; --m-md:.6rem 0 0; --p-md:0; --bgc-md:transparent; --boxs-md:none">
+    <h2 id="agents-folders-title" style="--size:.75rem; --weight:600; --c:var(--muted); --m:0 0 .35rem .9rem">{{ folders_label }}</h2>
+    <ul aria-labelledby="agents-folders-title" style="--lis:none; --p:0; --m:0">
+      {% for f in folders %}
+      {# The name alone is what the eye reads, by its indent; a screen reader gets the
+         whole path. Four steps of indent, then the names would have no room. #}
+      <li style="--pl:{{ [f.depth, 4] | min * 0.9 }}rem"><a class="btn" data-cy="agents-folder" data-folder="{{ f.path }}" data-count="{{ f.count or 0 }}"{% if f.current %} aria-current="page"{% endif %} aria-label="{{ f.shown }}{% if f.count %}, {{ f.count }}{% endif %}" title="{{ f.shown }}" href="{{ f.href }}" style="{{ place_s }}; --w:100%; --bxs:border-box{{ here_s if f.current else "; --bc:transparent" }}">
+        {{ icon("folder-open" if f.current else "folder") }}
+        <span style="--minw:0; overflow-wrap:anywhere">{{ f.name }}</span> {% if f.count %}<small style="--c:var(--muted); --ml:auto">{{ f.count }}</small>{% endif %}
+      </a></li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+</nav>
+
+<div style="--minw:0">
+{% if replacement and replacement.counts %}{{ models_line(replacement) }}{% endif %}
+{% if view_note %}<p style="--size:.8rem; --c:var(--muted); --m:0 0 .75rem">{{ view_note }}</p>{% endif %}
+
+{# The open folder: where it is, what can be done to it, and what is inside. With
+   nothing left in it the folder is gone, and only its name stays until the reader
+   leaves. #}
+{% if tag %}
+<header data-cy="agents-folder-head" style="--d:flex; --fw:wrap; --ai:center; --g:.4rem; --m:0 0 .6rem">
+  <h2 style="--size:1rem; --m:0; --fx:1 1 6rem; overflow-wrap:anywhere">
+    {% for f in trail %}{% if not loop.first %} / {% endif %}{% if f.current %}{{ f.name }}{% else %}<a data-cy="agents-folder-up" href="{{ f.href }}" style="--c:inherit">{{ f.name }}</a>{% endif %}{% else %}{{ tag | replace("/", " / ") }}{% endfor %}
+  </h2>
+  {% if can_change %}
+  <form method="post" action="{{ base }}/folders/rename{{ state }}" style="--m:0"><button class="btn" type="submit" id="agents-folder-rename" data-cy="agents-folder-rename" aria-label="{{ rename_label }}: {{ tag | replace("/", " / ") }}" title="{{ rename_hint }}" style="{{ tap_s }}; --px:.7rem">{{ rename_label }}…</button></form>
+  <form method="post" action="{{ base }}/folders/delete{{ state }}" style="--m:0"><button class="btn" type="submit" id="agents-folder-delete" data-cy="agents-folder-delete" aria-label="{{ delete_label }}: {{ tag | replace("/", " / ") }}" title="{{ delete_folder_hint }}" style="{{ tap_s }}; --px:.7rem">{{ delete_label }}…</button></form>
+  {% endif %}
+</header>
+{% if subfolders %}
+<nav aria-label="{{ subfolders_label }}" style="--d:flex; --fw:wrap; --g:.4rem; --m:0 0 .75rem">
+  {% for f in subfolders %}
+  <a class="btn" data-cy="agents-subfolder" href="{{ f.href }}" style="{{ place_s }}; overflow-wrap:anywhere">{{ icon("folder") }}{{ f.name }}{% if f.count %} <small style="--c:var(--muted)">{{ f.count }}</small>{% endif %}</a>
   {% endfor %}
 </nav>
 {% endif %}
+{% endif %}
 
-{# Flex-wrap, no stretch. Cards hold an 18rem basis and do not grow, so the
-   count follows the width and a partial last row keeps column width rather than
-   one card ballooning across the row. The ragged right edge is the accepted
-   cost of that — chosen over grid because it needs no breakpoints.
+{# Equal columns that fill the row, a partial last row included: the cards in it
+   keep the column width.
 
    The list renders even when it is EMPTY, and the empty message goes inside it.
    This used to be an if/else that swapped the whole `<ul>` for a `<p>`, which
@@ -118,8 +245,7 @@
    `agents-list` existed on one side and not the other. Any spec waiting on the
    list — the Agents guard-rail does, in `beforeEach` — would have hung on an
    instance with no agents. One container, always. #}
-<ul data-cy="agents-list"
-    style="--d:flex; --fw:wrap; --g:.5rem; --lis:none; --p:0; --m:0 0 1rem">
+<ul data-cy="agents-list" style="{{ list_s }}">
   {% for a in agents %}
   <li data-cy="agents-row" data-agent-id="{{ a.id }}" style="{{ card_s }}">
     <div style="{{ head_s }}">
@@ -128,55 +254,103 @@
          space before the image lands and a 54-row list does not reflow while
          twelve avatars arrive. #}
       <img src="{{ a.avatar }}" alt="" width="44" height="44"
-           style="--w:44px; --h:44px; --fs:0; --br:9999px; --objf:cover" />
+           style="--w:44px; --h:44px; --fs:0; --br:9999px; --objf:cover{% if not a.is_active %}; --op:.45{% endif %}" />
       {% endif %}
       <span style="--minw:0">
-        <h3 style="{{ name_s }}"><a data-cy="agents-open" href="{{ a.open_url }}" style="--c:inherit; --td:none">{{ a.name }}</a></h3>
+        <h3 style="{{ name_s }}"><a data-cy="agents-open" href="{{ a.open_url }}" style="--c:inherit; --td:none">{{ a.name }}</a>
+          {% if a.team %}<small data-cy="agents-team-favorite" style="{{ label_s }}; --bgc:var(--gold-tint)">{{ team_favorite_label }}</small>{% endif %}
+          {% if not a.is_active %}<small data-cy="agents-disabled" style="{{ label_s }}; outline:1px solid var(--line)">{{ disabled_label }}</small>{% endif %}</h3>
         <p style="{{ by_s }}">{{ a.author }}</p>
       </span>
+      {# The star is the reader's own; the label beside the name is the team's.
+         44 px to tap, pulled into the card's padding so the row keeps its height. #}
+      {% if not a.hidden %}
+      <form data-cy="agents-star" method="post" action="{{ base }}/{{ "unstar" if a.starred else "star" }}/{{ a.id | urlencode }}{{ state }}" style="--ml:auto; --mt:-.35rem; --mr:-.35rem; --as:flex-start; --fs:0">
+        <button class="btn btn-star" type="submit" data-stay="star" aria-pressed="{{ "true" if a.starred else "false" }}"
+                aria-label="{{ a.star_label }}: {{ a.name }}" title="{{ a.star_label }}" style="--w:44px; --h:44px; --m:0; --p:0; --jc:center; --bg:none">
+          <svg aria-hidden="true" style="--w:24px; --h:24px; stroke-width:1.5"><use href="/static/sprites/icons.svg#star" /></svg>
+        </button>
+      </form>
+      {% endif %}
     </div>
 
     <p style="{{ desc_s }}">{{ a.description }}</p>
+    {% if a.model %}
+    <div data-cy="agents-model" data-lost="{{ "true" if a.model.lost else "false" }}" style="--size:.8rem; --p:.4rem .55rem; --radius:.4rem; overflow-wrap:anywhere; {{ "--bgc:var(--gold-tint)" if a.model.lost else "outline:1px solid var(--line)" }}">
+      {# `--d:block`: the app that hosts this page sets a paragraph in a list inline. #}
+      <p style="--d:block; --m:0"><strong>{{ a.model.title }}</strong>{% if a.model.name %}: {{ a.model.name }}{% endif %}</p>
+      {% if a.model.note %}<p style="--d:block; --m:.15rem 0 0">{{ a.model.note }}</p>{% endif %}
+      {% if a.model.put_back %}<form data-cy="agents-putback" method="post" action="{{ base }}/putback/{{ a.id | urlencode }}{{ state }}" style="--m:.3rem 0 0"><button class="btn" type="submit" aria-label="{{ putback_label }}: {{ a.name }}" style="{{ tap_s }}">{{ putback_label }}</button></form>{% endif %}
+    </div>
+    {% endif %}
 
+    {# One row: what it is and its folders on the left, what you do most on the right, the rest in
+       the menu. The folders wrap; the buttons do not. #}
     <div style="{{ act_s }}">
+      <span style="--d:flex; --fw:wrap; --g:.25rem; --fx:1 1 0; --minw:0">
+        {% if a.on_site %}<small data-cy="agents-on-site" style="{{ chip_s }}">{{ on_site_label }}</small>{% endif %}
+        {% for f in a.folders %}<small style="{{ chip_s }}">{{ f }}</small>{% endfor %}
+      </span>
+      {% if not a.chat_only %}
       {% if a.can_edit %}
-      <a class="btn" data-cy="agents-edit" href="{{ a.edit_url }}">{{ edit_label }}</a>
+      <a class="btn" data-cy="agents-edit" href="{{ a.edit_url }}" style="--px:.7rem">{{ edit_label }}</a>
+      {# The hook is the old page's name for this action. #}
+      <form method="post" action="{{ base }}/{{ a.archive_verb }}/{{ a.id | urlencode }}{{ state }}" style="--d:inline-flex; --m:0"><button class="btn" data-cy="agents-menu-hide" type="submit" data-stay="archive" style="--m:0; --px:.7rem; --ws:nowrap">{{ a.archive_label }}</button></form>
       {% endif %}
-      {% if embed_base %}
-      <a class="btn" data-cy="agents-embed" href="{{ embed_base }}?id={{ a.id | urlencode }}">{{ embed_label }}</a>
-      {% endif %}
-
-      <form data-cy="agents-toggle" method="post" action="{{ base }}/toggle/{{ a.id | urlencode }}{{ lang }}" style="--d:inline-flex">
-        <button class="btn{% if not a.is_active %} btn-primary{% endif %}" type="submit">{{ a.toggle_label }}</button>
-      </form>
-
-      <details name="agent-menu" style="--ml:auto; --pos:relative; --b:none">
-        <summary class="btn" data-cy="agents-menu" style="--lis:none">{{ actions_label }}</summary>
+      <details name="agent-menu" style="--pos:relative; --b:none; --m:0; --p:0; --fs:0; --bgc:transparent">
+        <summary class="btn" id="agents-menu-{{ a.id }}" data-cy="agents-menu" data-stay="menu" aria-label="{{ actions_label }}: {{ a.name }}" title="{{ actions_label }}" style="--lis:none; --jc:center; --m:0; --p:.35rem .5rem">
+          <svg aria-hidden="true" style="--w:1.2rem; --h:1.2rem; stroke-width:2"><use href="/static/sprites/icons.svg#ellipsis-horizontal" /></svg>
+        </summary>
         <ul style="{{ menu_s }}">
-          <li><form method="post" action="{{ base }}/hide/{{ a.id | urlencode }}{{ lang }}"><button data-cy="agents-menu-hide" type="submit" style="--bg:none; --p:0; --c:inherit; --td:underline; --c-hover:inherit; --bgc-hover:transparent">{{ a.hide_label }}</button></form></li>
-          <li><a data-cy="agents-menu-copy-link" href="{{ a.open_url }}" style="--c:inherit; --td:underline">{{ copy_link_label }}</a></li>
-          {% if community %}
-          <li><a data-cy="agents-menu-share" href="{{ community_url }}" target="_blank" rel="noopener" style="--c:inherit; --td:underline">{{ share_label }}</a></li>
+          {% if embed_base %}
+          <li><a data-cy="agents-embed" href="{{ embed_base }}?id={{ a.id | urlencode }}" style="{{ item_s }}">{{ embed_label }}</a></li>
           {% endif %}
-          <li><form method="post" action="{{ base }}/clone/{{ a.id | urlencode }}{{ lang }}"><button data-cy="agents-menu-clone" type="submit" style="--bg:none; --p:0; --c:inherit; --td:underline; --c-hover:inherit; --bgc-hover:transparent">{{ clone_label }}</button></form></li>
-          <li><a data-cy="agents-menu-export" href="{{ base }}/export/{{ a.id | urlencode }}" download style="--c:inherit; --td:underline">{{ export_label }}</a></li>
-          <li><form method="post" action="{{ base }}/delete/{{ a.id | urlencode }}{{ lang }}"><button data-cy="agents-menu-delete" type="submit" style="--bg:none; --p:0; --c:inherit; --td:underline; --c-hover:inherit; --bgc-hover:transparent">{{ delete_label }}</button></form></li>
+          {% if a.can_edit %}
+          {{ post("agents-menu-label", "label", a.id, label_label ~ "…") }}
+          {% if tag %}
+          {{ post("agents-menu-move", "move", a.id, move_label ~ "…") }}
+          {{ post("agents-menu-unlabel", "unlabel", a.id, unlabel_label) }}
+          {% endif %}
+          {% endif %}
+          {{ post("agents-toggle", "toggle", a.id, a.toggle_label) }}
+          {{ post("agents-menu-clone", "clone", a.id, clone_label) }}
+          <li><button type="button" data-cy="agents-menu-copy-link" data-copy="{{ a.open_url }}" style="{{ item_s }}">{{ copy_link_label }}</button></li>
+          <li><a data-cy="agents-menu-export" href="{{ base }}/export/{{ a.id | urlencode }}" download style="{{ item_s }}">{{ export_label }}</a></li>
+          {{ post("agents-menu-share", "share", a.id, share_label ~ "…") }}
+          {% if is_admin %}{{ post("agents-menu-team", a.team_verb, a.id, a.team_label) }}{% endif %}
+          <li><button type="button" data-cy="agents-menu-delete" popovertarget="agents-delete-{{ loop.index }}" style="{{ item_s }}">{{ delete_label }}…</button></li>
         </ul>
       </details>
+      {% endif %}
     </div>
+
+    {# Delete asks first, through the popover attribute, so no script. Outside the
+       menu, or closing the menu would take the question with it. Cancel holds the
+       focus. The shadow stands in for a backdrop, as on the Sites page. #}
+    {% if not a.chat_only %}
+    <div popover id="agents-delete-{{ loop.index }}" role="alertdialog" aria-labelledby="agents-delete-{{ loop.index }}-ask" data-cy="agents-delete-ask"
+         style="{{ ws.dialog_s }}; --w:calc(100% - 2rem); --bxs:border-box; --m:auto; --c:inherit; border:0; box-shadow:0 0 0 100vmax rgba(0,0,0,.35)">
+      <h3 id="agents-delete-{{ loop.index }}-ask" style="--size:1rem; --m:0 0 .5rem">{{ a.delete_ask }}</h3>
+      <p style="--size:.85rem; --m:0">{{ delete_note }}</p>
+      <div style="{{ ws.dialog_actions_s }}; --jc:flex-end">
+        <button class="btn" type="button" data-cy="agents-delete-cancel" autofocus popovertarget="agents-delete-{{ loop.index }}" popovertargetaction="hide" style="--m:0">{{ cancel_label }}</button>
+        <form method="post" action="{{ base }}/delete/{{ a.id | urlencode }}{{ state }}" style="--m:0"><button class="btn btn-danger" data-cy="agents-delete-confirm" type="submit" style="--m:0">{{ delete_label }}</button></form>
+      </div>
+    </div>
+    {% endif %}
   </li>
   {% endfor %}
   {% if not agents %}
-  <li data-cy="agents-empty" style="--fb:100%; --c:var(--muted); --p:2rem 0; --ta:center">{{ empty_label }}</li>
+  <li data-cy="agents-empty" style="grid-column:1 / -1; --c:var(--muted); --p:2rem 0; --ta:center">{{ empty_label }}</li>
   {% endif %}
 </ul>
 {# The pager renders only when there is more than one page, so a small instance
    never sees machinery it does not need. Links, not buttons and not script: the
-   page number lives in the URL beside the search and the tag, so a reader can
+   page number lives in the URL beside the search and the folder, so a reader can
    bookmark page 3 of a filtered list and the back button walks it backwards.
 
-   `aria-current="page"` marks the current one — the same attribute the tag row
-   uses, so the state is in the accessibility tree and not only in the weight. #}
+   `aria-current="page"` marks the current one — the same attribute the views and folders
+   use, so the state is in the accessibility tree and not only in the weight. #}
 {% if pager %}
 <nav data-cy="agents-pager" aria-label="Pages"
      style="--d:flex; --fw:wrap; --ai:center; --g:.3rem; --m:0 0 1.25rem">
@@ -188,7 +362,9 @@
   <small style="--size:.75rem; --c:var(--muted); --ml:auto">{{ showing_label }}</small>
 </nav>
 {% endif %}
+{% if replacement and not replacement.counts %}{{ models_line(replacement) }}{% endif %}
 
+</div>
 </div>{# /agents-results #}
 
 {% if is_admin %}
@@ -196,12 +372,12 @@
   <form method="post" action="{{ base }}/import{{ lang }}" enctype="multipart/form-data"
         style="--d:flex; --fw:wrap; --ai:center; --g:.4rem">
     <label for="agents-import-file" style="--size:.75rem; --c:var(--muted)">{{ import_label }}</label>
-    <input id="agents-import-file" type="file" name="file" accept=".json" style="--size:.75rem; --maxw:14rem" />
+    <input id="agents-import-file" type="file" name="file" accept=".json" required style="--size:.75rem; --maxw:16rem" />
     <button class="btn" data-cy="agents-import" type="submit">{{ import_label }}</button>
   </form>
 
-  {% if agents %}
-  <a class="btn" data-cy="agents-export" href="{{ base }}/export" download style="--ml-sm:auto">{{ export_all_label }} ({{ count }})</a>
+  {% if export_count %}
+  <a class="btn" data-cy="agents-export" href="{{ base }}/export" download style="--ml-sm:auto">{{ export_all_label }} ({{ export_count }})</a>
   {% endif %}
 </div>
 {% endif %}

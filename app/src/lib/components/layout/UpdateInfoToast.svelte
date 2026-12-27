@@ -30,13 +30,6 @@
 			>ai-ui update --tag {version.latest}</code
 		>
 		<a
-			href="https://sage.education/getting_started/updating/"
-			target="_blank"
-			style="--td:underline"
-			>{$i18n.t('Configure auto-updates')} ↗</a
-		>
-		&nbsp;&nbsp;
-		<a
 			href={`https://github.com/Sage-is/AI-UI/releases/tag/v${version.latest}`}
 			target="_blank"
 			style="--td:underline">{$i18n.t('Release Notes')} ↗</a

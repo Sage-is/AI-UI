@@ -1,9 +1,14 @@
 import logging
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 
-from sage_is_ai.models.folders import FolderForm, FolderModel, Folders
+from sage_is_ai.models.folders import (
+    FolderContents,
+    FolderForm,
+    FolderModel,
+    Folders,
+)
 from sage_is_ai.models.chats import Chats
 from sage_is_ai.constants import ERROR_MESSAGES
 from sage_is_ai.utils.auth import get_verified_user
@@ -60,12 +65,14 @@ def ensure_unique_name(
         )
 
 
-def require_delete_permission(user, request: Request):
-    """Require delete permission."""
-    if user.role != "admin" and not has_permission(
+def may_delete_chats(user, request: Request) -> bool:
+    return user.role == "admin" or has_permission(
         user.id, "chat.delete", request.app.state.config.USER_PERMISSIONS
-    ):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, ERROR_MESSAGES.ACCESS_PROHIBITED)
+    )
+
+
+class FolderContentsResponse(FolderContents):
+    can_delete_chats: bool
 
 
 @router.get("/", response_model=list[FolderModel])
@@ -142,12 +149,31 @@ async def update_folder_expanded(
     )
 
 
+@router.get("/{id}/contents", response_model=FolderContentsResponse)
+def get_folder_contents(request: Request, id: str, user=Depends(get_verified_user)):
+    """What the box that deletes a folder says is inside, and what it may offer."""
+    get_folder(id, user.id)
+    contents = Folders.get_contents_by_id_and_user_id(id, user.id)
+    return FolderContentsResponse(
+        **contents.model_dump(), can_delete_chats=may_delete_chats(user, request)
+    )
+
+
 @router.delete("/{id}")
-async def delete_folder(request: Request, id: str, user=Depends(get_verified_user)):
-    require_delete_permission(user, request)
+def delete_folder(
+    request: Request,
+    id: str,
+    chats: Literal["keep", "delete"] = "keep",
+    user=Depends(get_verified_user),
+):
+    """A caller that does not say what happens to the chats keeps them."""
+    if chats == "delete" and not may_delete_chats(user, request):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, ERROR_MESSAGES.ACCESS_PROHIBITED)
     get_folder(id, user.id)
     return safe_execute(
-        lambda: Folders.delete_folder_by_id_and_user_id(id, user.id),
+        lambda: Folders.delete_folder_by_id_and_user_id(
+            id, user.id, delete_chats=chats == "delete"
+        ),
         "Error deleting folder",
         id,
     )

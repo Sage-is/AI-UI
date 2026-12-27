@@ -89,6 +89,7 @@ Every completion on `/api/chat/completions` passes through `generate_chat_comple
 - The filter covers OpenAI-compatible connections that are not marked local. It has been on by default since 3.2.0. Ollama and Function pipe models skip it, wherever the Ollama host runs. An admin sets it per connection or per model at `/pages/admin/privacy`.
 - The filter does not find names. Add client names and other words as literal rules on the same page.
 - Embedding, image and speech calls do not pass through it.
+- A caller can insist: with `"privacy": {"require": true}`, a call the filter would not cover is refused ([privacy.md](privacy.md#insisting-on-the-filter)).
 
 The raw proxy routes skip the filter too: `/openai/chat/completions`, the `/openai/{path}` catch-all, `/ollama/api/chat`, `/ollama/api/generate` and `/ollama/v1/chat/completions` ([product-stack.md](product-stack.md)). A model reached through them sees real values.
 

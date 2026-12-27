@@ -971,9 +971,6 @@
 									'Usage of this service requires strictly necessary cookies for authentication.'
 								)}
 							</div>
-							<div style="--mt:1rem; --size:0.6rem; --ta:center; --c:var(--color-gray-500)">
-								<a href="https://sage.is">Read about Age of Sage</a>
-							</div>
 						</div>
 						{#if $config?.metadata?.login_footer}
 							<div style="--maxw:48rem; --mx:auto">

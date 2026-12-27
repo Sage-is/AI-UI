@@ -4,7 +4,7 @@ import uuid
 from typing import Optional
 
 from sage_is_ai.internal.db import Base, get_db
-from sage_is_ai.models.tags import TagModel, Tags
+from sage_is_ai.models.tags import Tag, TagModel, Tags
 from sage_is_ai.env import SRC_LOG_LEVELS
 
 from pydantic import BaseModel, ConfigDict
@@ -103,6 +103,41 @@ class ChatTitleIdResponse(BaseModel):
     title: str
     updated_at: int
     created_at: int
+    folder_id: Optional[str] = None
+
+
+####################
+# A chat's place in time
+####################
+
+
+def messages_of(chat: Optional[dict]) -> dict:
+    """The conversation the app shows: every branch, by message id. Before
+    histories a chat was a plain list, and a message's place is its id."""
+    chat = chat or {}
+    said = (chat.get("history") or {}).get("messages") or chat.get("messages") or {}
+    return {
+        key: message
+        for key, message in (
+            said.items() if isinstance(said, dict) else enumerate(said)
+        )
+        if isinstance(message, dict)
+    }
+
+
+def talked(before: Optional[dict], after: dict) -> bool:
+    """Whether `after` says something `before` did not: a new message, or other words
+    or files in one that was there. A title, tags, ratings, follow-ups, the branch on
+    screen and a removed message say nothing new."""
+    known = messages_of(before)
+    return any(
+        key not in known
+        or any(
+            (message.get(part) or None) != (known[key].get(part) or None)
+            for part in ("role", "content", "files", "merged")
+        )
+        for key, message in messages_of(after).items()
+    )
 
 
 class ChatTable:
@@ -169,12 +204,14 @@ class ChatTable:
             return ChatModel.model_validate(result) if result else None
 
     def update_chat_by_id(self, id: str, chat: dict) -> Optional[ChatModel]:
+        """Every save of a person's chat ends here, and only here does its date move."""
         try:
             with get_db() as db:
                 chat_item = db.get(Chat, id)
+                if talked(chat_item.chat, chat):
+                    chat_item.updated_at = int(time.time())
                 chat_item.chat = chat
                 chat_item.title = chat["title"] if "title" in chat else "New Chat"
-                chat_item.updated_at = int(time.time())
                 db.commit()
                 db.refresh(chat_item)
 
@@ -362,7 +399,6 @@ class ChatTable:
             with get_db() as db:
                 chat = db.get(Chat, id)
                 chat.pinned = not chat.pinned
-                chat.updated_at = int(time.time())
                 db.commit()
                 db.refresh(chat)
                 return ChatModel.model_validate(chat)
@@ -374,7 +410,6 @@ class ChatTable:
             with get_db() as db:
                 chat = db.get(Chat, id)
                 chat.archived = not chat.archived
-                chat.updated_at = int(time.time())
                 db.commit()
                 db.refresh(chat)
                 return ChatModel.model_validate(chat)
@@ -473,15 +508,17 @@ class ChatTable:
         skip: Optional[int] = None,
         limit: Optional[int] = None,
     ) -> list[ChatTitleIdResponse]:
+        """The dated list: every chat but the pinned ones, in a folder or not."""
         with get_db() as db:
-            query = db.query(Chat).filter_by(user_id=user_id).filter_by(folder_id=None)
+            query = db.query(Chat).filter_by(user_id=user_id)
             query = query.filter(or_(Chat.pinned == False, Chat.pinned == None))
 
             if not include_archived:
                 query = query.filter_by(archived=False)
 
-            query = query.order_by(Chat.updated_at.desc()).with_entities(
-                Chat.id, Chat.title, Chat.updated_at, Chat.created_at
+            # The id settles a tie, so no chat falls between two pages.
+            query = query.order_by(Chat.updated_at.desc(), Chat.id).with_entities(
+                Chat.id, Chat.title, Chat.updated_at, Chat.created_at, Chat.folder_id
             )
 
             if skip:
@@ -499,6 +536,7 @@ class ChatTable:
                         "title": chat[1],
                         "updated_at": chat[2],
                         "created_at": chat[3],
+                        "folder_id": chat[4],
                     }
                 )
                 for chat in all_chats
@@ -730,7 +768,6 @@ class ChatTable:
             with get_db() as db:
                 chat = db.get(Chat, id)
                 chat.folder_id = folder_id
-                chat.updated_at = int(time.time())
                 chat.pinned = False
                 db.commit()
                 db.refresh(chat)
@@ -785,22 +822,22 @@ class ChatTable:
         except Exception:
             return None
 
-    def count_chats_by_tag_name_and_user_id(self, tag_name: str, user_id: str) -> int:
-        with get_db() as db:  # Assuming `get_db()` returns a session object
-            query = db.query(Chat).filter_by(user_id=user_id, archived=False)
-
-            # Normalize the tag_name for consistency
-            tag_id = tag_name.replace(" ", "_").lower()
-
-            # SQLite JSON1 support for querying the tags inside the `meta` JSON field
-            query = query.filter(
+    def _tagged(self, db, tag_name: str, user_id: str):
+        # SQLite JSON1 support for querying the tags inside the `meta` JSON field
+        return (
+            db.query(Chat)
+            .filter_by(user_id=user_id, archived=False)
+            .filter(
                 text(
                     "EXISTS (SELECT 1 FROM json_each(Chat.meta, '$.tags') WHERE json_each.value = :tag_id)"
                 )
-            ).params(tag_id=tag_id)
+            )
+            .params(tag_id=tag_name.replace(" ", "_").lower())
+        )
 
-            # Get the count of matching records
-            count = query.count()
+    def count_chats_by_tag_name_and_user_id(self, tag_name: str, user_id: str) -> int:
+        with get_db() as db:  # Assuming `get_db()` returns a session object
+            count = self._tagged(db, tag_name, user_id).count()
 
             # Debugging output for inspection
             log.info(f"Count of chats for tag '{tag_name}': {count}")
@@ -853,10 +890,11 @@ class ChatTable:
     def delete_chat_by_id_and_user_id(self, id: str, user_id: str) -> bool:
         try:
             with get_db() as db:
-                db.query(Chat).filter_by(id=id, user_id=user_id).delete()
+                theirs = db.query(Chat).filter_by(id=id, user_id=user_id).delete()
                 db.commit()
 
-                return True and self.delete_shared_chat_by_chat_id(id)
+                # A shared copy goes only with a chat of theirs.
+                return bool(theirs) and self.delete_shared_chat_by_chat_id(id)
         except Exception:
             return False
 
@@ -872,17 +910,29 @@ class ChatTable:
         except Exception:
             return False
 
-    def delete_chats_by_user_id_and_folder_id(
-        self, user_id: str, folder_id: str
-    ) -> bool:
-        try:
-            with get_db() as db:
-                db.query(Chat).filter_by(user_id=user_id, folder_id=folder_id).delete()
-                db.commit()
+    # The chats of folders that go, in the caller's transaction (models/folders.py).
 
-                return True
-        except Exception:
-            return False
+    def in_folders(self, db, user_id: str, folder_ids: list[str]):
+        return db.query(Chat).filter(
+            Chat.user_id == user_id, Chat.folder_id.in_(folder_ids)
+        )
+
+    def take_out_of_folders(self, db, user_id: str, folder_ids: list[str]) -> None:
+        self.in_folders(db, user_id, folder_ids).update(
+            {"folder_id": None}, synchronize_session=False
+        )
+
+    def delete_in_folders(self, db, user_id: str, folder_ids: list[str]) -> None:
+        """As one chat is deleted: with its shared copies, and with the tags no
+        other chat carries."""
+        chats = self.in_folders(db, user_id, folder_ids)
+        rows = chats.with_entities(Chat.id, Chat.meta).all()
+        for id, _ in rows:
+            db.query(Chat).filter_by(user_id=f"shared-{id}").delete()
+        chats.delete(synchronize_session=False)
+        for tag in {tag for _, meta in rows for tag in (meta or {}).get("tags", [])}:
+            if not self._tagged(db, tag, user_id).count():
+                db.query(Tag).filter_by(id=tag, user_id=user_id).delete()
 
     def delete_shared_chats_by_user_id(self, user_id: str) -> bool:
         try:

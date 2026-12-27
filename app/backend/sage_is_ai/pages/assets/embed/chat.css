@@ -81,6 +81,11 @@ input:focus-visible {
   background: none;
 }
 
+/* The kit's link purple is lost on the dark ground: the pages' own rule (pages.css). */
+[data-theme='dark'] main {
+  --links: color-mix(in oklab, var(--primary) 30%, white);
+}
+
 [data-md] a {
   text-decoration: underline;
   text-underline-offset: 2px;
