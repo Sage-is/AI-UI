@@ -788,6 +788,16 @@ async def agents_action(
     return _whole_page(request, "workshop/agents", answer)
 
 
+def _agents_file(agents: list[dict], name: str) -> JSONResponse:
+    """Agents as a download. The name is spelled out: a header holds Latin letters
+    only, and an agent's id may be in any script."""
+    name = quote(name, safe="")
+    return JSONResponse(
+        agents,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"},
+    )
+
+
 @router.get("/workshop/agents/export")
 @router.get("/workshop/agents/export/{agent_id:path}")
 async def agents_export(
@@ -799,10 +809,8 @@ async def agents_export(
     already holds the data, and building it client-side was the only thing
     `file-saver` did on this surface.
     """
-    name = f"{agent_id or 'agents'}-export.json"
-    return JSONResponse(
-        await export_agents(user, agent_id),
-        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    return _agents_file(
+        await export_agents(user, agent_id), f"{agent_id or 'agents'}-export.json"
     )
 
 
@@ -811,11 +819,7 @@ async def agents_share(
     agent_id: str, user=Depends(require_agents_reader)
 ) -> JSONResponse:
     """The file Share hands over: the part of an agent that may leave this box."""
-    name = quote(f"{agent_id}.json", safe="")
-    return JSONResponse(
-        await share_agent(user, agent_id),
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"},
-    )
+    return _agents_file(await share_agent(user, agent_id), f"{agent_id}.json")
 
 
 @router.post("/workshop/agents/import", response_class=HTMLResponse)
