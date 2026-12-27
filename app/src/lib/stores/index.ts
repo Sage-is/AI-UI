@@ -62,8 +62,8 @@ export const chatId = writable('');
 export const chatTitle = writable('');
 
 export const spaces = writable([]);
-export const chats = writable(null);
-export const pinnedChats = writable([]);
+export const chats: Writable<any[] | null> = writable(null);
+export const pinnedChats: Writable<any[]> = writable([]);
 export const tags = writable([]);
 
 export const selectedFolder = writable(null);
