@@ -45,6 +45,12 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [ ] [MANUALLY] Before the release: check on each box which connections have the filter switched off
   - [ ] [WE] Upstream in Startr.Style: `input { display: block }` overrides `hidden`; `pages.css` carries the workaround
   - [ ] [WE] Upstream in Startr Swap: Back after a reload changes the address and not the page; `pages/assets/place.js` carries the workaround
+- [ ] **Headers for every model connection, set by an admin** #security (Alexander, 2026-12-26): branch `feature/connection-headers`, ships in 3.6.0; rules in `docs/privacy.md`
+  - [x] [WE] Admin → Connections: a list of headers for each connection, a fixed text or `{conversation}`, and a secret mark; checked on save and again when sent
+  - [x] [WE] One function for every call (`utils/connection_headers.py`): OpenAI-style, Ollama and pipelines; `x-opencode-session` for opencode.ai and OpenRouter's two come from it
+  - [x] [WE] A failed call's traceback, a changed setting and the audit log no longer print a connection's key or a secret header
+  - [x] [WE] Checked (2026-12-27): 20 unit tests, 3 against a running box, the form driven in a browser on a stand-in page
+  - [ ] [MANUALLY] On a box with OpenCode: chat twice in one chat and see its cached tokens rise
 - [ ] **Sites by program: an admin's own program lists, adds and changes embedding sites through a small API** #embed #security (Alexander, 2026-12-25): branch `feature/sites-by-program`, ships in 3.6.0
   - [x] [WE] Sites keys: made and ended on the Sites page, shown once, kept as a digest, good for `/api/embed/v1/sites` only; no key, no API (404)
   - [x] [WE] List, read, add, change, new secret; no delete; terms, the domain proof and who may keep a copy stay with a person

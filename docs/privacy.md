@@ -38,6 +38,15 @@ With `require`:
 
 What `require` does not promise: that the filter finds every name. It applies the detectors and rules the admin left on, and your `known` values. It reads text, so a picture goes out as it is. Tools and filter functions are the admin's own code and get real values. A chat that is saved keeps them too.
 
+## A connection's headers
+
+An admin can add headers to a connection in Admin → Connections. They go with every call to it.
+
+- `{conversation}` stands for one code for each chat: a keyed hash (`utils/connection_headers.py`). The chat's id, a name or an address never leaves in it. Titles, tags and the other side calls of a chat carry the same code. A temporary chat and a call without a chat send no such header.
+- opencode.ai gets that code as `x-opencode-session` by itself. A header an admin sets wins over an automatic one.
+- A value marked secret is not shown again, exported or logged. It stays with its address: change the address and it must be typed again. A database backup still holds it, as it holds the API keys.
+- Not covered: people's own direct connections, which their browser calls, and the engines for documents, voices and pictures, which have settings of their own.
+
 ## The key
 
 - `PRIVACY_KEY` seeds every stand-in: each one is an HMAC of the real value under the key. Empty, it falls back to `WEBUI_SECRET_KEY`. With neither set and the filter on, a request is refused, never sent with guessable stand-ins.
