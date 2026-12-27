@@ -1,5 +1,5 @@
 <script>
-	import { getContext, createEventDispatcher, onMount, onDestroy, tick } from 'svelte';
+	import { getContext, createEventDispatcher, onMount, tick } from 'svelte';
 	import Icon from '$lib/components/Icon.svelte';
 
 	const i18n = getContext('i18n');
@@ -25,7 +25,7 @@
 	} from '$lib/apis/chats';
 
 	import Collapsible from '../../common/Collapsible.svelte';
-	import DragGhost from '$lib/components/common/DragGhost.svelte';
+	import { held, MARK, offer, over, pickUp, PLACE, takes } from '$lib/utils/dragging';
 
 
 	import ChatItem from './ChatItem.svelte';
@@ -42,8 +42,6 @@
 
 	export let className = '';
 
-	export let parentDragged = false;
-
 	export let onDelete = (e) => {};
 
 	let folderElement;
@@ -53,27 +51,16 @@
 	let deleteDialog;
 	let edit = false;
 
-	let draggedOver = false;
-	let dragged = false;
+	// A file or a chat from another window is not held here, and every folder takes those.
+	$: canTake = !$held || takes($held, folderId, folders);
+	$: isOver = $over === folderId;
 
 	let name = '';
 	let isFolderHovered = false;
 
-	const onDragOver = (e) => {
-		e.preventDefault();
-		e.stopPropagation();
-		if (dragged || parentDragged) {
-			return;
-		}
-		draggedOver = true;
-	};
-
 	const onDrop = async (e) => {
 		e.preventDefault();
 		e.stopPropagation();
-		if (dragged || parentDragged) {
-			return;
-		}
 
 		if (folderElement.contains(e.target)) {
 			console.log('Dropped on the Button');
@@ -169,90 +156,16 @@
 					}
 				}
 			}
-
-			draggedOver = false;
 		}
-	};
-
-	const onDragLeave = (e) => {
-		e.preventDefault();
-		if (dragged || parentDragged) {
-			return;
-		}
-
-		draggedOver = false;
-	};
-
-	const dragImage = new Image();
-	dragImage.src =
-		'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
-
-	let x;
-	let y;
-
-	const onDragStart = (event) => {
-		event.stopPropagation();
-		event.dataTransfer.setDragImage(dragImage, 0, 0);
-
-		// Set the data to be transferred
-		event.dataTransfer.setData(
-			'text/plain',
-			JSON.stringify({
-				type: 'folder',
-				id: folderId
-			})
-		);
-
-		dragged = true;
-		folderElement.style.opacity = '0.5'; // Optional: Visual cue to show it's being dragged
-	};
-
-	const onDrag = (event) => {
-		event.stopPropagation();
-
-		x = event.clientX;
-		y = event.clientY;
-	};
-
-	const onDragEnd = (event) => {
-		event.stopPropagation();
-
-		folderElement.style.opacity = '1'; // Reset visual cue after drag
-		dragged = false;
 	};
 
 	onMount(async () => {
 		open = folders[folderId].is_expanded;
-		if (folderElement) {
-			folderElement.addEventListener('dragover', onDragOver);
-			folderElement.addEventListener('drop', onDrop);
-			folderElement.addEventListener('dragleave', onDragLeave);
-
-			// Event listener for when dragging starts
-			folderElement.addEventListener('dragstart', onDragStart);
-			// Event listener for when dragging occurs (optional)
-			folderElement.addEventListener('drag', onDrag);
-			// Event listener for when dragging ends
-			folderElement.addEventListener('dragend', onDragEnd);
-		}
-
 		if (folders[folderId]?.new) {
 			delete folders[folderId].new;
 
 			await tick();
 			renameHandler();
-		}
-	});
-
-	onDestroy(() => {
-		if (folderElement) {
-			folderElement.addEventListener('dragover', onDragOver);
-			folderElement.removeEventListener('drop', onDrop);
-			folderElement.removeEventListener('dragleave', onDragLeave);
-
-			folderElement.removeEventListener('dragstart', onDragStart);
-			folderElement.removeEventListener('drag', onDrag);
-			folderElement.removeEventListener('dragend', onDragEnd);
 		}
 	});
 
@@ -356,27 +269,26 @@
 	onSubmit={updateHandler}
 />
 
-{#if dragged && x && y}
-	<DragGhost {x} {y}>
+<!-- svelte-ignore a11y-no-static-element-interactions -->
+<div
+	bind:this={folderElement}
+	style="--pos:relative; --op:{$held?.id === folderId ? 0.4 : 1}"
+	class={className}
+	draggable="true"
+	data-drop={isOver ? 'over' : $held && canTake ? 'place' : undefined}
+	on:dragstart={(e) =>
+		pickUp(e, {
+			type: 'folder',
+			id: folderId,
+			title: folders[folderId].name,
+			from: folders[folderId].parent_id ?? null
+		})}
+	on:dragover={(e) => offer(e, folderId, canTake)}
+	on:drop={onDrop}
+>
+	{#if isOver}
 		<div
-			style="--bgc:rgb(0 0 0 / 0.8); backdrop-filter:blur(40px); --px:0.5rem; --py:0.2rem; --radius:0.5rem; --w:fit-content; --maxw:10rem"
-		>
-			<div style="--d:flex; --ai:center; --g:0.2rem">
-				<Icon name="folder-open" className="size-3.5" strokeWidth="2" />
-				<div style="--size:0.6rem; --c:#fff; --line-clamp:1">
-					{folders[folderId].name}
-				</div>
-			</div>
-		</div>
-	</DragGhost>
-{/if}
-
-<div bind:this={folderElement} style="--pos:relative" class={className} draggable="true">
-	{#if draggedOver}
-		<div
-			style="--pos:absolute; --top:0; --left:0; --w:100%; --h:100%; --bgc:rgb(0 0 0 / 0.08); --dark-bgc:rgb(255 255 255 / 0.08); --z:50; --p
-          -e:none; touch-action:none; box-shadow:inset 0 0 0 1px rgba(0,0,0,0.15); --radius:0.4rem"
-			class="rounded-xs"
+			style="--pos:absolute; --top:0; --left:0; --w:100%; --h:100%; --z:50; --pe:none; {MARK}"
 		></div>
 	{/if}
 
@@ -394,10 +306,8 @@
 		<div style="--w:100%; --m:0" class="group">
 			<button
 				id="folder-{folderId}-button"
-				style="--pos:relative; --w:100%; --py:0.4rem; --px:0.5rem; --radius:0.4rem; --d:flex; --ai:center; --g:0.4rem; --size:0.6rem; --c:var(--color-gray-500); --dark-c:var(--color-gray-500); --weight:500; --hvr-bgc:var(--color-gray-100); --hvr-dark-bgc:var(--color-gray-900); --tn:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter 150ms cubic-bezier(0.4, 0, 0.2, 1)"
-				class="{$selectedFolder?.id === folderId ? 'bg-gray-100 dark:bg-gray-900' : ''} {draggedOver
-					? 'bg-gray-200 dark:bg-gray-800'
-					: ''}"
+				style="--pos:relative; --w:100%; --py:0.4rem; --px:0.5rem; --radius:0.4rem; --d:flex; --ai:center; --g:0.4rem; --size:0.6rem; --c:var(--color-gray-500); --dark-c:var(--color-gray-500); --weight:500; --hvr-bgc:var(--color-gray-100); --hvr-dark-bgc:var(--color-gray-900); --tn:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter 150ms cubic-bezier(0.4, 0, 0.2, 1); {$held && canTake && !isOver ? PLACE : ''}"
+				class={$selectedFolder?.id === folderId ? 'bg-gray-100 dark:bg-gray-900' : ''}
 				on:mouseenter={() => {
 					isFolderHovered = true;
 				}}
@@ -521,7 +431,6 @@
 								{folders}
 								folderId={childFolder.id}
 								{shiftKey}
-								parentDragged={dragged}
 								{onDelete}
 								on:import={(e) => {
 									dispatch('import', e.detail);
@@ -541,6 +450,7 @@
 							<ChatItem
 								id={chat.id}
 								title={chat.title}
+								{folderId}
 								{shiftKey}
 								on:change={(e) => {
 									dispatch('change', e.detail);

@@ -34,13 +34,14 @@
 	import DeleteConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 	import ShareChatModal from '$lib/components/chat/ShareChatModal.svelte';
 		import Tooltip from '$lib/components/common/Tooltip.svelte';
-		import DragGhost from '$lib/components/common/DragGhost.svelte';
 					import { generateTitle } from '$lib/apis';
+	import { held, pickUp } from '$lib/utils/dragging';
 
 	export let className = '';
 
 	export let id;
 	export let title;
+	export let folderId = null; // the folder it is in
 	export let folderName = ''; // shown beside the title, in the dated list
 
 	export let selected = false;
@@ -51,14 +52,13 @@
 	let mouseOver = false;
 	let draggable = false;
 	$: if (mouseOver) {
+		draggable = true; // at once: a quick hand does not wait for the chat to load
 		loadChat();
 	}
 
 	const loadChat = async () => {
 		if (!chat) {
-			draggable = false;
 			chat = await getChatById(localStorage.token, id);
-			draggable = true;
 		}
 	};
 
@@ -128,71 +128,8 @@
 		dispatch('change');
 	};
 
-	let itemElement;
-
 	let generating = false;
 	let doubleClicked = false;
-	let dragged = false;
-	let x = 0;
-	let y = 0;
-
-	const dragImage = new Image();
-	dragImage.src =
-		'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
-
-	const onDragStart = (event) => {
-		event.stopPropagation();
-
-		event.dataTransfer.setDragImage(dragImage, 0, 0);
-
-		// Set the data to be transferred
-		event.dataTransfer.setData(
-			'text/plain',
-			JSON.stringify({
-				type: 'chat',
-				id: id,
-				item: chat
-			})
-		);
-
-		dragged = true;
-		itemElement.style.opacity = '0.4';
-		document.body.style.cursor = 'grabbing';
-	};
-
-	const onDrag = (event) => {
-		event.stopPropagation();
-
-		x = event.clientX;
-		y = event.clientY;
-	};
-
-	const onDragEnd = (event) => {
-		event.stopPropagation();
-
-		itemElement.style.opacity = '';
-		document.body.style.cursor = '';
-		dragged = false;
-	};
-
-	onMount(() => {
-		if (itemElement) {
-			// Event listener for when dragging starts
-			itemElement.addEventListener('dragstart', onDragStart);
-			// Event listener for when dragging occurs (optional)
-			itemElement.addEventListener('drag', onDrag);
-			// Event listener for when dragging ends
-			itemElement.addEventListener('dragend', onDragEnd);
-		}
-	});
-
-	onDestroy(() => {
-		if (itemElement) {
-			itemElement.removeEventListener('dragstart', onDragStart);
-			itemElement.removeEventListener('drag', onDrag);
-			itemElement.removeEventListener('dragend', onDragEnd);
-		}
-	});
 
 	let showDeleteConfirm = false;
 
@@ -274,26 +211,11 @@
 	</div>
 </DeleteConfirmDialog>
 
-{#if dragged && x && y}
-	<DragGhost {x} {y}>
-		<div
-			style="--bgc:rgb(0 0 0 / 0.8); backdrop-filter:blur(40px); --px:0.5rem; --py:0.2rem; --radius:0.5rem; --w:fit-content; --maxw:10rem"
-		>
-			<div style="--d:flex; --ai:center; --g:0.2rem">
-				<Icon name="document" className=" size-[18px]" strokeWidth="2" />
-				<div style="--size:0.6rem; --c:#fff; --line-clamp:1">
-					{title}
-				</div>
-			</div>
-		</div>
-	</DragGhost>
-{/if}
-
 <div
-	bind:this={itemElement}
-	style="--w:100%; --pos:relative"
+	style="--w:100%; --pos:relative; --op:{$held?.type === 'chat' && $held.id === id ? 0.4 : 1}"
 	class="{className} group"
 	draggable={draggable && !confirmEdit}
+	on:dragstart={(e) => pickUp(e, { type: 'chat', id, title, from: folderId }, chat)}
 >
 	{#if confirmEdit}
 		<div

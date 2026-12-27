@@ -31,7 +31,7 @@
 	import { quintOut } from 'svelte/easing';
 	import { onMount, getContext, tick, onDestroy } from 'svelte';
 
-	const i18n = getContext('i18n');
+	const i18n: any = getContext('i18n');
 
 	import {
 		getChatList,
@@ -68,6 +68,7 @@
 	import SpaceItem from './Sidebar/SpaceItem.svelte';
 	import SearchModal from './SearchModal.svelte';
 	import FolderModal from './Sidebar/Folders/FolderModal.svelte';
+	import { held, MARK, offer, over, PLACE, watchDragging } from '$lib/utils/dragging';
 
 	const BREAKPOINT = 768;
 
@@ -78,7 +79,6 @@
 	let selectedChatId = null;
 	let showPinnedChat = true;
 	let showFolders = true;
-	let pinnedDraggedOver = false;
 
 	let showCreateSpace = false;
 	let showSharedWithMe = false;
@@ -519,6 +519,8 @@
 		dropZone?.addEventListener('dragleave', onDragLeave);
 	});
 
+	onMount(watchDragging);
+
 	onDestroy(() => {
 		window.removeEventListener('keydown', onKeyDown);
 		window.removeEventListener('keyup', onKeyUp);
@@ -846,8 +848,10 @@
 			{/if}
 
 			<Folder
+				id="chats"
 				className="px-2 mt-0.5"
 				name={$i18n.t('Chats')}
+				markWhole={!$held || ($held.type === 'folder' && $held.from !== null)}
 				onAdd={() => {
 					showCreateFolderModal = true;
 				}}
@@ -1043,12 +1047,7 @@
 					<div
 						transition:slide={{ duration: 200, easing: quintOut }}
 						style="--d:flex; --fd:column; --g:0.2rem; --radius:0.6rem; --pos:relative"
-						on:dragover|preventDefault|stopPropagation={() => {
-							pinnedDraggedOver = true;
-						}}
-						on:dragleave|preventDefault|stopPropagation={() => {
-							pinnedDraggedOver = false;
-						}}
+						on:dragover={(e) => offer(e, 'pinned', $held?.type !== 'folder')}
 						on:drop|preventDefault|stopPropagation={async (e) => {
 							if (e.dataTransfer?.items && e.dataTransfer.items.length > 0) {
 								for (const item of Array.from(e.dataTransfer.items)) {
@@ -1107,13 +1106,11 @@
 									}
 								}
 							}
-							pinnedDraggedOver = false;
 						}}
 					>
-						{#if pinnedDraggedOver}
+						{#if $over === 'pinned'}
 							<div
-								style="--pos:absolute; --top:0; --left:0; --w:100%; --h:100%; --bgc:rgb(236 236 236 / 0.5); --dark-bgc:rgb(78 78 78 / 0.2); --z:50; --pe:none; touch-action:none"
-								class="rounded-xs"
+								style="--pos:absolute; --top:0; --left:0; --w:100%; --h:100%; --z:50; --pe:none; {MARK}"
 							></div>
 						{/if}
 						<div
@@ -1125,6 +1122,7 @@
 									className=""
 									id={chat.id}
 									title={chat.title}
+									folderId={chat.folder_id}
 									{shiftKey}
 									selected={selectedChatId === chat.id}
 									on:select={() => {
@@ -1172,7 +1170,8 @@
 					</div>
 				{/if}
 
-				{#if showFolders && Object.keys(folders).length > 0}
+				<!-- Something held needs its places: a folded list opens until it is dropped. -->
+				{#if (showFolders || $held) && Object.keys(folders).length > 0}
 					<div style="--pl:0.6rem; --pt:0.4rem; --pb:0.2rem; --size:0.6rem; --c:var(--color-gray-400); --dark-c:var(--color-gray-500); --weight:500; --tt:uppercase; --ls:0.03em">{$i18n.t('Folders')}</div>
 					<Folders
 						{folders}
@@ -1192,6 +1191,19 @@
 							initChatList();
 						}}
 					/>
+				{/if}
+
+				{#if $held?.type === 'chat' && $held.from}
+					<div
+						data-cy="take-out"
+						data-drop={$over === 'chats' ? 'over' : 'place'}
+						style="--pos:sticky; --top:0; --z:20; --my:0.4rem; --mx:0.4rem; --p:0.5rem; --ta:center; --size:0.7rem; --weight:500; --c:var(--color-gray-700); --bgc:var(--color-gray-50); {$over ===
+						'chats'
+							? MARK
+							: PLACE}"
+					>
+						{$i18n.t('Take out of folder')}
+					</div>
 				{/if}
 
 				{#if !allDateGroupsCollapsed}
@@ -1256,6 +1268,7 @@
 												className=""
 												id={chat.id}
 												title={chat.title}
+												folderId={chat.folder_id}
 												folderName={folders[chat.folder_id]?.name}
 												{shiftKey}
 												selected={selectedChatId === chat.id}
