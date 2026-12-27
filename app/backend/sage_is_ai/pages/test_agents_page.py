@@ -390,6 +390,14 @@ class Share(PageCase):
         Models.insert_new_model(ModelForm(id="équipe/aide \"1\"", base_model_id="base-model", name="Aide", params={}, meta={}), self.admin.id)
         self.file("équipe/aide \"1\"")
 
+    def test_any_name_makes_an_export(self):
+        """A name in another script answered 500: a header holds Latin letters only."""
+        ident = '先生 "1"'
+        Models.insert_new_model(ModelForm(id=ident, base_model_id="base-model", name="Tutor", params={}, meta={}), self.admin.id)
+        reply = self.client.get(f"{BASE}/export/{ident}")
+        self.assertEqual((reply.status_code, reply.json()[0]["id"]), (200, ident))
+        self.assertIn("%E5%85%88%E7%94%9F%20%221%22-export.json", reply.headers["content-disposition"])
+
 
 class Delete(PageCase):
     def test_delete_asks_first_and_offers_the_safe_way_out(self):
@@ -405,7 +413,8 @@ class Delete(PageCase):
         target = re.search(r'popovertarget="([^"]+)"', opener).group(1)
         self.assertRegex(html, rf'<div popover id="{target}"')
         self.assertEqual(html.count(f"{BASE}/delete/"), 1)
-        self.assertEqual(self.rows(self.press("delete", ident)), [])
+        html = self.press("delete", ident)
+        self.assertEqual((self.rows(html), self.said(html)), ([], "Deleted Helper & Co"))
 
 
 class Views(PageCase):
@@ -421,6 +430,7 @@ class Views(PageCase):
         html = self.press("archive", self.many[0], tag="writing", view="all")
         self.assertEqual(self.counts(html), {"favorites": 1, "all": 30, "archived": 2})
         self.assertIn("29 agents", html)
+        self.assertIn(">1 agent<", self.page(view="favorites"))
 
     def test_export_all_counts_what_it_exports(self):
         html = self.page(view="favorites")

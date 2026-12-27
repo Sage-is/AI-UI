@@ -576,7 +576,9 @@ async def render_agents(
         community_label=_("Discover your next agent"),
         share_label=_("Share"),
         share_file_label=_("Download the file"),
-        heading_count=_("{{count}} agents", {"count": len(rows)}),
+        heading_count=_("1 agent")
+        if len(rows) == 1
+        else _("{{count}} agents", {"count": len(rows)}),
         search_label=_("Search agents"),
         search_action=_("Search"),
         clear_label=_("Clear"),
@@ -848,8 +850,9 @@ async def run_action(
         return _(said, {"name": agent.name})
 
     async def _delete():
+        agent = await _find(user, agent_id)
         await delete_model_by_id(request=request, id=agent_id, user=user)
-        return _("Deleted {{name}}", {"name": agent_id})
+        return _("Deleted {{name}}", {"name": agent.name})
 
     async def _form():
         model = await _find(user, agent_id)

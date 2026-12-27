@@ -27,7 +27,12 @@
 			getUserSettings('').catch(() => null),
 			loadModels().catch(() => null)
 		]);
-		if (mine?.ui) settings.set(mine.ui);
+		if (mine?.ui) {
+			settings.set(mine.ui);
+			const tabs = new BroadcastChannel('user-settings'); // the other tabs' copies too
+			tabs.postMessage(mine.ui);
+			tabs.close();
+		}
 		if (list) models.set(list);
 	};
 </script>

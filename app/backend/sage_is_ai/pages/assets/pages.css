@@ -56,6 +56,12 @@
   display: none !important;
 }
 
+/* The kit gives this button the whole width of its box, so the name of the file a
+   person chose was pushed out of sight. */
+[data-swap] input::file-selector-button {
+  width: auto;
+}
+
 .page-muted {
   color: var(--muted);
   font-size: 0.8rem;
