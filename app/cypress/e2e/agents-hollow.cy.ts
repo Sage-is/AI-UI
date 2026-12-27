@@ -119,6 +119,24 @@ describe('the hollowed /workshop/models hosts the Agents page', () => {
 		cy.intercept('GET', '**/api/v1/users/user/settings').as('settings');
 		row().find('[data-cy="agents-star"] button').click();
 		cy.wait('@settings').its('response.body.ui.pinnedModels').should('include', ID);
+		row().find('[data-cy="agents-star"] button').should('have.attr', 'aria-pressed', 'true').click();
+		cy.wait('@settings').its('response.body.ui.pinnedModels').should('not.include', ID);
+	});
+
+	it('a star reaches a second open tab, and one from there arrives here', () => {
+		// The app saves its settings whole, so a tab that missed a star undid it.
+		// This channel stands in for the other tab.
+		cy.window().then((win) => {
+			const other = new BroadcastChannel('user-settings');
+			const heard: string[][] = [];
+			other.onmessage = (e) => heard.push(e.data.pinnedModels);
+			row().find('[data-cy="agents-star"] button').click();
+			cy.wrap(heard).should((h) => expect(h.at(-1)).to.include(ID));
+			cy.get('#sidebar').should('contain', 'Cypress Hollow');
+			cy.then(() => other.postMessage({ version: win.localStorage.version, pinnedModels: [] }));
+			cy.get('#sidebar').should('not.contain', 'Cypress Hollow');
+			cy.then(() => other.close());
+		});
 	});
 
 	it('a link shows the new place from its top', () => {

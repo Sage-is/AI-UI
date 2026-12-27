@@ -114,6 +114,10 @@
 				settings.set(localStorageSettings);
 			}
 
+			// Another tab changed them (a star on the Agents page). This tab saves its
+			// copy whole, so with an old one its next save would undo that change.
+			new BroadcastChannel('user-settings').onmessage = ({ data }) => settings.set(data);
+
 			// One wave, not a ladder. These four depend on $settings (above) but not on
 			// each other, so awaiting them in sequence cost four serial round-trips of
 			// boot time for nothing.
