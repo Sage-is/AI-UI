@@ -11,7 +11,7 @@ type OpenAIConfig = {
 async function api(url: string, token: string, method = 'GET', body?: any, context = '') {
 	try {
 		console.log(`[OPENAI] ${context}: Calling ${method} ${url}`);
-		
+
 		const res = await fetch(url, {
 			method,
 			headers: {
@@ -21,13 +21,13 @@ async function api(url: string, token: string, method = 'GET', body?: any, conte
 			},
 			...(body && { body: JSON.stringify(body) })
 		});
-		
+
 		console.log(`[OPENAI] ${context}: Response status ${res.status} ${res.statusText}`);
-		
+
 		if (!res.ok) {
 			const responseText = await res.text();
 			console.error(`[OPENAI] ${context}: Error response body:`, responseText);
-			
+
 			try {
 				const errorJson = JSON.parse(responseText);
 				throw errorJson;
@@ -36,10 +36,10 @@ async function api(url: string, token: string, method = 'GET', body?: any, conte
 				throw new Error(`Server returned HTML instead of JSON for ${context}. Status: ${res.status}. Response starts with: ${responseText.substring(0, 100)}...`);
 			}
 		}
-		
+
 		const responseText = await res.text();
 		console.log(`[OPENAI] ${context}: Response body:`, responseText.substring(0, 200) + (responseText.length > 200 ? '...' : ''));
-		
+
 		try {
 			return JSON.parse(responseText);
 		} catch (parseError) {
@@ -88,7 +88,7 @@ export const getOpenAIModelsDirect = async (url: string, key: string) => {
 				...(key && { authorization: `Bearer ${key}` })
 			}
 		});
-		
+
 		if (!res.ok) throw await res.json();
 		return res.json();
 	} catch (err: any) {
@@ -110,7 +110,7 @@ export const getOpenAIModels = async (token: string, urlIdx?: number) => {
 				}
 			}
 		);
-		
+
 		if (!res.ok) throw await res.json();
 		return res.json();
 	} catch (err: any) {
@@ -139,7 +139,7 @@ export const verifyOpenAIConnection = async (
 					'Content-Type': 'application/json'
 				}
 			});
-			
+
 			if (!res.ok) throw await res.json();
 			return res.json();
 		} else {
@@ -152,13 +152,15 @@ export const verifyOpenAIConnection = async (
 				},
 				body: JSON.stringify({ url, key, config })
 			});
-			
+
 			if (!res.ok) throw await res.json();
 			return res.json();
 		}
 	} catch (err: any) {
 		console.error(`[OPENAI] verifyOpenAIConnection(${direct ? 'direct' : 'proxy'}):`, err);
-		throw `OpenAI: ${err?.error?.message ?? 'Network Problem'}`;
+		// A plain refusal from AI-UI itself, such as a header that can't be set
+		const detail = typeof err?.detail === 'string' ? err.detail : null;
+		throw `OpenAI: ${detail ?? err?.error?.message ?? 'Network Problem'}`;
 	}
 };
 
@@ -178,7 +180,7 @@ export const chatCompletion = async (
 			},
 			body: JSON.stringify(body)
 		});
-		
+
 		return [res, controller];
 	} catch (err: any) {
 		console.error(`[OPENAI] chatCompletion:`, err);
@@ -200,7 +202,7 @@ export const generateOpenAIChatCompletion = async (
 			},
 			body: JSON.stringify(body)
 		});
-		
+
 		if (!res.ok) throw await res.json();
 		return res.json();
 	} catch (err: any) {
@@ -228,7 +230,7 @@ export const synthesizeOpenAISpeech = async (
 				voice: speaker
 			})
 		});
-		
+
 		return res;
 	} catch (err: any) {
 		console.error(`[OPENAI] synthesizeOpenAISpeech(${model}, ${speaker}):`, err);

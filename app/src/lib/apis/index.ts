@@ -832,7 +832,8 @@ export const generateMoACompletion = async (
 	token: string = '',
 	model: string,
 	prompt: string,
-	responses: string[]
+	responses: string[],
+	chat_id?: string
 ) => {
 	const controller = new AbortController();
 
@@ -845,7 +846,7 @@ export const generateMoACompletion = async (
 				'Content-Type': 'application/json',
 				Authorization: `Bearer ${token}`
 			},
-			body: JSON.stringify({ model, prompt, responses, stream: true })
+			body: JSON.stringify({ model, prompt, responses, chat_id, stream: true })
 		});
 
 		return [res, controller];
