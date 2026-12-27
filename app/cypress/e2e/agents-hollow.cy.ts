@@ -125,7 +125,11 @@ describe('the hollowed /workshop/models hosts the Agents page', () => {
 
 	it('a star reaches a second open tab, and one from there arrives here', () => {
 		// The app saves its settings whole, so a tab that missed a star undid it.
-		// This channel stands in for the other tab.
+		// This channel stands in for the other tab. The sidebar names only agents the box
+		// can run, and a fresh box has no provider, so the list is given here.
+		cy.intercept('GET', '**/api/models*', {
+			data: [{ id: ID, name: 'Cypress Hollow', object: 'model', info: { meta: {} } }]
+		});
 		cy.window().then((win) => {
 			const other = new BroadcastChannel('user-settings');
 			const heard: string[][] = [];
@@ -142,8 +146,10 @@ describe('the hollowed /workshop/models hosts the Agents page', () => {
 	it('a link shows the new place from its top', () => {
 		// From the end of a list the new one was on screen above, out of sight.
 		cy.viewport(1100, 320);
-		cy.get('#workshop-container').scrollTo('bottom');
-		cy.get('#workshop-container').invoke('scrollTop').should('be.gt', 100);
+		cy.get('#workshop-container').should(([box]) => {
+			box.scrollTop = box.scrollHeight; // again until the resized page is laid out
+			expect(box.scrollTop).to.be.gt(100);
+		});
 		cy.get(`${HOST} [data-cy="agents-view"][data-view="archived"]`).click();
 		cy.location('search').should('contain', 'view=archived');
 		cy.get('#workshop-container').invoke('scrollTop').should('be.lt', 30);
