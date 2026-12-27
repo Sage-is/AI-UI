@@ -15,6 +15,7 @@ import re
 import secrets
 import time
 from html import escape
+from pathlib import Path
 from urllib.parse import urlsplit
 from collections import defaultdict, deque
 from urllib.parse import urlparse
@@ -109,6 +110,24 @@ def matches(secret: str, stored_digest: str) -> bool:
 def sign(secret: str, raw: bytes) -> str:
     """The `X-Sage-Signature` value for a sink event: HMAC-SHA256 over the raw body."""
     return "sha256=" + hmac.new(secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+
+
+# ---- the loader's versions ----
+
+
+def loader_name(raw: bytes) -> str:
+    """A loader's version: its SHA-384, cut short, for the address."""
+    return hashlib.sha384(raw).hexdigest()[:16]
+
+
+def loaders(folder: Path) -> dict[str, bytes]:
+    """Today's loader and every released one (kept in `released/`), by version.
+
+    The version is counted from the bytes, never read from a file's name, so an
+    address can only ever answer with the bytes its snippet's integrity value names.
+    """
+    files = [folder / "loader.js", *(folder / "released").glob("*.js")]
+    return {loader_name(raw): raw for raw in (file.read_bytes() for file in files)}
 
 
 # ---- origins and the frame ----

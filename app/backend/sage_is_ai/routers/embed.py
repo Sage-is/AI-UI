@@ -29,7 +29,7 @@ import urllib.request
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials
 
 from sage_is_ai.env import (
@@ -645,18 +645,19 @@ async def domain_proof():
 def loader_version() -> tuple[str, str]:
     """The loader's version (its SHA-384, cut short, for the name) and its SRI value."""
     raw = (ASSETS_DIR / "embed" / "loader.js").read_bytes()
-    digest = hashlib.sha384(raw)
-    return digest.hexdigest()[:16], "sha384-" + base64.b64encode(digest.digest()).decode()
+    return embed.loader_name(raw), "sha384-" + base64.b64encode(hashlib.sha384(raw).digest()).decode()
 
 
 @router.get("/embed/v1/loader-{version}.js")
 async def loader_pinned(version: str, _on: None = Depends(_enabled)):
     """The loader under a name that changes with its bytes, for other people's sites:
-    cached for good, and readable cross-origin so the page's integrity check can run."""
-    if version != loader_version()[0]:
+    cached for good, and readable cross-origin so the page's integrity check can run.
+    A snippet from an earlier release keeps the loader it names (embed/released/)."""
+    raw = embed.loaders(ASSETS_DIR / "embed").get(version)
+    if raw is None:
         raise HTTPException(status_code=404, detail="No loader by that version")
-    return FileResponse(
-        ASSETS_DIR / "embed" / "loader.js",
+    return Response(
+        raw,
         media_type="text/javascript",
         headers={"Cache-Control": "public, max-age=31536000, immutable", "Cross-Origin-Resource-Policy": "cross-origin",
                  "Access-Control-Allow-Origin": "*"},
