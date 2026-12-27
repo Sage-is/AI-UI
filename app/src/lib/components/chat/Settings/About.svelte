@@ -174,39 +174,12 @@
 				<span style="--tt:capitalize">{$config?.license_metadata?.type}</span> license purchased by
 				<span style="--tt:capitalize">{$config?.license_metadata?.organization_name}</span>
 			</div>
-		{:else}
-			<div style="--d:flex; --g:0.2rem">
-								<a href="https://x.com/Sage_Is_AI" target="_blank">
-									<img
-										alt="X (formerly Twitter) Follow"
-										src="https://img.shields.io/badge/X-Follow-black.svg?style=for-the-badge&logoColor=white"
-									/>
-								</a>
-
-								<a href="http://linkedin.com/company/sage-is-ai" target="_blank">
-									<a href="http://linkedin.com/company/sage-is-ai" target="_blank">
-										<img
-											alt="LinkedIn Follow"
-											src="https://img.shields.io/badge/LinkedIn-Follow-blue.svg?style=for-the-badge&logo=linkedin&logoColor=white"
-										/>
-									</a>
-								</a>
-
-								<a href="https://bsky.app/profile/sage-is-ai.bsky.social" target="_blank">
-									<img
-										alt="Bluesky Follow"
-										src="https://img.shields.io/badge/bluesky-%230A7AFF.svg?style=for-the-badge&logo=bluesky&logoColor=white&label=Follow"
-									/>
-								</a>
-
-								<a href="https://github.com/Sage-is/AI-UI" target="_blank">
-									<img
-										alt="Github Repo"
-										src="https://img.shields.io/badge/github-%23121011.svg?style=for-the-badge&logo=github&logoColor=white&label=Star us on"
-									/>
-								</a>
-							</div>
 		{/if}
+
+		<!-- The licence asks for a way to the source. -->
+		<a href="https://github.com/Sage-is/AI-UI" target="_blank" style="--c:inherit; --td:underline; --size:0.6rem"
+			>{$i18n.t('Source code')}</a
+		>
 
 		<div>
 			<pre
@@ -216,7 +189,7 @@
 					--radius: 0.5rem;
 					--m:1rem auto;
 					--p: 2rem;">
-			Copyright (c) 2023-2025 <a href="https://sage.is" target="_blank" style="--td:underline"
+			Copyright (c) 2023-2025 <a href="https://sage.is" target="_blank" style="--c:inherit; --td:underline"
 								>The Sage.is</a> Team
 					and Open Source Contributors.
 			All rights reserved and published under the
@@ -885,18 +858,7 @@ For more information on this, and how to apply and follow the GNU AGPL, see &lt;
 		</div>
 
 		<div style="--mt:0.5rem; --size:0.6rem; --c:var(--color-gray-400); --dark-c:var(--color-gray-500)">
-			Sage AI is {$i18n.t('Created by')}
-			<a
-				style="--c:var(--color-gray-500); --dark-c:var(--color-gray-300); --weight:500"
-				href="https://sage.is"
-				target="_blank">The Sage.Is team</a
-			>
-			part of
-			<a
-				style="--c:var(--color-gray-500); --dark-c:var(--color-gray-300); --weight:500"
-				href="https://startr.cloud"
-				target="_blank">Startr LLC</a
-			> with the help of:
+			{$i18n.t('Built with the help of:')}
 		</div>
 
 		<div style="--mt:0.5rem; --size:0.6rem; --c:var(--color-gray-400); --dark-c:var(--color-gray-500)">

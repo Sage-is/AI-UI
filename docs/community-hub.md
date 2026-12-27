@@ -62,7 +62,7 @@ Real code, and none opens community.sage.is.
 ### No-build (Jinja) pages
 
 - Jinja agents and prompts pages show Share and community links only when the flag is on `app/backend/sage_is_ai/pages/templates/agents.html:155-156, 206-209`; `app/backend/sage_is_ai/pages/templates/prompts.html:108-109, 161-164`; routes `app/backend/sage_is_ai/pages/router.py:524, 626`.
-- Their Share links send no data. Agents Share opens the community home page, and prompts Share opens a bare /prompts/create `app/backend/sage_is_ai/pages/agents_panel.py:336`; `app/backend/sage_is_ai/pages/prompts_panel.py:261-262`.
+- Their Share links send no data. Agents Share opens the community home page, and prompts Share opens a bare /prompts/create `app/backend/sage_is_ai/pages/agents_panel.py:336`; `app/backend/sage_is_ai/pages/prompts_panel.py:261-262`. Since 3.6.0 agents Share no longer leads to the hub: it asks first, then offers a link for people on the box and a file (`share_agent`).
 
 ### Install side
 

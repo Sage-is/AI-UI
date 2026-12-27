@@ -183,17 +183,6 @@
 			<button
 				style={helpItemStyle}
 				on:click={() => {
-					window.open('https://docs.sage.is', '_blank');
-					close();
-				}}
-			>
-				<Icon name="question-mark-circle" strokeWidth="2" className="size-5" />
-				<div style="--d:flex; --ai:center">{$i18n.t('Documentation')}</div>
-			</button>
-
-			<button
-				style={helpItemStyle}
-				on:click={() => {
 					window.open('https://github.com/Sage-is/AI-UI/tags', '_blank');
 					close();
 				}}

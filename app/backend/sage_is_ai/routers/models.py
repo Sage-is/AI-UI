@@ -1,13 +1,15 @@
 import logging
-from typing import Optional
+from typing import Callable, Iterable, Optional
 
 from sage_is_ai.env import SRC_LOG_LEVELS
 from sage_is_ai.models.models import (
     ModelForm,
+    ModelMeta,
     ModelModel,
     ModelResponse,
     ModelUserResponse,
     Models,
+    tag_names,
 )
 from sage_is_ai.constants import ERROR_MESSAGES
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -40,6 +42,16 @@ async def _reindex(request: Request, user) -> None:
         log.warning(
             f"model index refresh failed after a write: {type(e).__name__}: {e}"
         )
+
+
+def _keep_team_favorite(form_data: ModelForm, user, stored=None) -> None:
+    """Only an admin chooses a team favorite. Anyone else's save goes through with
+    the flag as it stands, so the editor and an import can neither set nor lose it."""
+    if user.role == "admin":
+        return
+    meta = form_data.meta.model_dump()
+    meta["team_favorite"] = bool(stored and getattr(stored.meta, "team_favorite", False))
+    form_data.meta = ModelMeta(**meta)
 
 
 ###########################
@@ -101,6 +113,7 @@ async def create_new_model(
         )
 
     else:
+        _keep_team_favorite(form_data, user)
         model = Models.insert_new_model(form_data, user.id)
         if model:
             await _reindex(request, user)
@@ -178,13 +191,8 @@ async def toggle_model_by_id(
 ############################
 
 
-@router.post("/model/update", response_model=Optional[ModelModel])
-async def update_model_by_id(
-    request: Request,
-    id: str,
-    form_data: ModelForm,
-    user=Depends(get_verified_user),
-):
+def _save(id: str, form_data: ModelForm, user) -> ModelModel:
+    """One checked save, without the index. Whoever calls it ends with `_reindex`."""
     model = Models.get_model_by_id(id)
 
     if not model:
@@ -203,9 +211,53 @@ async def update_model_by_id(
             detail=ERROR_MESSAGES.ACCESS_PROHIBITED,
         )
 
-    model = Models.update_model_by_id(id, form_data)
+    _keep_team_favorite(form_data, user, stored=model)
+    return Models.update_model_by_id(id, form_data)
+
+
+@router.post("/model/update", response_model=Optional[ModelModel])
+async def update_model_by_id(
+    request: Request,
+    id: str,
+    form_data: ModelForm,
+    user=Depends(get_verified_user),
+):
+    model = _save(id, form_data, user)
     await _reindex(request, user)
     return model
+
+
+async def update_tags(
+    request: Request, user, ids: Iterable[str], change: Callable[[str, list], list]
+) -> dict[str, tuple[list, list]]:
+    """Give several agents new tags and rebuild the index once.
+
+    `change(id, names)` answers with the names an agent should have. It is asked
+    about the agent as it is stored now, with nothing awaited before the save, so
+    an edit made meanwhile is never written over. An agent that is gone, that this
+    person may not edit, or that does not change is left out of the answer, which
+    holds the names before and after for each one saved."""
+    changed = {}
+    for id in ids:
+        model = Models.get_model_by_id(id)
+        if not model:
+            continue
+        before = tag_names(model)
+        after = change(id, before)
+        if after == before:
+            continue
+        model.meta = ModelMeta(
+            **{**model.meta.model_dump(), "tags": [{"name": name} for name in after]}
+        )
+        try:
+            saved = _save(id, ModelForm(**model.model_dump()), user)
+        except HTTPException:
+            continue
+        if saved:
+            changed[id] = (before, after)
+    if changed:
+        await _reindex(request, user)
+    return changed
 
 
 ############################

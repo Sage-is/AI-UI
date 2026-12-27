@@ -110,17 +110,10 @@
 							)}
 						</div>
 						{#if models[selectedModelIdx]?.info?.meta?.user}
+							{@const author = models[selectedModelIdx].info.meta.user}
 							<div style="--mt:0.125rem; --size:0.8rem; --weight:400; --c:var(--color-gray-400); --dark-c:var(--color-gray-500)">
 								By
-								{#if models[selectedModelIdx]?.info?.meta?.user.community}
-									<a href="https://sage.is/m/{models[selectedModelIdx]?.info?.meta?.user.username}"
-										>{models[selectedModelIdx]?.info?.meta?.user.name
-											? models[selectedModelIdx]?.info?.meta?.user.name
-											: `@${models[selectedModelIdx]?.info?.meta?.user.username}`}</a
-									>
-								{:else}
-									{models[selectedModelIdx]?.info?.meta?.user.name}
-								{/if}
+								{author.name || (author.username ? `@${author.username}` : '')}
 							</div>
 						{/if}
 					{:else}

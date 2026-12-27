@@ -1947,7 +1947,8 @@
 				localStorage.token,
 				message.model,
 				history.messages[message.parentId].content,
-				responses
+				responses,
+				_chatId
 			);
 
 			if (res && res.ok && res.body) {
@@ -2006,8 +2007,8 @@
 
 			await tick();
 
-			await chats.set(await getChatList(localStorage.token, $currentChatPage));
 			currentChatPage.set(1);
+			await chats.set(await getChatList(localStorage.token, $currentChatPage));
 
 			selectedFolder.set(null);
 		} else {

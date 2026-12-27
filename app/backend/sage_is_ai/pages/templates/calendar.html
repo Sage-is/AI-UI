@@ -19,8 +19,6 @@
   <a data-cy="calendar-settings-unset" href="{{ settings_url }}">{{ settings_label }}</a></p>
 {% endif %}
 
-<div{% if example %} style="--op:.55"{% endif %}>
-
 <nav data-cy="calendar-nav" style="--d:flex; --ai:center; --g:.5rem; --m:0 0 .8rem">
   <a class="btn" data-cy="calendar-prev" href="{{ prev_url }}">{{ prev_label }}</a>
   <strong data-cy="calendar-month" style="{{ ws.name_s }}">{{ month_label }}</strong>
@@ -28,6 +26,9 @@
   <a data-cy="calendar-today" href="{{ today_url }}" style="{{ ws.by_s }}; --ml:auto">{{ today_label }}</a>
   <a data-cy="calendar-settings" href="{{ settings_url }}" style="{{ ws.by_s }}">{{ settings_label }}</a>
 </nav>
+
+{# Only the sample days fade. The way to real ones, above, does not. #}
+<div{% if example %} style="--op:.55"{% endif %}>
 
 {# The month grid. Seven columns, Monday first, six rows so every month fits
    without the layout changing height between months. Days outside the month are

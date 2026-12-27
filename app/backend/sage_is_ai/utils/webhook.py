@@ -2,6 +2,7 @@ import json
 import logging
 
 import requests
+from fastapi.concurrency import run_in_threadpool
 from sage_is_ai.config import WEBUI_FAVICON_URL
 from sage_is_ai.env import SRC_LOG_LEVELS, VERSION
 
@@ -9,7 +10,12 @@ log = logging.getLogger(__name__)
 log.setLevel(SRC_LOG_LEVELS["WEBHOOK"])
 
 
-def post_webhook(name: str, url: str, message: str, event_data: dict) -> bool:
+async def post_webhook(name: str, url: str, message: str, event_data: dict) -> bool:
+    """In a thread: a person's or an admin's webhook may be slow, or never answer."""
+    return await run_in_threadpool(_post, name, url, message, event_data)
+
+
+def _post(name: str, url: str, message: str, event_data: dict) -> bool:
     try:
         log.debug(f"post_webhook: {url}, {message}, {event_data}")
         payload = {}
@@ -40,7 +46,7 @@ def post_webhook(name: str, url: str, message: str, event_data: dict) -> bool:
                     {
                         "activityTitle": message,
                         "activitySubtitle": f"{name} ({VERSION}) - {action}",
-                        "activityImage": WEBUI_FAVICON_URL,
+                        **({"activityImage": WEBUI_FAVICON_URL} if WEBUI_FAVICON_URL else {}),
                         "facts": facts,
                         "markdown": True,
                     }
@@ -51,7 +57,7 @@ def post_webhook(name: str, url: str, message: str, event_data: dict) -> bool:
             payload = {**event_data}
 
         log.debug(f"payload: {payload}")
-        r = requests.post(url, json=payload)
+        r = requests.post(url, json=payload, timeout=10)
         r.raise_for_status()
         log.debug(f"r.text: {r.text}")
         return True

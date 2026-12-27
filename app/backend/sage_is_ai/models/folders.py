@@ -60,6 +60,14 @@ class FolderForm(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+class FolderContents(BaseModel):
+    """What goes or stays when a folder is deleted, counted over every level."""
+
+    chats: int  # archived ones too
+    archived_chats: int
+    folders: int
+
+
 class FolderTable:
     def insert_new_folder(
         self, user_id: str, form_data: FolderForm, parent_id: Optional[str] = None
@@ -250,43 +258,43 @@ class FolderTable:
             log.error(f"update_folder: {e}")
             return
 
+    def _tree(self, db, id: str, user_id: str) -> list[str]:
+        """The folder and every folder inside it. Empty when it is not theirs."""
+        mine = db.query(Folder.id).filter(Folder.user_id == user_id)
+        tree = []
+        level = mine.filter(Folder.id == id).all()
+        while level:
+            tree += [row.id for row in level]
+            level = mine.filter(
+                Folder.parent_id.in_(tree), Folder.id.notin_(tree)
+            ).all()
+        return tree
+
+    def get_contents_by_id_and_user_id(self, id: str, user_id: str) -> FolderContents:
+        with get_db() as db:
+            tree = self._tree(db, id, user_id)
+            chats = Chats.in_folders(db, user_id, tree)
+            return FolderContents(
+                chats=chats.count(),
+                archived_chats=chats.filter_by(archived=True).count(),
+                folders=max(len(tree) - 1, 0),
+            )
+
     def delete_folder_by_id_and_user_id(
-        self, id: str, user_id: str, delete_chats=True
+        self, id: str, user_id: str, delete_chats: bool = False
     ) -> bool:
-        try:
-            with get_db() as db:
-                folder = db.query(Folder).filter_by(id=id, user_id=user_id).first()
-                if not folder:
-                    return False
-
-                if delete_chats:
-                    # Delete all chats in the folder
-                    Chats.delete_chats_by_user_id_and_folder_id(user_id, folder.id)
-
-                # Delete all children folders
-                def delete_children(folder):
-                    folder_children = self.get_folders_by_parent_id_and_user_id(
-                        folder.id, user_id
-                    )
-                    for folder_child in folder_children:
-                        if delete_chats:
-                            Chats.delete_chats_by_user_id_and_folder_id(
-                                user_id, folder_child.id
-                            )
-
-                        delete_children(folder_child)
-
-                        folder = db.query(Folder).filter_by(id=folder_child.id).first()
-                        db.delete(folder)
-                        db.commit()
-
-                delete_children(folder)
-                db.delete(folder)
-                db.commit()
-                return True
-        except Exception as e:
-            log.error(f"delete_folder: {e}")
-            return False
+        """The folder, every folder inside it, and their chats when asked: all of it
+        in one transaction, so an error leaves everything as it was. Kept chats lose
+        only their folder."""
+        with get_db() as db:
+            tree = self._tree(db, id, user_id)
+            if delete_chats:
+                Chats.delete_in_folders(db, user_id, tree)
+            else:
+                Chats.take_out_of_folders(db, user_id, tree)
+            deleted = db.query(Folder).filter(Folder.id.in_(tree)).delete()
+            db.commit()
+            return bool(deleted)
 
 
 Folders = FolderTable()

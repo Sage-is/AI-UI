@@ -6,7 +6,9 @@ Standard library only:
 
 import hashlib
 import hmac
+import subprocess
 import unittest
+from pathlib import Path
 
 from sage_is_ai.utils import embed
 from sage_is_ai.utils.embed import Refused
@@ -18,6 +20,37 @@ def refused(test, status, call, *args):
     with test.assertRaises(Refused) as caught:
         call(*args)
     test.assertEqual(caught.exception.status, status)
+
+
+class ReleasedLoaders(unittest.TestCase):
+    """A snippet on another website names the loader by its fingerprint, so every loader we
+    ever released must go on being served, byte for byte."""
+
+    FOLDER = Path(__file__).parents[1] / "pages" / "assets" / "embed"
+    IN_GIT = "app/backend/sage_is_ai/pages/assets/embed/loader.js"
+
+    def git(self, *args, stdin=b"") -> bytes:
+        return subprocess.run(["git", *args], cwd=self.FOLDER, input=stdin, capture_output=True, check=True).stdout
+
+    def test_every_loader_a_release_carried_is_kept(self):
+        if not any((up / ".git").exists() for up in self.FOLDER.parents):
+            self.skipTest("the image has no history; the checkout's own run (make cut_tests_host) looks")
+        tags = self.git("tag", "--list", "v*").decode().split()
+        found = self.git("cat-file", "--batch-check=%(objectname) %(objecttype)",
+                         stdin="".join(f"{tag}:{self.IN_GIT}\n" for tag in tags).encode()).decode().splitlines()
+        carried = {}  # each different loader, and the first release that had it
+        for tag, line in zip(tags, found, strict=True):
+            if line.endswith(" blob"):
+                carried.setdefault(line.split()[0], tag)
+        self.assertTrue(carried, "no release tag here carries a loader: run `git fetch --tags`")
+        served = embed.loaders(self.FOLDER)
+        for blob, tag in carried.items():
+            raw = self.git("cat-file", "blob", blob)
+            name = embed.loader_name(raw)
+            self.assertEqual(
+                served.get(name), raw,
+                f"websites still load the loader of {tag}, and it is not kept. From the repo's top folder:\n"
+                f"git cat-file blob {blob} > {self.IN_GIT.replace('loader.js', f'released/{name}.js')}")
 
 
 class Tokens(unittest.TestCase):
@@ -45,7 +78,10 @@ class Origins(unittest.TestCase):
     def test_only_a_bare_origin_counts(self):
         self.assertEqual(embed.origin("https://Site.Example/"), "https://site.example")
         self.assertEqual(embed.origin("http://localhost:8099"), "http://localhost:8099")
-        for bad in ("site.example", "https://site.example/page", "https://a@site.example", "ftp://x", "*", "", None):
+        self.assertEqual(embed.origin("http://[::1]:8099"), "http://[::1]:8099")
+        for bad in ("site.example", "https://site.example/page", "https://a@site.example", "ftp://x", "*", "", None,
+                    # Each of these would say more than one host in the frame's policy.
+                    "https://*", "https://*.example", "https://a.example frame-ancestors *", "https://a.example;x"):
             self.assertIsNone(embed.origin(bad), bad)
 
     def test_a_bad_origin_is_refused_not_dropped(self):

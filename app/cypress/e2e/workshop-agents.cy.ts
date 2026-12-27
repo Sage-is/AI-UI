@@ -1,13 +1,13 @@
 // eslint-disable-next-line @typescript-eslint/triple-slash-reference
 /// <reference path="../support/index.d.ts" />
-import { surfacePath } from '../support/surfaces';
 
-// The Agents surface — the guard-rail, written against the SvelteKit page
-// before any code moves, per docs/no-build-surface-convention.md.
+// The Agents page, at its own address. It was written against the SvelteKit page
+// before any code moved, per docs/no-build-surface-convention.md, and judged both
+// until 2026-12-25, when `/workshop/models` was hollowed and one implementation
+// was left. `agents-hollow.cy.ts` judges the host.
 //
-// This spec judges whichever implementation the run is pointed at, so it may
-// only assert what BOTH must do. Three consequences worth stating, because each
-// one is a place where a lazier spec would quietly stop checking something:
+// Three consequences of that origin worth stating, because each one is a place
+// where a lazier spec would quietly stop checking something:
 //
 // 1. Search is asserted after a COMMIT (`{enter}`), not per keystroke. The
 //    Svelte page filters on every input event against a client-side array; a
@@ -123,7 +123,7 @@ describe('Workshop: Agents', () => {
 
 	beforeEach(() => {
 		cy.loginAdmin();
-		cy.visit(surfacePath('agents'));
+		cy.visit('/pages/workshop/agents');
 		// The list is the surface. Waiting on it rather than on a fixed timeout
 		// keeps every later assertion honest about what it is measuring.
 		cy.get('[data-cy="agents-list"]', { timeout: 30000 }).should('exist');
@@ -149,15 +149,85 @@ describe('Workshop: Agents', () => {
 		cy.get('@total').then((total) => rows().should('have.length', total));
 	});
 
-	it('narrows the list to a tag, and All brings the rest back', () => {
-		// The tag row only renders when some agent carries a tag, which two of
-		// the seeded three do.
-		cy.get('[data-cy="agents-tag"]').contains('cy-one').click();
+	it('opens a folder made of a tag, and All brings the rest back', () => {
+		cy.get('[data-cy="agents-folder"][data-folder="cy-one"]').click();
 		row('cy-agent-alpha').should('exist');
 		row('cy-agent-beta').should('not.exist');
 
-		cy.get('[data-cy="agents-tag-all"]').click();
+		cy.get('[data-cy="agents-view"][data-view="all"]').click();
 		row('cy-agent-beta').should('exist');
+	});
+
+	it('keeps the folders behind one button on a phone', () => {
+		cy.viewport(390, 844);
+		cy.get('[data-cy="agents-folder"][data-folder="cy-one"]').should('not.be.visible');
+		cy.get('[data-cy="agents-folders-open"]').click();
+		cy.get('[data-cy="agents-folder"][data-folder="cy-one"]').should('be.visible').click();
+		row('cy-agent-alpha').should('exist');
+		row('cy-agent-beta').should('not.exist');
+	});
+
+	it('asks which folder in a modal, and Undo takes the label off', () => {
+		const tags = () =>
+			readAgent('cy-agent-gamma').then((a) => (a.meta.tags ?? []).map((t) => t.name));
+		const ask = () => {
+			row('cy-agent-gamma').find('[data-cy="agents-menu"]').click();
+			row('cy-agent-gamma').find('[data-cy="agents-menu-label"] button').click();
+			cy.get('[data-cy="agents-ask"][data-ask="label"]').should('be.visible');
+		};
+		ask();
+		// Raised to a real modal, so Escape and the focus trap are the browser's.
+		cy.get('dialog:modal').should('exist');
+		cy.get('[data-cy="agents-ask-cancel"]').click();
+		cy.get('[data-cy="agents-ask"]').should('not.be.visible');
+		row('cy-agent-gamma').find('[data-cy="agents-menu"]').should('have.focus');
+
+		ask();
+		cy.get('dialog:modal [data-cy="agents-ask-to"]').type('cy-one/deep{enter}');
+		cy.get('[data-cy="agents-folder"][data-folder="cy-one/deep"]').should('exist');
+		cy.then(() => tags().should('deep.equal', ['cy-one/deep']));
+		cy.get('[data-cy="agents-undo"] button').click();
+		cy.get('[data-cy="agents-folder"][data-folder="cy-one/deep"]').should('not.exist');
+		cy.then(() => tags().should('deep.equal', []));
+	});
+
+	it('moves the address with a renamed folder, for a reload and for Back', () => {
+		cy.get('[data-cy="agents-folder"][data-folder="cy-one"]').click();
+		cy.location('search').should('contain', 'tag=cy-one');
+		cy.get('[data-cy="agents-folder-rename"]').click();
+		cy.get('[data-cy="agents-ask-cancel"]').click();
+		cy.get('[data-cy="agents-folder-rename"]').should('have.focus').click();
+		cy.get('dialog:modal [data-cy="agents-ask-to"]').clear().type('cy-new/one{enter}');
+		cy.location('search').should('contain', 'tag=cy-new%2Fone');
+		cy.location('pathname').should('eq', '/pages/workshop/agents');
+		cy.reload();
+		row('cy-agent-alpha').should('exist');
+
+		// The last agent out of it: the reader lands in All, and Undo goes back.
+		row('cy-agent-alpha').find('[data-cy="agents-menu"]').click();
+		row('cy-agent-alpha').find('[data-cy="agents-menu-unlabel"] button').click();
+		cy.location('search').should('not.contain', 'tag=');
+		cy.get('[data-cy="agents-undo"] button').click();
+		cy.location('search').should('contain', 'tag=cy-new%2Fone');
+
+		// Back to its name, for the tests after this one.
+		cy.get('[data-cy="agents-folder-rename"]').click();
+		cy.get('dialog:modal [data-cy="agents-ask-to"]').clear().type('cy-one{enter}');
+		cy.location('search').should('contain', 'tag=cy-one');
+		cy.go('back');
+		cy.location('search').should('not.contain', 'tag=');
+		row('cy-agent-beta').should('exist');
+	});
+
+	it('asks before it deletes a folder, and the agent stays', () => {
+		cy.get('[data-cy="agents-folder"][data-folder="cy-two"]').click();
+		cy.get('[data-cy="agents-folder-delete"]').click();
+		cy.get('[data-cy="agents-ask-cancel"]').should('have.focus');
+		cy.get('[data-cy="agents-ask-confirm"]').click();
+		cy.get('[data-cy="agents-folder"][data-folder="cy-two"]').should('not.exist');
+		cy.get('[data-cy="agents-undo"] button').click();
+		row('cy-agent-beta').should('exist');
+		cy.then(() => readAgent('cy-agent-beta').its('meta.tags.0.name').should('eq', 'cy-two'));
 	});
 
 	it('links each row to its own editor', () => {
@@ -182,6 +252,7 @@ describe('Workshop: Agents', () => {
 		// server-rendered page would post a form — a `<button>` or a checkbox
 		// that submits. Both shapes are legitimate; naming one would make this
 		// spec a vote for an implementation it is supposed to be neutral about.
+		row('cy-agent-alpha').find('[data-cy="agents-menu"]').click();
 		row('cy-agent-alpha').find('[data-cy="agents-toggle"]').find('button, input').first().click();
 
 		// The rendered switch is not the assertion. A control that looks flipped
@@ -216,6 +287,39 @@ describe('Workshop: Agents', () => {
 		['hide', 'copy-link', 'clone', 'export', 'delete'].forEach((action) =>
 			cy.get(`[data-cy="agents-menu-${action}"]`).should('exist')
 		);
+	});
+
+	it('closes the row menu on Escape and on a press elsewhere', () => {
+		const menu = () => row('cy-agent-alpha').find('details');
+		row('cy-agent-alpha').find('[data-cy="agents-menu"]').click();
+		menu().should('have.attr', 'open');
+		cy.get('body').type('{esc}');
+		menu().should('not.have.attr', 'open');
+		row('cy-agent-alpha').find('[data-cy="agents-menu"]').should('have.focus').click();
+		menu().should('have.attr', 'open');
+		cy.get('[data-cy="page-heading"]').click();
+		menu().should('not.have.attr', 'open');
+	});
+
+	it('keeps the place of a reader on the keyboard after a star', () => {
+		const star = () => row('cy-agent-beta').find('[data-cy="agents-star"] button');
+		['true', 'false'].forEach((on) => {
+			star().focus();
+			cy.press(Cypress.Keyboard.Keys.SPACE); // a real key: `type` leaves no mark of one
+			star().should('have.attr', 'aria-pressed', on).and('have.focus');
+		});
+	});
+
+	it('asks before it deletes, and Cancel keeps the agent', () => {
+		row('cy-agent-gamma').find('[data-cy="agents-menu"]').click();
+		row('cy-agent-gamma').find('[data-cy="agents-menu-delete"]').click();
+		row('cy-agent-gamma')
+			.find('[data-cy="agents-delete-ask"]')
+			.should('be.visible')
+			.and('contain', 'Cypress Gamma');
+		row('cy-agent-gamma').find('[data-cy="agents-delete-cancel"]').should('have.focus').click();
+		row('cy-agent-gamma').find('[data-cy="agents-delete-ask"]').should('not.be.visible');
+		cy.then(() => readAgent('cy-agent-gamma').its('id').should('eq', 'cy-agent-gamma'));
 	});
 
 	it('offers import and export to an admin', () => {

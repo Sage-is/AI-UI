@@ -416,32 +416,6 @@
 			</div>
 		</details>
 
-		<!-- Sage.is Login — coming soon, greyed out and non-interactive -->
-		<div
-			style="--radius:0.75rem; --bc:var(--color-gray-200); --dark-bc:var(--color-gray-700); --bw:1px; --bs:solid; --p:0; --opacity:0.5; pointer-events:none"
-		>
-			<div
-				style="--d:flex; --ai:center; --jc:space-between; --p:0.8rem; --size:0.85rem; --weight:500"
-			>
-				<div style="--d:flex; --ai:center; --g:0.5rem">
-					<!-- Sage icon -->
-					<Icon name="oidc-fill-16" className="size-4" />
-					<span>{$i18n.t('Sage.is Login')}</span>
-					<span
-						style="--size:0.55rem; --c:var(--color-gray-500); --weight:600; --px:0.3rem; --py:0.1rem; --radius:0.25rem; --bgc:var(--color-gray-200); --dark-bgc:var(--color-gray-700); --dark-c:var(--color-gray-400)"
-						>{$i18n.t('Coming Soon')}</span
-					>
-				</div>
-			</div>
-			<div
-				style="--px:0.8rem; --pb:0.8rem; --size:0.7rem; --c:var(--color-gray-400); --dark-c:var(--color-gray-500); --lh:1.5"
-			>
-				{$i18n.t(
-					'Sign in with Google or GitHub through auth.sage.is. No OAuth app setup required.'
-				)}
-			</div>
-		</div>
-
 		<!-- OAuth merge and Signup controls — shown in both wizard and admin -->
 		{#if adminConfig}
 			<hr style="--bc:var(--color-gray-100); --dark-bc:var(--color-gray-850); --my:0.6rem" />

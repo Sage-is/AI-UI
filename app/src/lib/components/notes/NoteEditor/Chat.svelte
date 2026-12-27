@@ -425,7 +425,7 @@ Based on the user's instruction, update and enhance the existing notes or select
 									style="--bgc:transparent; --radius:0.5rem; --py:0.2rem; --px:0.5rem; --mx:-0.125rem; --size:0.8rem; --oe:none; --w:100%; --ta:right; --pr:1.2rem"
 									bind:value={selectedModelId}
 								>
-									{#each $models as model}
+									{#each $models.filter((model) => !model?.info?.meta?.hidden) as model}
 										<option value={model.id} style="--bgc:var(--color-gray-50); --dark-bgc:var(--color-gray-700)"
 											>{model.name}</option
 										>

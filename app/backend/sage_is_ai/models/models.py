@@ -1,6 +1,6 @@
 import logging
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 from sage_is_ai.internal.db import Base, JSONField, get_db
 from sage_is_ai.env import SRC_LOG_LEVELS
@@ -10,7 +10,7 @@ from sage_is_ai.models.users import Users, UserResponse
 
 from pydantic import BaseModel, ConfigDict
 
-from sqlalchemy import BigInteger, Column, Text, JSON, Boolean
+from sqlalchemy import BigInteger, Column, Text, JSON, Boolean, type_coerce
 
 
 from sage_is_ai.utils.access_control import has_access
@@ -130,6 +130,12 @@ class ModelResponse(ModelModel):
     pass
 
 
+def tag_names(model: ModelModel) -> list[str]:
+    """An agent's tags as they are stored. On the Agents page they are its folders."""
+    tags = getattr(model.meta, "tags", None) or []
+    return [str(t["name"]) for t in tags if isinstance(t, dict) and t.get("name")]
+
+
 class ModelForm(BaseModel):
     id: str
     base_model_id: Optional[str] = None
@@ -244,6 +250,48 @@ class ModelsTable:
         except Exception as e:
             log.exception(f"Failed to update the model by id {id}: {e}")
             return None
+
+    def change_base_model(
+        self, id: str, change: Callable[[ModelModel], Optional[dict]]
+    ) -> Optional[ModelModel]:
+        """Read, decide and save one agent in one go.
+
+        `change` is given the agent as it is stored now and answers with the new
+        `base_model_id`, `params` and `meta`, or with None to leave it. The save holds
+        only while those three still are what was read, so neither an edit made
+        meanwhile nor another worker's move is written over. Nothing else changes."""
+        raw_params, raw_meta = (type_coerce(c, Text) for c in (Model.params, Model.meta))
+        with get_db() as db:
+            read = (
+                db.query(Model, raw_params, raw_meta).filter(Model.id == id).first()
+            )
+            if read is None:
+                return None
+            row, params, meta = read
+            agent = ModelModel.model_validate(row)
+            new = change(agent)
+            if new is None:
+                return None
+            saved = (
+                db.query(Model)
+                .filter(
+                    Model.id == id,
+                    Model.base_model_id == agent.base_model_id,
+                    raw_params == params,
+                    raw_meta == meta,
+                )
+                .update(
+                    {
+                        "base_model_id": new["base_model_id"],
+                        "params": new["params"],
+                        "meta": new["meta"],
+                        "updated_at": int(time.time()),
+                    },
+                    synchronize_session=False,
+                )
+            )
+            db.commit()
+        return self.get_model_by_id(id) if saved else None
 
     def delete_model_by_id(self, id: str) -> bool:
         try:

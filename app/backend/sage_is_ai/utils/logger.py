@@ -125,6 +125,9 @@ def start_logger():
         level=GLOBAL_LOG_LEVEL,
         format=stdout_format,
         filter=lambda record: "auditable" not in record["extra"],
+        # Loguru prints the values in a traceback's lines by default: a failed call's
+        # headers, with the provider's key among them.
+        diagnose=False,
     )
 
     if AUDIT_LOG_LEVEL != "NONE":

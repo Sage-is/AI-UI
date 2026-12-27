@@ -27,6 +27,9 @@ SUFFIXES = {".svelte", ".ts", ".js", ".py", ".html"}
 POST_TO_ANY = re.compile(
     r"\b(?:tab|opener|window|parent)\.postMessage\([^;]*?,\s*['\"]\*['\"]\s*\)", re.S
 )
+# The embedded chat's first word to the page around it, whole. It says only that a chat
+# is here, before anybody knows who that page is; a listed one alone can answer.
+EMBED_HELLO = "window.parent.postMessage({ sage: 'chat', v: 1, type: 'hello' }, '*');"
 # The old literals: a share or browse path on sage.is, or a bare quoted sage.is in code.
 HUB_LITERAL = re.compile(
     r"https://(?:www\.)?sage\.is/(?:community|prompts/create|models/create|functions/create|chats/upload|leaderboard)"
@@ -57,7 +60,9 @@ class CommunitySharePaths(unittest.TestCase):
         self.assertEqual(self.offenders(lambda t: "webhook.site" in t), [])
 
     def test_no_window_posts_to_any_origin(self):
-        self.assertEqual(self.offenders(POST_TO_ANY.search), [])
+        self.assertEqual(
+            self.offenders(lambda t: POST_TO_ANY.search(t.replace(EMBED_HELLO, ""))), []
+        )
 
     def test_no_handler_hardcodes_a_hub_address(self):
         self.assertEqual(self.offenders(HUB_LITERAL.search), [])

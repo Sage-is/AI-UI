@@ -22,7 +22,7 @@ async function api(url: string, token: string, method = 'GET', body?: any, conte
 			},
 			...(body && { body: JSON.stringify(body) })
 		});
-		
+
 		if (!res.ok) throw await res.json();
 		return res.json();
 	} catch (err: any) {
@@ -52,5 +52,8 @@ export const updateFolderParentIdById = async (token: string, id: string, parent
 export const updateFolderItemsById = async (token: string, id: string, items: FolderItems) =>
 	api(`${WEBUI_API_BASE_URL}/folders/${id}/update/items`, token, 'POST', { items }, `updateFolderItemsById(${id})`);
 
-export const deleteFolderById = async (token: string, id: string) =>
-	api(`${WEBUI_API_BASE_URL}/folders/${id}`, token, 'DELETE', null, `deleteFolderById(${id})`);
+export const getFolderContents = async (token: string, id: string) =>
+	api(`${WEBUI_API_BASE_URL}/folders/${id}/contents`, token, 'GET', null, `getFolderContents(${id})`);
+
+export const deleteFolderById = async (token: string, id: string, chats: 'keep' | 'delete') =>
+	api(`${WEBUI_API_BASE_URL}/folders/${id}?chats=${chats}`, token, 'DELETE', null, `deleteFolderById(${id})`);

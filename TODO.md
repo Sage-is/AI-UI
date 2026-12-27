@@ -31,6 +31,47 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [x] [WE] `ai-ui start` runs the container with `--restart unless-stopped`; dev and try modes stay as they are. `make cli_tests` 85 OK, 7 new; ships in 3.4.1
   - [ ] Known gap: once `ai-ui stop` removes the container, its version is gone and the guard cannot see it
 
+- [ ] **The Agents page: archive, favorites and folders** #frontend (Alexander, 2026-12-21): ships in 3.6.0; `/workshop/models` hosts the server's `/pages/workshop/agents`
+  - [x] [WE] Archive for everyone, with Undo and Bring back; its chats and websites keep working
+  - [x] [WE] Favorites: a person's own stars (`pinnedModels`) and team favorites an admin sets, in one view
+  - [x] [WE] The privacy filter follows an agent's base model's connection
+  - [x] [WE] The old Svelte list removed; `agents-hollow.cy.ts` judges the host
+  - [x] [WE] Folders made of the agents' tags (`pages/agent_folders.py`): label, move, remove, rename, delete, each with Undo
+  - [x] [WE] Startr Swap 1.1 vendored: `swap:after` fires once the content is in
+  - [x] [WE] Agents whose model is gone (`utils/gone_models.py`): an hourly look, one replacement an admin names, moves after 24 hours of looks, Move now with Undo, Put back; 49 tests
+  - [ ] [WE] Known gap: on a connection with a chosen model list, a model that was retired before the first look still reads as offered
+  - [ ] [MANUALLY] After the release: name a replacement on each box, then press Move now for the agents whose model went away before
+  - [ ] [WE] Before the release: full suite, production build, Svelte type check, `models-direct-connections.cy.ts`
+  - [ ] [MANUALLY] Before the release: check on each box which connections have the filter switched off
+  - [ ] [WE] Upstream in Startr.Style: `input { display: block }` overrides `hidden`; `pages.css` carries the workaround
+  - [ ] [WE] Upstream in Startr Swap: Back after a reload changes the address and not the page; `pages/assets/place.js` carries the workaround
+- [ ] **A chat keeps its place in time** #frontend (Alexander, 2026-12-27): branch `feature/chat-timeline`, ships in 3.6.0
+  - [x] [WE] The dated list holds every chat, with its folder's name beside the title; pinned chats keep their own section
+  - [x] [WE] Only a conversation moves a chat's date (`talked` in `models/chats.py`); filing, pinning, archiving, renaming and tagging leave it; `routers/test_chat_timeline.py`
+  - [x] [WE] The list stays open as far as it was after a change, and all of it can be reached again after a message
+  - [x] [WE] Deleting a folder asks about its chats, counted on the server: keep them (also for a caller that does not say) or delete them; one transaction (`Folders.delete_folder_by_id_and_user_id`); `routers/test_folder_deletion.py`
+  - [x] [WE] Dragging shows what is held and where it lands (`src/lib/utils/dragging.ts`); a row can be picked up at once; `cypress/e2e/sidebar-folders.cy.ts`
+  - [ ] [WE] On a phone nobody can file a chat: rows do not drag there and a chat's menu has no "Move to folder"
+  - [ ] [WE] Translate the folder box's new words and "Take out of folder"; until then every language shows the English
+  - [ ] [MANUALLY] After the release, once on each box: `python3 -m sage_is_ai.utils.chat_dates` inside it, read the counts, then the same with `--apply`
+  - [ ] [WE] Known gap, from before this card: in the dark theme the sidebar stays light and the open chat's title is dark purple on navy
+- [ ] **Headers for every model connection, set by an admin** #security (Alexander, 2026-12-26): branch `feature/connection-headers`, ships in 3.6.0; rules in `docs/privacy.md`
+  - [x] [WE] Admin → Connections: a list of headers for each connection, a fixed text or `{conversation}`, and a secret mark; checked on save and again when sent
+  - [x] [WE] One function for every call (`utils/connection_headers.py`): OpenAI-style, Ollama and pipelines; `x-opencode-session` for opencode.ai and OpenRouter's two come from it
+  - [x] [WE] A failed call's traceback, a changed setting and the audit log no longer print a connection's key or a secret header
+  - [x] [WE] Checked (2026-12-27): 20 unit tests, 3 against a running box, the form driven in a browser on a stand-in page
+  - [ ] [MANUALLY] On a box with OpenCode: chat twice in one chat and see its cached tokens rise
+- [ ] **Sites by program: an admin's own program lists, adds and changes embedding sites through a small API** #embed #security (Alexander, 2026-12-25): branch `feature/sites-by-program`, ships in 3.6.0
+  - [x] [WE] Sites keys: made and ended on the Sites page, shown once, kept as a digest, good for `/api/embed/v1/sites` only; no key, no API (404)
+  - [x] [WE] List, read, add, change, new secret; no delete; terms, the domain proof and who may keep a copy stay with a person
+  - [x] [WE] One set of checks for the page and the API (`models/sites.py`); one record of every change, shown on the Sites page
+  - [x] [WE] The Install tab says the domain check is for public chats only
+  - [x] [WE] A stolen key can hurt little (2026-12-25): each key has its own agents and highest daily limit; it changes only sites programs may change; the CRM address and switching on stay with a person; the page lists what each key did
+  - [x] [WE] Checked (2026-12-25): 48 new tests, ten unit modules 221 OK; on a running box the key opened none of 459 other routes, and no secret reached a log
+  - [ ] [WE] Run the upgrade on a Postgres box before release: run on SQLite, read by eye for Postgres
+  - [ ] [WE] Dark mode: the Sites pages' links are dark purple on navy, from before this card
+  - [ ] [MANUALLY] Review the Sites page's new parts, then merge
+
 - [ ] **Sage chat: one embeddable chat built in AI-UI, with Trellis as its first host** #embed #security (Alexander, 2026-12-07): plan at SilverBullet `Plans/sage-chat`; branch `feature/sage-chat`; phases S0 to S10 run in one session, S11 to S13 wait
   - [x] [WE] S0 hardening (2026-12-07): a chat request names only its own chat, sockets and tools (`utils/chat_guards.py`); no other origin calls the API with a login unless `CORS_ALLOW_ORIGIN` names it (`utils/cors.py`, audit H6); a route's own security header stays; 17 new tests, the unit gate 51 OK
   - [x] [WE] S1 contract (2026-12-07): `docs/contracts/embed.md` version 1 (MCP shapes, four blocks, sink events, the handshake, a host's four endpoints, the conformance list); the charter's `embed` row and decisions 10 and 11
@@ -757,9 +798,15 @@ _Items deferred to a later planning cycle. Move here from TODO when deprioritize
   - Uploads run extraction and embedding on the loop (`routers/retrieval.py:1536,1617`); the model list costs about 660 queries per page for role `user` (`main.py:1631`, `utils/access_control.py:145`)
   - Seen 2026-10-24: re-indexing sage.startr.cloud's knowledge bases held the loop so long that `/health` stopped answering and the health check replaced the container once; a 130,090-character file still cannot be indexed there
   - Decided 2026-10-24 (Alexander): indexing speed is a product fix, never per-host tuning or a GPU box: batched embedding calls (default 32, not 1) and uploads off the loop in F1; one embedding service per node through the gateway, vectors cached by model and chunk hash, index jobs with progress in F5
-  - The watchdog's first catch (2026-10-24, a test box): the sign-in password check holds the loop about 270 ms (bcrypt, `utils/passwords.py:47` from `models/auths.py:141`); a class signing in together stalls everyone; a thread for it joins the F1 list
+  - The watchdog's first catch (2026-10-24, a test box): the sign-in password check held the loop about 270 ms (bcrypt, `utils/passwords.py:47` from `models/auths.py:141`); in a thread since `fix/steady-loop`
   - Each answer rewrites the chat blob at least three times, and every chat stores its messages twice; every request writes `user.last_active_at` (`utils/auth.py:277,303`); the database pool waits 30 s (`internal/db.py:43-46`)
   - [x] [WE] Rootstock F0: the loop-lag watchdog logs the file and line of each stall, never values (shipped 2026-10-24, `6222e39`); its first week orders the fixes
+  - [x] [WE] Shipped in 3.5.3: reading and indexing a file run off the loop
+  - [x] [WE] For 3.6.0 (2026-12-25, `fix/steady-loop`): what a signed-in person can trigger waits in a thread: stored files, memories, vector store deletes, voices, Ollama and OpenAI speech calls, fetched images, webhooks, sign-in, the emailed login link, calendar feeds; pools in `utils/pools.py`, `routers/test_steady_loop.py`
+  - [x] [WE] For 3.6.0: a search leaves out a file that is not all there (`search_finished`, `get_finished` in `retrieval/utils.py`); Chroma only, the other stores hide nothing until they can count
+  - [ ] [WE] Still on the loop, admins only: `routers/ollama.py` copy, delete, download, upload; `routers/pipelines.py`; `routers/images.py` verify and model config; `routers/knowledge.py` reindex's collection drop; `routers/functions.py` installs; database restore in `routers/utils.py`
+  - [ ] [WE] Still on the loop, short or rare: bcrypt in sign-up, claim, password change, magic links, OAuth and bridges; `/utils/pdf` and `/utils/markdown`; the `transformers` voice in `routers/audio.py`; a function switched on after the start installs its packages at its first use
+  - [ ] [WE] In the shared thread pool and long: `transcribe` (`routers/files.py`, `routers/audio.py`); a crowd of recordings can use up its threads
   - [ ] [WE] Rootstock F1: the ten fixes in the plan (batched embedding calls and the vector store's switch joined 2026-10-24), gated by `make stream_load` at 30 UI streams with uploads: loop lag p99 ≤100 ms, bytes ≤2× the text plus 40 kB, at most 3 blob writes per answer, 0 errors
   - [ ] [WE] Tinker load, hundreds to thousands of streams per box: the model gateway in its own process from Rootstock F2 (Rootstock card)
 

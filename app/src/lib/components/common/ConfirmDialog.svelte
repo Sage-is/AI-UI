@@ -4,7 +4,7 @@
 	import { onMount, getContext, createEventDispatcher, onDestroy, tick } from 'svelte';
 	import * as FocusTrap from 'focus-trap';
 
-	const i18n = getContext('i18n');
+	const i18n: any = getContext('i18n');
 	const dispatch = createEventDispatcher();
 
 	import { fade } from 'svelte/transition';
@@ -29,7 +29,7 @@
 		init();
 	}
 
-	let modalElement = null;
+	let modalElement: any = null;
 	let mounted = false;
 
 	let focusTrap: FocusTrap.FocusTrap | null = null;
@@ -44,7 +44,8 @@
 			show = false;
 		}
 
-		if (event.key === 'Enter') {
+		// With buttons of its own, Enter presses the one in focus and nothing else.
+		if (event.key === 'Enter' && !$$slots.actions) {
 			console.log('Enter');
 			confirmHandler();
 		}
@@ -64,7 +65,9 @@
 	$: if (mounted) {
 		if (show && modalElement) {
 			document.body.appendChild(modalElement);
-			focusTrap = FocusTrap.createFocusTrap(modalElement);
+			focusTrap = FocusTrap.createFocusTrap(modalElement, {
+				initialFocus: () => modalElement.querySelector('[data-first-focus]') ?? undefined
+			});
 			focusTrap.activate();
 
 			window.addEventListener('keydown', handleKeyDown);
@@ -107,8 +110,7 @@
 			 --maxw:100%;
 			 --w:32rem;
 			 --mx:0.5rem;
-			 --bgc:var(--color-gray-50);
-			 --dark-bgc:var(--color-gray-950);
+			 --bgc:var(--background);
 			 --maxh:100dvh"
 			class="shadow-3xl"
 			in:flyAndScale
@@ -117,12 +119,15 @@
 			}}
 		>
 			<confirm-dialog
+				role="dialog"
+				aria-modal="true"
+				aria-label={title || $i18n.t('Confirm your action')}
 				style="--px:1.75rem;
 				--py:1.5rem;
 				--d:flex;
 				--fd:column"
 			>
-				<div style="--size:1.125rem; --weight:600; --dark-c:var(--color-gray-200); --mb:0.625rem">
+				<div style="--size:1.125rem; --weight:600; --c:var(--text-main); --mb:0.625rem">
 					{#if title !== ''}
 						{title}
 					{:else}
@@ -151,29 +156,31 @@
 					</div>
 				</slot>
 
-				<div style="--mt:1.5rem; --d:flex; --jc:space-between; --g:0.4rem">
-					<button
-						data-cy="confirm-dialog-cancel"
-						style="--bgc:var(--color-gray-100); --hvr-bgc:var(--color-gray-200); --c:var(--color-gray-800); --dark-bgc:var(--color-gray-850); --hvr-dark-bgc:var(--color-gray-800); --dark-c:#fff; --weight:500; --w:100%; --py:0.625rem; --radius:0.5rem; --tn:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter 150ms cubic-bezier(0.4, 0, 0.2, 1);--d:0;"
-						on:click={() => {
-							show = false;
-							dispatch('cancel');
-						}}
-						type="button"
-					>
-						{cancelLabel}
-					</button>
-					<button
-						data-cy="confirm-dialog-confirm"
-						style="--bgc:var(--color-gray-900); --hvr-bgc:var(--color-gray-850); --c:var(--color-gray-100); --dark-bgc:var(--color-gray-100); --hvr-dark-bgc:#fff; --dark-c:var(--color-gray-800); --weight:500; --w:100%; --py:0.625rem; --radius:0.5rem; --tn:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter 150ms cubic-bezier(0.4, 0, 0.2, 1);--d:0;"
-						on:click={() => {
-							confirmHandler();
-						}}
-						type="button"
-					>
-						{confirmLabel}
-					</button>
-				</div>
+				<slot name="actions">
+					<div style="--mt:1.5rem; --d:flex; --jc:space-between; --g:0.4rem">
+						<button
+							data-cy="confirm-dialog-cancel"
+							style="--bgc:var(--color-gray-100); --hvr-bgc:var(--color-gray-200); --c:var(--color-gray-800); --dark-bgc:var(--color-gray-850); --hvr-dark-bgc:var(--color-gray-800); --dark-c:#fff; --weight:500; --w:100%; --py:0.625rem; --radius:0.5rem; --tn:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter 150ms cubic-bezier(0.4, 0, 0.2, 1);--d:0;"
+							on:click={() => {
+								show = false;
+								dispatch('cancel');
+							}}
+							type="button"
+						>
+							{cancelLabel}
+						</button>
+						<button
+							data-cy="confirm-dialog-confirm"
+							style="--bgc:var(--text-main); --hvr-bgc:var(--text-bright); --c:var(--background); --weight:500; --w:100%; --py:0.625rem; --radius:0.5rem; --tn:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter 150ms cubic-bezier(0.4, 0, 0.2, 1);--d:0;"
+							on:click={() => {
+								confirmHandler();
+							}}
+							type="button"
+						>
+							{confirmLabel}
+						</button>
+					</div>
+				</slot>
 			</confirm-dialog>
 		</shadow-xl>
 	</confirm-dialog-holder>

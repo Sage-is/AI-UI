@@ -66,9 +66,9 @@ describe('model list with direct connections on', () => {
 		cy.loginAdmin();
 		cy.visit('/workshop/models');
 
-		// The app boot asks first, then the page's own mount.
+		// The app boot asks. The Agents page is the server's own and asks nothing.
 		cy.wait('@list', { timeout: 30000 });
-		cy.wait('@list', { timeout: 30000 });
+		cy.get('[data-cy="agents-host"] [data-cy="agents-list"]', { timeout: 30000 }).should('exist');
 		cy.get('@base.all').should('have.length', 0);
 	});
 });

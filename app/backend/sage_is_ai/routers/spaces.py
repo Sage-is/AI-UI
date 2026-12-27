@@ -300,7 +300,7 @@ async def send_notification(name, webui_url, space, message, active_user_ids):
                 )
 
                 if webhook_url:
-                    post_webhook(
+                    await post_webhook(
                         name,
                         webhook_url,
                         f"#{space.name} - {webui_url}/space/{space.id}\n\n{message.content}",
@@ -578,7 +578,7 @@ async def send_mention_notifications(app, space, message, mentions, sender_user)
                 )
                 if webhook_url:
                     webui_url = app.state.config.WEBUI_URL
-                    post_webhook(
+                    await post_webhook(
                         app.state.WEBUI_NAME,
                         webhook_url,
                         f"@{sender_user.name} mentioned you in #{space.name}\n\n{message.content}",

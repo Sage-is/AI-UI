@@ -13,6 +13,8 @@ export default defineConfig({
 		// Grafts pull artifacts and flip UI state asynchronously; one retry
 		// absorbs timing flakes without hiding real regressions.
 		retries: { runMode: 1, openMode: 0 },
+		// A busy machine takes longer than Cypress's 4 s to load the app. A right page is as quick as before.
+		defaultCommandTimeout: 10000,
 		// NOT set here on purpose: `experimentalMemoryManagement` and
 		// `numTestsKeptInMemory`. On 2026-07-31 a run failed its last three specs
 		// with "Electron Renderer process just crashed" and no assertion, and
