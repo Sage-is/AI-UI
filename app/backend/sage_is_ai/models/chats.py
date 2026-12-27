@@ -890,10 +890,11 @@ class ChatTable:
     def delete_chat_by_id_and_user_id(self, id: str, user_id: str) -> bool:
         try:
             with get_db() as db:
-                db.query(Chat).filter_by(id=id, user_id=user_id).delete()
+                theirs = db.query(Chat).filter_by(id=id, user_id=user_id).delete()
                 db.commit()
 
-                return True and self.delete_shared_chat_by_chat_id(id)
+                # A shared copy goes only with a chat of theirs.
+                return bool(theirs) and self.delete_shared_chat_by_chat_id(id)
         except Exception:
             return False
 

@@ -9,7 +9,7 @@ import unittest
 from sqlalchemy import event
 
 from sage_is_ai.internal.db import engine, get_db
-from sage_is_ai.models.chats import Chats
+from sage_is_ai.models.chats import Chat, Chats
 from sage_is_ai.models.folders import Folder, Folders
 from sage_is_ai.models.tags import Tags
 from sage_is_ai.routers.test_chat_timeline import MARCH, Case
@@ -151,6 +151,20 @@ class DeletingAFolder(Case):
         self.assertEqual(self.contents().json()["folders"], 2)
         self.assertEqual(self.delete().status_code, 200)
         self.assertEqual(self.folders(), {"Work"})
+
+
+class DeletingAChat(Case):
+    def test_a_shared_copy_goes_only_with_its_owners_chat(self):
+        theirs = self.chat(owner="somebody-else")
+        Chats.insert_shared_chat_by_chat_id(theirs)
+        self.assertFalse(Chats.delete_chat_by_id_and_user_id(theirs, self.me))
+        self.assertTrue(self.shared(theirs))
+        self.assertTrue(Chats.delete_chat_by_id_and_user_id(theirs, "somebody-else"))
+        self.assertFalse(self.shared(theirs))
+
+    def shared(self, ident):
+        with get_db() as db:
+            return db.query(Chat).filter_by(user_id=f"shared-{ident}").count()
 
 
 if __name__ == "__main__":
