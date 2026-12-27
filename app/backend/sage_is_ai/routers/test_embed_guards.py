@@ -126,6 +126,28 @@ class Guards(EmbedCase):
         self.assertEqual(integrity, "sha384-" + base64.b64encode(hashlib.sha384(pinned.content).digest()).decode())
         self.assertEqual(self.client.get("/embed/v1/loader-0000000000000000.js").status_code, 404)
 
+    def test_a_snippet_from_an_earlier_release_keeps_its_loader(self):
+        """The address and the integrity value as those releases wrote them into a website's page."""
+        import base64
+        import hashlib
+        for version, integrity in (
+            ("a2759f9fb1686115", "sha384-onWfn7FoYRWEHmFCN0ItW7lrDrYdX1laRwYY5O6Fd8MwQptkb8TgRXB/OWw+gv7q"),  # 3.4.0
+            ("3c3f0dc4ad73219a", "sha384-PD8NxK1zIZrrIarsuDuORItzQHhBeIC3YVdHS1LS/g/g0yzIu2C7bRztaAG8O8fY"),  # 3.5.0 to 3.5.4
+        ):
+            reply = self.client.get(f"/embed/v1/loader-{version}.js")
+            self.assertEqual(reply.status_code, 200, version)
+            self.assertEqual("sha384-" + base64.b64encode(hashlib.sha384(reply.content).digest()).decode(), integrity)
+            self.assertIn("javascript", reply.headers["content-type"])
+            self.assertIn("immutable", reply.headers["cache-control"])
+            self.assertEqual(reply.headers["access-control-allow-origin"], "*")
+            self.assertEqual(reply.headers["cross-origin-resource-policy"], "cross-origin")
+
+    def test_the_pinned_address_answers_no_other_file(self):
+        for asked in ("../chat", "..%2Fchat", "..%2F..%2Fsw", "%2e%2e%2fchat", "released%2F3c3f0dc4ad73219a",
+                      "3c3f0dc4ad73219a.js%00", "3C3F0DC4AD73219A", ""):
+            # With a slash in it, the address is not this route's at all: the app's own page answers.
+            self.assertNotIn("javascript", self.client.get(f"/embed/v1/loader-{asked}.js").headers["content-type"], asked)
+
     def test_a_busy_network_hashes_before_its_next_public_chat(self):
         import hashlib
         with mock.patch.object(embed_router, "POW_AFTER", 2):

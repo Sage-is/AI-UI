@@ -74,7 +74,8 @@ def _snippet(box: str, site_id: str, agent: dict) -> str:
     """The script tag, then one button per form the agent has: a site copies what it wants.
 
     The tag names the loader by its version and carries its integrity value, so a
-    changed file fails closed on the site's page. A new loader means a new snippet.
+    changed file fails closed on the site's page. A release with a new loader goes on
+    serving the old ones, so a snippet pasted before it keeps its chat.
     """
     from sage_is_ai.routers.embed import loader_version
 
