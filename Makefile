@@ -892,7 +892,7 @@ image_unit_tests: it_build  ## Gate: the 3.2.1 cuts' unit tests, inside the buil
 	@$(CONTAINER_RUNTIME) run --rm --entrypoint python3 -e WEBUI_SECRET_KEY=unit-test-only \
 		-e DATA_DIR=/tmp -e DATABASE_URL=sqlite:////tmp/unit.db $(IMAGE_NAME):$(IMAGE_TAG) -B -m unittest -q \
 		sage_is_ai.routers.test_spaces_agent_model sage_is_ai.routers.test_spaces_agent_access \
-		sage_is_ai.routers.test_models_reindex sage_is_ai.routers.test_openai_model_list sage_is_ai.pages.test_agents_page sage_is_ai.utils.test_gone_models \
+		sage_is_ai.routers.test_models_reindex sage_is_ai.routers.test_openai_model_list sage_is_ai.pages.test_agents_page sage_is_ai.pages.test_changelog_links sage_is_ai.utils.test_gone_models \
 		sage_is_ai.sprigs.test_vector_reactivate sage_is_ai.utils.test_session_user \
 		sage_is_ai.utils.test_hidden_connections sage_is_ai.sprigs.test_prune_and_evict \
 		sage_is_ai.routers.test_vector_db_status sage_is_ai.routers.test_tinker_node \
