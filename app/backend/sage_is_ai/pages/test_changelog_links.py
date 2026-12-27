@@ -1,7 +1,8 @@
-"""A link in the release notes is a link in What's New."""
+"""What's New shows the release notes as written: links are links, and no space is added."""
 
 import unittest
 
+from sage_is_ai.env import CHANGELOG
 from sage_is_ai.pages.changelog_panel import _runs
 from sage_is_ai.pages.templates import render
 
@@ -27,6 +28,14 @@ class NotesLinks(unittest.TestCase):
             page = shown(f'<p><strong>T</strong> <a href="{address}">words</a></p>')
             self.assertNotIn(address, page)
             self.assertIn("words", page)
+
+    def test_every_entry_reads_the_same_in_the_panel_and_the_api(self):
+        for version, data in CHANGELOG.items():
+            for name, entries in data.items():
+                for entry in entries if name != "date" else ():
+                    panel = "".join(r["text"] for r in _runs(entry["raw"], entry["content"]))
+                    with self.subTest(version=version, title=entry["title"]):
+                        self.assertEqual(" ".join(panel.split()), " ".join(entry["content"].split()))
 
 
 if __name__ == "__main__":
