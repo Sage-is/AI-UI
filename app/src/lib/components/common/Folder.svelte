@@ -7,6 +7,7 @@
 	import Collapsible from './Collapsible.svelte';
 	import Tooltip from './Tooltip.svelte';
 	import Icon from '$lib/components/Icon.svelte';
+	import { MARK, offer, over } from '$lib/utils/dragging';
 
 	export let open = true;
 
@@ -18,18 +19,13 @@
 	export let onAdd: null | Function = null;
 
 	export let dragAndDrop = true;
+	export let markWhole = true; // false where a place inside says it takes the drop
 
 	export let className = '';
 
 	let folderElement;
 
-	let draggedOver = false;
-
-	const onDragOver = (e) => {
-		e.preventDefault();
-		e.stopPropagation();
-		draggedOver = true;
-	};
+	const onDragOver = (e) => offer(e, id);
 
 	const onDrop = (e) => {
 		e.preventDefault();
@@ -80,22 +76,11 @@
 							console.log(
 								'Dropped data is not valid JSON text or is empty. Ignoring drop event for this type of data.'
 							);
-						} finally {
-							draggedOver = false;
 						}
 					}
 				}
 			}
-
-			draggedOver = false;
 		}
-	};
-
-	const onDragLeave = (e) => {
-		e.preventDefault();
-		e.stopPropagation();
-
-		draggedOver = false;
 	};
 
 	onMount(() => {
@@ -104,7 +89,6 @@
 		}
 		folderElement.addEventListener('dragover', onDragOver);
 		folderElement.addEventListener('drop', onDrop);
-		folderElement.addEventListener('dragleave', onDragLeave);
 	});
 
 	onDestroy(() => {
@@ -113,15 +97,13 @@
 		}
 		folderElement.removeEventListener('dragover', onDragOver);
 		folderElement.removeEventListener('drop', onDrop);
-		folderElement.removeEventListener('dragleave', onDragLeave);
 	});
 </script>
 
 <div bind:this={folderElement} style="--pos:relative" class={className}>
-	{#if draggedOver}
+	{#if $over === id && dragAndDrop && markWhole}
 		<div
-			style="--pos:absolute; --top:0; --left:0; --w:100%; --h:100%; --bgc:rgb(236 236 236 / 0.5); --dark-bgc:rgb(78 78 78 / 0.2); --z:50; --pe:none; touch-action:none"
-			class="rounded-xs bg-opacity-50 dark:bg-opacity-10"
+			style="--pos:absolute; --top:0; --left:0; --w:100%; --h:100%; --z:50; --pe:none; {MARK}"
 		></div>
 	{/if}
 

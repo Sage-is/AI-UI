@@ -15,6 +15,7 @@
 		temporaryChatEnabled,
 		selectedFolder,
 		chats,
+		pinnedChats,
 		currentChatPage
 	} from '$lib/stores';
 	import { sanitizeResponseContent, extractCurlyBraceWords } from '$lib/utils';
@@ -26,7 +27,7 @@
 		import MessageInput from './MessageInput.svelte';
 	import FolderPlaceholder from './Placeholder/FolderPlaceholder.svelte';
 	import FolderTitle from './Placeholder/FolderTitle.svelte';
-	import { getChatList } from '$lib/apis/chats';
+	import { getChatList, getPinnedChatList } from '$lib/apis/chats';
 
 	const i18n = getContext('i18n');
 
@@ -104,12 +105,13 @@
 					onUpdate={async (folder) => {
 						selectedFolder.set(folder);
 
-						await chats.set(await getChatList(localStorage.token, $currentChatPage));
 						currentChatPage.set(1);
+						await chats.set(await getChatList(localStorage.token, $currentChatPage));
 					}}
 					onDelete={async () => {
-						await chats.set(await getChatList(localStorage.token, $currentChatPage));
 						currentChatPage.set(1);
+						await chats.set(await getChatList(localStorage.token, $currentChatPage));
+						await pinnedChats.set(await getPinnedChatList(localStorage.token));
 
 						selectedFolder.set(null);
 					}}

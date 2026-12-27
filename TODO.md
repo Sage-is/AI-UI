@@ -45,6 +45,16 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [ ] [MANUALLY] Before the release: check on each box which connections have the filter switched off
   - [ ] [WE] Upstream in Startr.Style: `input { display: block }` overrides `hidden`; `pages.css` carries the workaround
   - [ ] [WE] Upstream in Startr Swap: Back after a reload changes the address and not the page; `pages/assets/place.js` carries the workaround
+- [ ] **A chat keeps its place in time** #frontend (Alexander, 2026-12-27): branch `feature/chat-timeline`, ships in 3.6.0
+  - [x] [WE] The dated list holds every chat, with its folder's name beside the title; pinned chats keep their own section
+  - [x] [WE] Only a conversation moves a chat's date (`talked` in `models/chats.py`); filing, pinning, archiving, renaming and tagging leave it; `routers/test_chat_timeline.py`
+  - [x] [WE] The list stays open as far as it was after a change, and all of it can be reached again after a message
+  - [x] [WE] Deleting a folder asks about its chats, counted on the server: keep them (also for a caller that does not say) or delete them; one transaction (`Folders.delete_folder_by_id_and_user_id`); `routers/test_folder_deletion.py`
+  - [x] [WE] Dragging shows what is held and where it lands (`src/lib/utils/dragging.ts`); a row can be picked up at once; `cypress/e2e/sidebar-folders.cy.ts`
+  - [ ] [WE] On a phone nobody can file a chat: rows do not drag there and a chat's menu has no "Move to folder"
+  - [ ] [WE] Translate the folder box's new words and "Take out of folder"; until then every language shows the English
+  - [ ] [MANUALLY] After the release, once on each box: `python3 -m sage_is_ai.utils.chat_dates` inside it, read the counts, then the same with `--apply`
+  - [ ] [WE] Known gap, from before this card: in the dark theme the sidebar stays light and the open chat's title is dark purple on navy
 - [ ] **Headers for every model connection, set by an admin** #security (Alexander, 2026-12-26): branch `feature/connection-headers`, ships in 3.6.0; rules in `docs/privacy.md`
   - [x] [WE] Admin → Connections: a list of headers for each connection, a fixed text or `{conversation}`, and a secret mark; checked on save and again when sent
   - [x] [WE] One function for every call (`utils/connection_headers.py`): OpenAI-style, Ollama and pipelines; `x-opencode-session` for opencode.ai and OpenRouter's two come from it

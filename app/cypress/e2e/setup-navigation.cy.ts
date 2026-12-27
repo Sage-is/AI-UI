@@ -24,6 +24,9 @@ const FLOOR = 9;
 const path = (panel: string) => `/pages/admin/setup/${panel}`;
 const panelOf = (pathname: string) => pathname.replace('/pages/admin/setup/', '');
 
+/** The address moves a moment before the panel does, and a link of the old panel goes nowhere. */
+const onStep = (n: number) => cy.get('[data-cy="setup-step"]').should('have.attr', 'data-step', String(n));
+
 /**
  * Follow `setup-next` from the first panel, collecting the panel at each stop.
  *
@@ -44,6 +47,7 @@ const walkForward = (seen: string[] = []): Cypress.Chainable<string[]> =>
 			// Without this the walk reads the panel it has just left, records it a
 			// second time, and stops short.
 			cy.location('pathname').should('not.eq', p);
+			onStep(next.length + 1);
 			return walkForward(next);
 		});
 	});
@@ -78,6 +82,7 @@ describe('Setup routes link to each other', () => {
 				.forEach((panel) => {
 					cy.get('[data-cy="setup-prev"]').click();
 					cy.location('pathname').should('eq', path(panel));
+					onStep(order.indexOf(panel) + 1);
 				});
 		});
 	});
