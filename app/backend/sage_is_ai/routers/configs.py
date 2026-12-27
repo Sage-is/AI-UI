@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict
 from typing import Optional
 
 from sage_is_ai.utils.auth import get_admin_user, get_verified_user
+from sage_is_ai.utils.connection_headers import checked, masked
 from sage_is_ai.config import get_config, save_config
 from sage_is_ai.config import BannerModel, BrandingModel
 
@@ -22,10 +23,39 @@ class ImportConfigForm(BaseModel):
     config: dict
 
 
+def _connections(config: dict, change) -> dict:
+    """`config` with `change(name, block)` in place of each kind of connection's settings."""
+    return {
+        **config,
+        **{
+            name: {**config[name], "api_configs": change(name, config[name])}
+            for name in ("openai", "ollama")
+            if (config.get(name) or {}).get("api_configs")
+        },
+    }
+
+
+def _shown(config: dict) -> dict:
+    return _connections(config, lambda _name, block: masked(block["api_configs"]))
+
+
 @router.post("/import", response_model=dict)
-async def import_config(form_data: ImportConfigForm, user=Depends(get_admin_user)):
-    save_config(form_data.config)
-    return get_config()
+async def import_config(
+    request: Request, form_data: ImportConfigForm, user=Depends(get_admin_user)
+):
+    now = request.app.state.config
+    saved = {
+        "openai": (now.OPENAI_API_CONFIGS, now.OPENAI_API_BASE_URLS),
+        "ollama": (now.OLLAMA_API_CONFIGS, now.OLLAMA_BASE_URLS),
+    }
+
+    def check(name, block):
+        stored, urls = saved[name]
+        given = block.get("api_base_urls" if name == "openai" else "base_urls")
+        return checked(block["api_configs"], given or urls, stored, urls)
+
+    save_config(_connections(form_data.config, check))
+    return _shown(get_config())
 
 
 ############################
@@ -35,7 +65,7 @@ async def import_config(form_data: ImportConfigForm, user=Depends(get_admin_user
 
 @router.get("/export", response_model=dict)
 async def export_config(user=Depends(get_admin_user)):
-    return get_config()
+    return _shown(get_config())
 
 
 ############################

@@ -137,6 +137,7 @@ class MessagePipeline:
             "model": model_id,
             "messages": messages_list,
             "stream": False,
+            "metadata": {"chat_id": chat.id},
         }
 
         try:
@@ -292,6 +293,7 @@ class MessagePipeline:
             "model": model_id,
             "messages": [{"role": "user", "content": message.content}],
             "stream": False,
+            "metadata": {"space_id": space.id},
         }
 
         try:

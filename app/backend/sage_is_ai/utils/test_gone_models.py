@@ -57,7 +57,7 @@ class Box(PageCase):
         self.says = {A: listing("old", "other"), B: listing("new", "spare"), LOCAL: {"models": [{"model": "llama3:7b", "name": "llama3:7b"}]}}
         self.meanwhile = lambda: None
 
-        async def answer(url, key=None, user=None):
+        async def answer(url, key=None, user=None, config=None):
             self.asked.append((url, key, user))
             self.meanwhile()
             base = url.removesuffix("/models").removesuffix("/api/tags")
