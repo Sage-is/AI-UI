@@ -242,7 +242,7 @@
 
 		chatTitle = '';
 
-		const generatedTitle = await generateTitle(localStorage.token, model, messages).catch(
+		const generatedTitle = await generateTitle(model, messages).catch(
 			(error) => {
 				toast.error(`${error}`);
 				return null;
