@@ -79,7 +79,7 @@
     {% if tag %}<input type="hidden" name="tag" value="{{ tag }}" />{% endif %}
     <button class="btn" type="submit">{{ search_action }}</button>
     {% if query %}
-    <a class="btn" data-cy="agents-search-clear" href="{{ clear_url }}">{{ clear_label }}</a>
+    <a class="btn" data-cy="agents-search-clear" href="{{ clear_url }}" style="--ws:nowrap">{{ clear_label }}</a>
     {% endif %}
   </form>
 
@@ -110,7 +110,7 @@
    above. It sits with the create link, and a delete leaves it one too high until
    the next full load. Moving it in here is the fix; that is a visible change to
    a reviewed toolbar, so it is flagged rather than done. #}
-<div id="agents-results"{% if address %} data-address="{{ address }}"{% endif %} style="--d:grid; --g:.75rem; --g-md:1.25rem; --gtc:minmax(0, 1fr); --gtc-md:12rem minmax(0, 1fr); --ai-md:start">
+<div id="agents-results" data-from-top{% if address %} data-address="{{ address }}"{% endif %} style="--d:grid; --g:.75rem; --g-md:1.25rem; --gtc:minmax(0, 1fr); --gtc-md:12rem minmax(0, 1fr); --ai-md:start">
 
 {% if message %}
 <div class="toast toast-float toast-info" role="status" data-cy="agents-message" style="--d:flex; --ai:center; --jc:space-between; --g:.75rem"><span>{{ message }}</span>
@@ -143,7 +143,7 @@
   {% endif %}
   <ul id="agents-ask-folders" aria-label="{{ ask.choices_label }}" style="--lis:none; --p:.15rem; --m:0 0 .8rem; --maxh:40vh; --ofy:auto">
     {% for c in ask.choices %}
-    <li data-filter-row><form method="post" action="{{ base }}/{{ ask.action }}{{ state }}" style="--m:0"><button class="btn" type="submit" name="to" value="{{ c.path }}" data-cy="agents-ask-folder" style="{{ tap_s }}; --w:100%; --g:.5rem; --radius:.5rem; border-color:transparent; --ta:left; overflow-wrap:anywhere">{{ icon("folder") }}{{ c.shown }}</button></form></li>
+    <li data-filter-row><form method="post" action="{{ base }}/{{ ask.action }}{{ state }}" style="--m:0"><button class="btn" type="submit" name="to" value="{{ c.path }}" data-cy="agents-ask-folder" style="{{ tap_s }}; --ws:normal; --w:100%; --g:.5rem; --radius:.5rem; border-color:transparent; --ta:left; overflow-wrap:anywhere">{{ icon("folder") }}{{ c.shown }}</button></form></li>
     {% endfor %}
   </ul>
   {% endif %}
@@ -163,10 +163,10 @@
     {% endfor %}
     {% for name, value in (ask.settled or {}).items() %}<input type="hidden" name="{{ name }}" value="{{ value }}" />{% endfor %}
   </form>
-  <div style="{{ ws.dialog_actions_s }}; --jc:flex-end">
+  <div style="{{ ws.dialog_actions_s }}; --fw:wrap; --jc:flex-end">
     <form method="dialog" data-swap-off style="--m:0"><button class="btn" type="submit" data-cy="agents-ask-cancel"{% if not ask.field and not ask.selects %} autofocus{% endif %} style="{{ tap_s }}">{{ ask.cancel }}</button></form>
     {% if ask.link %}<button class="btn" type="button" data-copy="{{ ask.link }}" data-cy="agents-share-link" style="{{ tap_s }}">{{ copy_link_label }}</button>{% endif %}
-    {% if ask.file %}<a class="btn btn-primary" data-cy="agents-share-file" href="{{ base }}/{{ ask.file }}" download style="{{ tap_s }}">{{ share_file_label }}</a>{% endif %}
+    {% if ask.file %}<a class="btn btn-primary" data-cy="agents-share-file" href="{{ base }}/{{ ask.file }}" download style="{{ tap_s }}; --ws:nowrap">{{ share_file_label }}</a>{% endif %}
     {% if ask.submit %}<button class="btn{{ " btn-danger" if ask.danger else " btn-primary" }}" type="submit" form="agents-ask-form" data-cy="agents-ask-confirm" style="{{ tap_s }}">{{ ask.submit }}</button>{% endif %}
   </div>
 </dialog>
@@ -266,7 +266,7 @@
          44 px to tap, pulled into the card's padding so the row keeps its height. #}
       {% if not a.hidden %}
       <form data-cy="agents-star" method="post" action="{{ base }}/{{ "unstar" if a.starred else "star" }}/{{ a.id | urlencode }}{{ state }}" style="--ml:auto; --mt:-.35rem; --mr:-.35rem; --as:flex-start; --fs:0">
-        <button class="btn btn-star" type="submit" aria-pressed="{{ "true" if a.starred else "false" }}"
+        <button class="btn btn-star" type="submit" data-stay="star" aria-pressed="{{ "true" if a.starred else "false" }}"
                 aria-label="{{ a.star_label }}: {{ a.name }}" title="{{ a.star_label }}" style="--w:44px; --h:44px; --m:0; --p:0; --jc:center; --bg:none">
           <svg aria-hidden="true" style="--w:24px; --h:24px; stroke-width:1.5"><use href="/static/sprites/icons.svg#star" /></svg>
         </button>
@@ -277,8 +277,9 @@
     <p style="{{ desc_s }}">{{ a.description }}</p>
     {% if a.model %}
     <div data-cy="agents-model" data-lost="{{ "true" if a.model.lost else "false" }}" style="--size:.8rem; --p:.4rem .55rem; --radius:.4rem; overflow-wrap:anywhere; {{ "--bgc:var(--gold-tint)" if a.model.lost else "outline:1px solid var(--line)" }}">
-      <p style="--m:0"><strong>{{ a.model.title }}</strong>{% if a.model.name %}: {{ a.model.name }}{% endif %}</p>
-      {% if a.model.note %}<p style="--m:.15rem 0 0">{{ a.model.note }}</p>{% endif %}
+      {# `--d:block`: the app that hosts this page sets a paragraph in a list inline. #}
+      <p style="--d:block; --m:0"><strong>{{ a.model.title }}</strong>{% if a.model.name %}: {{ a.model.name }}{% endif %}</p>
+      {% if a.model.note %}<p style="--d:block; --m:.15rem 0 0">{{ a.model.note }}</p>{% endif %}
       {% if a.model.put_back %}<form data-cy="agents-putback" method="post" action="{{ base }}/putback/{{ a.id | urlencode }}{{ state }}" style="--m:.3rem 0 0"><button class="btn" type="submit" aria-label="{{ putback_label }}: {{ a.name }}" style="{{ tap_s }}">{{ putback_label }}</button></form>{% endif %}
     </div>
     {% endif %}
@@ -294,10 +295,10 @@
       {% if a.can_edit %}
       <a class="btn" data-cy="agents-edit" href="{{ a.edit_url }}" style="--px:.7rem">{{ edit_label }}</a>
       {# The hook is the old page's name for this action. #}
-      <form method="post" action="{{ base }}/{{ a.archive_verb }}/{{ a.id | urlencode }}{{ state }}" style="--d:inline-flex; --m:0"><button class="btn" data-cy="agents-menu-hide" type="submit" style="--m:0; --px:.7rem; --ws:nowrap">{{ a.archive_label }}</button></form>
+      <form method="post" action="{{ base }}/{{ a.archive_verb }}/{{ a.id | urlencode }}{{ state }}" style="--d:inline-flex; --m:0"><button class="btn" data-cy="agents-menu-hide" type="submit" data-stay="archive" style="--m:0; --px:.7rem; --ws:nowrap">{{ a.archive_label }}</button></form>
       {% endif %}
       <details name="agent-menu" style="--pos:relative; --b:none; --m:0; --p:0; --fs:0; --bgc:transparent">
-        <summary class="btn" id="agents-menu-{{ a.id }}" data-cy="agents-menu" aria-label="{{ actions_label }}: {{ a.name }}" title="{{ actions_label }}" style="--lis:none; --jc:center; --m:0; --p:.35rem .5rem">
+        <summary class="btn" id="agents-menu-{{ a.id }}" data-cy="agents-menu" data-stay="menu" aria-label="{{ actions_label }}: {{ a.name }}" title="{{ actions_label }}" style="--lis:none; --jc:center; --m:0; --p:.35rem .5rem">
           <svg aria-hidden="true" style="--w:1.2rem; --h:1.2rem; stroke-width:2"><use href="/static/sprites/icons.svg#ellipsis-horizontal" /></svg>
         </summary>
         <ul style="{{ menu_s }}">
@@ -371,7 +372,7 @@
   <form method="post" action="{{ base }}/import{{ lang }}" enctype="multipart/form-data"
         style="--d:flex; --fw:wrap; --ai:center; --g:.4rem">
     <label for="agents-import-file" style="--size:.75rem; --c:var(--muted)">{{ import_label }}</label>
-    <input id="agents-import-file" type="file" name="file" accept=".json" style="--size:.75rem; --maxw:14rem" />
+    <input id="agents-import-file" type="file" name="file" accept=".json" required style="--size:.75rem; --maxw:16rem" />
     <button class="btn" data-cy="agents-import" type="submit">{{ import_label }}</button>
   </form>
 

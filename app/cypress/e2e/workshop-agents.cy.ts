@@ -289,6 +289,27 @@ describe('Workshop: Agents', () => {
 		);
 	});
 
+	it('closes the row menu on Escape and on a press elsewhere', () => {
+		const menu = () => row('cy-agent-alpha').find('details');
+		row('cy-agent-alpha').find('[data-cy="agents-menu"]').click();
+		menu().should('have.attr', 'open');
+		cy.get('body').type('{esc}');
+		menu().should('not.have.attr', 'open');
+		row('cy-agent-alpha').find('[data-cy="agents-menu"]').should('have.focus').click();
+		menu().should('have.attr', 'open');
+		cy.get('[data-cy="page-heading"]').click();
+		menu().should('not.have.attr', 'open');
+	});
+
+	it('keeps the place of a reader on the keyboard after a star', () => {
+		const star = () => row('cy-agent-beta').find('[data-cy="agents-star"] button');
+		['true', 'false'].forEach((on) => {
+			star().focus();
+			cy.press(Cypress.Keyboard.Keys.SPACE); // a real key: `type` leaves no mark of one
+			star().should('have.attr', 'aria-pressed', on).and('have.focus');
+		});
+	});
+
 	it('asks before it deletes, and Cancel keeps the agent', () => {
 		row('cy-agent-gamma').find('[data-cy="agents-menu"]').click();
 		row('cy-agent-gamma').find('[data-cy="agents-menu-delete"]').click();

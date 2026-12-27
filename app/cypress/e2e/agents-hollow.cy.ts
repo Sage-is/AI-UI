@@ -121,6 +121,16 @@ describe('the hollowed /workshop/models hosts the Agents page', () => {
 		cy.wait('@settings').its('response.body.ui.pinnedModels').should('include', ID);
 	});
 
+	it('a link shows the new place from its top', () => {
+		// From the end of a list the new one was on screen above, out of sight.
+		cy.viewport(1100, 320);
+		cy.get('#workshop-container').scrollTo('bottom');
+		cy.get('#workshop-container').invoke('scrollTop').should('be.gt', 100);
+		cy.get(`${HOST} [data-cy="agents-view"][data-view="archived"]`).click();
+		cy.location('search').should('contain', 'view=archived');
+		cy.get('#workshop-container').invoke('scrollTop').should('be.lt', 30);
+	});
+
 	it('imports a file without leaving the app', () => {
 		cy.get(`${HOST} input[type="file"]`).selectFile({
 			contents: Cypress.Buffer.from(JSON.stringify([{ ...agent, name: 'Cypress Imported' }])),
