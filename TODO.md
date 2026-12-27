@@ -49,6 +49,8 @@ _Items currently in progress. Move items here and or use tag source with `# FIXM
   - [x] [WE] The dated list holds every chat, with its folder's name beside the title; pinned chats keep their own section
   - [x] [WE] Only a conversation moves a chat's date (`talked` in `models/chats.py`); filing, pinning, archiving, renaming and tagging leave it; `routers/test_chat_timeline.py`
   - [x] [WE] The list stays open as far as it was after a change, and all of it can be reached again after a message
+  - [x] [WE] Deleting a folder asks about its chats, counted on the server: keep them (also for a caller that does not say) or delete them; one transaction (`Folders.delete_folder_by_id_and_user_id`); `routers/test_folder_deletion.py`
+  - [ ] [WE] Translate the folder box's new words; until then every language shows the English
   - [ ] [MANUALLY] After the release, once on each box: `python3 -m sage_is_ai.utils.chat_dates` inside it, read the counts, then the same with `--apply`
   - [ ] [WE] Known gap, from before this card: in the dark theme the sidebar stays light and the open chat's title is dark purple on navy
 - [ ] **Headers for every model connection, set by an admin** #security (Alexander, 2026-12-26): branch `feature/connection-headers`, ships in 3.6.0; rules in `docs/privacy.md`

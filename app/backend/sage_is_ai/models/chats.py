@@ -4,7 +4,7 @@ import uuid
 from typing import Optional
 
 from sage_is_ai.internal.db import Base, get_db
-from sage_is_ai.models.tags import TagModel, Tags
+from sage_is_ai.models.tags import Tag, TagModel, Tags
 from sage_is_ai.env import SRC_LOG_LEVELS
 
 from pydantic import BaseModel, ConfigDict
@@ -822,22 +822,22 @@ class ChatTable:
         except Exception:
             return None
 
-    def count_chats_by_tag_name_and_user_id(self, tag_name: str, user_id: str) -> int:
-        with get_db() as db:  # Assuming `get_db()` returns a session object
-            query = db.query(Chat).filter_by(user_id=user_id, archived=False)
-
-            # Normalize the tag_name for consistency
-            tag_id = tag_name.replace(" ", "_").lower()
-
-            # SQLite JSON1 support for querying the tags inside the `meta` JSON field
-            query = query.filter(
+    def _tagged(self, db, tag_name: str, user_id: str):
+        # SQLite JSON1 support for querying the tags inside the `meta` JSON field
+        return (
+            db.query(Chat)
+            .filter_by(user_id=user_id, archived=False)
+            .filter(
                 text(
                     "EXISTS (SELECT 1 FROM json_each(Chat.meta, '$.tags') WHERE json_each.value = :tag_id)"
                 )
-            ).params(tag_id=tag_id)
+            )
+            .params(tag_id=tag_name.replace(" ", "_").lower())
+        )
 
-            # Get the count of matching records
-            count = query.count()
+    def count_chats_by_tag_name_and_user_id(self, tag_name: str, user_id: str) -> int:
+        with get_db() as db:  # Assuming `get_db()` returns a session object
+            count = self._tagged(db, tag_name, user_id).count()
 
             # Debugging output for inspection
             log.info(f"Count of chats for tag '{tag_name}': {count}")
@@ -909,17 +909,29 @@ class ChatTable:
         except Exception:
             return False
 
-    def delete_chats_by_user_id_and_folder_id(
-        self, user_id: str, folder_id: str
-    ) -> bool:
-        try:
-            with get_db() as db:
-                db.query(Chat).filter_by(user_id=user_id, folder_id=folder_id).delete()
-                db.commit()
+    # The chats of folders that go, in the caller's transaction (models/folders.py).
 
-                return True
-        except Exception:
-            return False
+    def in_folders(self, db, user_id: str, folder_ids: list[str]):
+        return db.query(Chat).filter(
+            Chat.user_id == user_id, Chat.folder_id.in_(folder_ids)
+        )
+
+    def take_out_of_folders(self, db, user_id: str, folder_ids: list[str]) -> None:
+        self.in_folders(db, user_id, folder_ids).update(
+            {"folder_id": None}, synchronize_session=False
+        )
+
+    def delete_in_folders(self, db, user_id: str, folder_ids: list[str]) -> None:
+        """As one chat is deleted: with its shared copies, and with the tags no
+        other chat carries."""
+        chats = self.in_folders(db, user_id, folder_ids)
+        rows = chats.with_entities(Chat.id, Chat.meta).all()
+        for id, _ in rows:
+            db.query(Chat).filter_by(user_id=f"shared-{id}").delete()
+        chats.delete(synchronize_session=False)
+        for tag in {tag for _, meta in rows for tag in (meta or {}).get("tags", [])}:
+            if not self._tagged(db, tag, user_id).count():
+                db.query(Tag).filter_by(id=tag, user_id=user_id).delete()
 
     def delete_shared_chats_by_user_id(self, user_id: str) -> bool:
         try:

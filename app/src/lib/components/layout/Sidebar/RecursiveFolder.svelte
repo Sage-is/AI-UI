@@ -5,7 +5,6 @@
 	const i18n = getContext('i18n');
 	const dispatch = createEventDispatcher();
 
-	import DOMPurify from 'dompurify';
 	import fileSaver from 'file-saver';
 	const { saveAs } = fileSaver;
 
@@ -14,7 +13,6 @@
 	import { chatId, selectedFolder } from '$lib/stores';
 
 	import {
-		deleteFolderById,
 		updateFolderIsExpandedById,
 		updateFolderById,
 		updateFolderParentIdById
@@ -32,7 +30,7 @@
 
 	import ChatItem from './ChatItem.svelte';
 	import FolderMenu from './Folders/FolderMenu.svelte';
-	import DeleteConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
+	import DeleteFolderDialog from './Folders/DeleteFolderDialog.svelte';
 	import FolderModal from './Folders/FolderModal.svelte';
 	import { goto } from '$app/navigation';
 
@@ -51,6 +49,8 @@
 	let folderElement;
 
 	let showFolderModal = false;
+	/** @type {DeleteFolderDialog} */
+	let deleteDialog;
 	let edit = false;
 
 	let draggedOver = false;
@@ -256,20 +256,6 @@
 		}
 	});
 
-	let showDeleteConfirm = false;
-
-	const deleteHandler = async () => {
-		const res = await deleteFolderById(localStorage.token, folderId).catch((error) => {
-			toast.error(`${error}`);
-			return null;
-		});
-
-		if (res) {
-			toast.success($i18n.t('Folder deleted successfully'));
-			onDelete(folderId);
-		}
-	};
-
 	const updateHandler = async ({ name, data }) => {
 		if (name === '') {
 			toast.error($i18n.t('Folder name cannot be empty.'));
@@ -361,23 +347,7 @@
 	};
 </script>
 
-<DeleteConfirmDialog
-	bind:show={showDeleteConfirm}
-	title={$i18n.t('Delete folder?')}
-	on:confirm={() => {
-		deleteHandler();
-	}}
->
-	<div
-		style="--size:0.8rem; --c:var(--color-gray-700); --dark-c:var(--color-gray-300); --fx:1 1 0%; --line-clamp:3"
-	>
-		{@html DOMPurify.sanitize(
-			$i18n.t('This will delete <strong>{{NAME}}</strong> and <strong>all its contents</strong>.', {
-				NAME: folders[folderId].name
-			})
-		)}
-	</div>
-</DeleteConfirmDialog>
+<DeleteFolderDialog bind:this={deleteDialog} folder={folders[folderId]} onDeleted={() => onDelete(folderId)} />
 
 <FolderModal
 	bind:show={showFolderModal}
@@ -513,7 +483,7 @@
 							showFolderModal = true;
 						}}
 						onDelete={() => {
-							showDeleteConfirm = true;
+							deleteDialog.ask();
 						}}
 						onExport={() => {
 							exportHandler();
