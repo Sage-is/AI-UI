@@ -41,6 +41,7 @@
 
 	export let id;
 	export let title;
+	export let folderName = ''; // shown beside the title, in the dated list
 
 	export let selected = false;
 	export let shiftKey = false;
@@ -77,10 +78,6 @@
 			if (id === $chatId) {
 				_chatTitle.set(title);
 			}
-
-			currentChatPage.set(1);
-			await chats.set(await getChatList(localStorage.token, $currentChatPage));
-			await pinnedChats.set(await getPinnedChatList(localStorage.token));
 
 			dispatch('change');
 		}
@@ -381,10 +378,22 @@
 			on:focus={(e) => {}}
 			draggable="false"
 		>
-			<div style="--d:flex; --as:center; --fx:1 1 0%; --w:100%">
-				<div dir="auto" style="--ta:left; --as:center; --of:hidden; --w:100%; --h:20px">
+			<div style="--d:flex; --as:center; --ai:baseline; --g:0.4rem; --fx:1 1 0%; --minw:0">
+				<div dir="auto" style="--ta:left; --of:hidden; text-overflow:ellipsis; --h:20px">
 					{title}
 				</div>
+				{#if folderName}
+					<div
+						data-cy="chat-folder-name"
+						dir="auto"
+						title={folderName}
+						style="--fs:0; --maxw:33%; --of:hidden; text-overflow:ellipsis; --size:0.6rem; --c:var(--color-gray-500); --mr:{id === $chatId
+							? '1.4rem'
+							: '0'}"
+					>
+						{folderName}
+					</div>
+				{/if}
 			</div>
 		</a>
 	{/if}

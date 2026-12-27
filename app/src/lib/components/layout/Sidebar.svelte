@@ -85,11 +85,12 @@
 	let showSharedByMe = false;
 
 	// Pagination variables
+	const CHATS_PER_PAGE = 60; // routers/chats.py
 	let chatListLoading = false;
 	let allChatsLoaded = false;
 
 	let showCreateFolderModal = false;
-	let folders = {};
+	let folders: Record<string, any> = {};
 	let newFolderId = null;
 
 	const initFolders = async () => {
@@ -188,17 +189,19 @@
 		await spaces.set(await getSpaces(localStorage.token));
 	};
 
+	// Reads the list again as far as it is open, so whoever scrolled down to March stays there.
 	const initChatList = async () => {
-		// Reset pagination variables
 		tags.set(await getAllTags(localStorage.token));
 		pinnedChats.set(await getPinnedChatList(localStorage.token));
 		initFolders();
 		initSharedChats();
 
-		currentChatPage.set(1);
+		const open = $currentChatPage;
 		allChatsLoaded = false;
 
-		await chats.set(await getChatList(localStorage.token, $currentChatPage));
+		const pages = Array.from({ length: open }, (_, i) => getChatList(localStorage.token, i + 1));
+		await chats.set((await Promise.all(pages)).flat());
+		currentChatPage.set(open);
 
 		// Enable pagination
 		scrollPaginationEnabled.set(true);
@@ -226,9 +229,11 @@
 
 		newChatList = await getChatList(localStorage.token, $currentChatPage);
 
+		// A message somewhere else moves a chat up, and this page then starts with one already here.
+		const here = new Set(($chats ?? []).map((chat) => chat.id));
+		await chats.set([...($chats ?? []), ...newChatList.filter((chat: any) => !here.has(chat.id))]);
 		// once the bottom of the list has been reached (no results) there is no need to continue querying
 		allChatsLoaded = newChatList.length === 0;
-		await chats.set([...($chats ? $chats : []), ...newChatList]);
 
 		chatListLoading = false;
 	};
@@ -491,6 +496,8 @@
 
 		chats.subscribe((value) => {
 			initFolders();
+			// A message puts the list back to its first page. When that page is full, more follow.
+			if (value?.length === CHATS_PER_PAGE) allChatsLoaded = false;
 		});
 
 		await initSpaces();
@@ -1249,6 +1256,7 @@
 												className=""
 												id={chat.id}
 												title={chat.title}
+												folderName={folders[chat.folder_id]?.name}
 												{shiftKey}
 												selected={selectedChatId === chat.id}
 												on:select={() => {

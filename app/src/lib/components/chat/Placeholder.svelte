@@ -104,12 +104,12 @@
 					onUpdate={async (folder) => {
 						selectedFolder.set(folder);
 
-						await chats.set(await getChatList(localStorage.token, $currentChatPage));
 						currentChatPage.set(1);
+						await chats.set(await getChatList(localStorage.token, $currentChatPage));
 					}}
 					onDelete={async () => {
-						await chats.set(await getChatList(localStorage.token, $currentChatPage));
 						currentChatPage.set(1);
+						await chats.set(await getChatList(localStorage.token, $currentChatPage));
 
 						selectedFolder.set(null);
 					}}
