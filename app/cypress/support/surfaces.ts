@@ -110,14 +110,6 @@ export const SURFACES = {
 		nobuild: '/pages/admin/branding',
 		content: '[data-cy="branding-preview"]'
 	},
-	// The route says `models` and the interface says Agents — the heading, the
-	// page title and both import/export buttons already read `t('Agents')`. The
-	// no-build path takes the name the product uses, and the old route redirects.
-	agents: {
-		legacy: '/workshop/models',
-		nobuild: '/pages/workshop/agents',
-		content: '[data-cy="agents-row"]'
-	},
 	prompts: {
 		legacy: '/workshop/prompts',
 		nobuild: '/pages/workshop/prompts',
@@ -138,6 +130,12 @@ export const SURFACES = {
 	// came with it, and that a failure says so.
 	//
 	// See `docs/decisions/2026-08-08-hollowing-a-svelte-route.md`.
+	//
+	// `agents` was retired on 2026-12-25 for the same reason: `/workshop/models`
+	// hosts `/pages/workshop/agents` inside the app chrome. `workshop-agents.cy.ts`
+	// still judges the page, at its own address, and `agents-hollow.cy.ts` judges
+	// the host.
+	//
 	// The nine wizard surfaces used to be listed here, each with an `openLegacy`
 	// step that opened the modal and jumped to a panel. They were removed when the
 	// modal was deleted: the panels now have exactly one implementation, so this

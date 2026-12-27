@@ -31,9 +31,35 @@
  * only where the layout genuinely changes going up. */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --line: color-mix(in srgb, currentColor 18%, transparent);
-  --muted: color-mix(in srgb, currentColor 60%, transparent);
+  --muted: color-mix(in srgb, currentColor 65%, transparent);
+}
+
+/* The kit's switch, so the browser's own controls and the app that hosts a page
+   agree on light or dark. "light dark" followed the computer instead. */
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* The kit's links are the brand colour in both themes, and its purple on the dark
+   ground reads at 1.4 to 1. Mostly white keeps the hue and passes 4.5 for any
+   brand colour, black included. On the region, so the app that hosts a page keeps
+   its own links. The chat frame has the same rule (embed/chat.css). */
+[data-theme="dark"] [data-swap] {
+  --links: color-mix(in oklab, var(--primary) 30%, white);
+}
+
+/* The kit's `input { display: block }` beats the browser's own rule for `hidden`,
+   so a filter box that waits for its script (filter.js) showed without one. */
+[hidden] {
+  display: none !important;
+}
+
+/* The kit gives this button the whole width of its box, so the name of the file a
+   person chose was pushed out of sight. */
+[data-swap] input::file-selector-button {
+  width: auto;
 }
 
 .page-muted {
@@ -136,6 +162,10 @@
   border-radius: 999px;
   border: 1px solid var(--line);
   background: none;
+  /* The kit gives a <button> a shadow and a link none, so one `.btn` looked
+     two ways, and in dark mode the shadow reads as a glow. The kit's focus ring
+     (`button:focus`) still wins over this. */
+  box-shadow: none;
   color: inherit;
   cursor: pointer;
   text-decoration: none;
@@ -152,6 +182,7 @@
    matching :focus-visible leaves keyboard users with no feedback at all. */
 .btn:hover:not(:disabled) {
   background: color-mix(in srgb, currentColor 8%, transparent);
+  box-shadow: none;
 }
 
 .btn:focus-visible {
@@ -160,7 +191,6 @@
 }
 
 .btn-primary {
-  background: Canvas;
   border-color: currentColor;
   font-weight: 600;
 }
@@ -185,7 +215,7 @@
   padding: 0.6rem 0.8rem;
   border-radius: 0.5rem;
   border: 1px solid var(--line);
-  background: Canvas;
+  background: var(--background);
   font-size: 0.82rem;
   box-shadow: 0 2px 10px rgb(0 0 0 / 0.15);
 }
@@ -200,6 +230,39 @@
 
 .toast-warning {
   border-color: #d97706;
+}
+
+/* --- an agent's star --------------------------------------------------------
+ * Three looks by state: an outline, pale gold under a pointer, solid gold when
+ * on. `color` draws the outline; `--icon-fill` reaches inside the sprite, where
+ * no selector does. Pressed comes last, so it wins over hover. */
+:root {
+  --gold: #f5b301;
+  --gold-edge: #a86f00;
+  --gold-tint: #fff1c9;
+}
+
+[data-theme='dark'] {
+  --gold: #ffc933;
+  --gold-edge: #ffdf80;
+  --gold-tint: #4a3b0c;
+}
+
+.btn-star {
+  border-color: transparent;
+  color: var(--muted);
+}
+
+@media (hover: hover) {
+  .btn-star:hover {
+    color: var(--gold-edge);
+    --icon-fill: var(--gold-tint);
+  }
+}
+
+.btn-star[aria-pressed='true'] {
+  color: var(--gold-edge);
+  --icon-fill: var(--gold);
 }
 
 /* --- diagnostics ---------------------------------------------------------- */
@@ -281,7 +344,8 @@
  * you are when you click Prune on the fortieth card. */
 .toast-float {
   position: fixed;
-  top: 1rem;
+  /* A host sets this to clear its own tabs (`/workshop/models`). */
+  top: var(--toast-top, 1rem);
   left: 50%;
   z-index: 30;
   width: min(34rem, calc(100vw - 2rem));
@@ -291,6 +355,12 @@
      the same property that does the centring, so omitting it in one frame
      snaps the toast to the left edge mid-flight. */
   animation: toast-life 6s ease forwards;
+}
+
+/* A message with something to press waits while it is pointed at or focused. */
+.toast-float:hover,
+.toast-float:focus-within {
+  animation-play-state: paused;
 }
 
 /* Errors outlive successes. "Pruned X" is an acknowledgement and can go; a

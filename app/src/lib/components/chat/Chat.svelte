@@ -1947,7 +1947,8 @@
 				localStorage.token,
 				message.model,
 				history.messages[message.parentId].content,
-				responses
+				responses,
+				_chatId
 			);
 
 			if (res && res.ok && res.body) {

@@ -35,9 +35,10 @@ Four rules hold everywhere:
 | --- | --- | --- | --- |
 | Site secret | `ss_<site>.<secret>` | The host's server | `POST /api/embed/v1/tickets` only |
 | Ticket | `st_<id>.<secret>`, at most 10 minutes | The frame, in memory | The `/api/embed/v1/` routes below only |
+| Sites key | `sp_<id>.<secret>` | An admin's own program | `/api/embed/v1/sites` only, within its own agents and daily limit: it sets sites up ([api-server.md](../api-server.md#set-up-embedding-sites-from-a-program)) |
 | Sink secret | The site's own | AI-UI and the sink | Signing sink events |
 
-AI-UI stores the site secret and the ticket hashed. A ticket is never an AI-UI login: every other route refuses it. A ticket never goes in a URL, storage or a cookie.
+AI-UI stores the site secret, the Sites key and the ticket hashed. A ticket is never an AI-UI login: every other route refuses it. A ticket never goes in a URL, storage or a cookie.
 
 ## Minting a ticket
 
@@ -87,7 +88,7 @@ A public visitor's session carries a `notice`: who runs the chat, the model that
 
 - `GET /embed/v1/chat?site=<id>&agent=<id>&mode=chat|form&theme=light|dark` is the frame. It answers `Content-Security-Policy: frame-ancestors` with the site's origins, so no other site can frame it. An unknown site is a 404.
 - The frame looks like AI-UI's own chat, in startr.style: the visitor's words in a bubble, the agent's answers beside its picture, with their Markdown drawn from text nodes (paragraphs, lists, code, bold, italics, links that show their host). `theme` matches the host page; with none, the frame follows the visitor's setting. Its policy allows style attributes, for the kit's props, and nothing else from another origin. The agent's picture travels only as an inline image; any other address shows the box's mark. The agent's name is the one set on its Embed page, when there is one, else its Workshop name.
-- `GET /embed/v1/loader.js` is the loader. Another site loads `GET /embed/v1/loader-<version>.js` with `integrity` and `crossorigin="anonymous"`: the version is the first 16 hex digits of the loader's SHA-384, the file is cached for good, and any other version is a 404. The Sites page's snippet carries both. A host may also serve its own copy.
+- `GET /embed/v1/loader.js` is the loader. Another site loads `GET /embed/v1/loader-<version>.js` with `integrity` and `crossorigin="anonymous"`: the version is the first 16 hex digits of the loader's SHA-384, and the file is cached for good. Every loader a release carried stays at its own address, byte for byte, so a snippet pasted before an update keeps its chat: the old files are in `pages/assets/embed/released/`, and `make cut_tests_host` fails until a changed loader's last released version is there. Any other version is a 404. The Sites page's snippet carries both. A host may also serve its own copy.
 - The loader reads its settings from its own script tag:
 
 | Attribute | Meaning |
@@ -214,12 +215,12 @@ An agent on a website knows which page the visitor is on, even a static page wit
 
 | Block | Drawn by | Fields |
 | --- | --- | --- |
-| `card` | The host page | `id`, `title`, `summary`, `lines` (each `{"label", "value"}`), `warning`, `expires_at`, `text` |
+| `card` | The host page | `id`, `title`, `summary`, `lines` (each `{"label", "value"}`), `warning`, `submit_label`, `expires_at`, `text` |
 | `form` | The frame | `name`, `title`, `fields` (`name`, `label`, `type`, `required`, `max`), `consent` (`text`), `privacy_url`, `submit_label`, `text` |
 | `choice` | The frame | `id`, `prompt`, `options` (`id`, `label`), `text`. Reserved. |
 | `link` | The frame | `href`, `label`, `text`. Reserved. |
 
-- **A card writes as a signed-in person, so only the host page draws it.** The loader draws it from the host's own `summary`, never from the model's words. Apply needs a real click (`event.isTrusted`) and works once. The frame hears only the result. A card that follows text from outside the team, such as an email, says so in `warning`.
+- **A card writes as a signed-in person, so only the host page draws it.** The loader draws it from the host's own `summary`, never from the model's words. Apply needs a real click (`event.isTrusted`) and works once. `submit_label` is optional: the host's own word for that button, such as `Send` when a website visitor asks the team for something. It is plain text, one line, cut to 40 characters; without it, or with anything that is not text, the button says "Apply". It changes the word only: the loader still posts `"action": "apply"`, and a loader from before this field shows "Apply". The frame hears only the result. A card that follows text from outside the team, such as an email, says so in `warning`.
 - **A form takes only the person's own answer, so the frame draws it.** Field types are `text`, `email`, `tel`, `textarea` and `checkbox`. A form is a short field list, not a schema language. It always carries a consent line.
 - Every block carries `text`, shown by a frame that does not know the block.
 

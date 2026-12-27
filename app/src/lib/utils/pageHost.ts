@@ -23,12 +23,12 @@
 //    they cannot read the localStorage token the SPA uses. `same-origin` is
 //    what carries it.
 
-import { pushState } from '$app/navigation';
+import { pushState, replaceState } from '$app/navigation';
 import { page } from '$app/stores';
 
 /** What a host needs to know after asking for a page. */
 export type HostedPage =
-	| { ok: true; nodes: Node[]; scripts: string[] }
+	| { ok: true; nodes: Node[]; scripts: string[]; styles: string[] }
 	| { ok: false; reason: string; offSurface?: true };
 
 const PAGES = '/pages/';
@@ -95,7 +95,12 @@ export async function hostPage(url: string, init?: RequestInit): Promise<HostedP
 		scripts: Array.from(
 			doc.querySelectorAll('script[src]'),
 			(s) => s.getAttribute('src') ?? ''
-		).filter(Boolean)
+		).filter(Boolean),
+		// The page's own sheet. The framework's is on `/static/` and the app has it.
+		styles: Array.from(
+			doc.querySelectorAll(`link[rel="stylesheet"][href^="${PAGES}"]`),
+			(l) => l.getAttribute('href') ?? ''
+		)
 	};
 }
 
@@ -105,6 +110,17 @@ export type HollowOptions = {
 	page: string;
 	/** The SPA address this route answers at, e.g. `/calendar`. */
 	base: string;
+	/** The reader's language, for an address that names none. */
+	lang?: string;
+	/**
+	 * Wear the page's own stylesheet for as long as it is hosted. A page that
+	 * uses `pages.css`'s classes (`.btn`, a toast) needs it; one written in props
+	 * alone does not. The sheet leaves with the page, so it never restyles the
+	 * rest of the app.
+	 */
+	styled?: boolean;
+	/** Called after a form in the page changed something on the server. */
+	onaction?: () => void;
 	/** Called whenever the hollow starts or stops waiting. */
 	onloading?: (loading: boolean) => void;
 	/** Called with a reason when the page could not be hosted; `''` clears it. */
@@ -147,13 +163,42 @@ export function hollow(node: HTMLElement, opts: HollowOptions) {
 
 	node.setAttribute('data-swap', opts.page);
 
+	let sheets: HTMLLinkElement[] = [];
+	const wear = (hrefs: string[]) => {
+		if (!opts.styled || sheets.length) return;
+		// Waited for, or the page would show undressed first. A sheet that fails
+		// must not keep the page away, so an error counts as an answer.
+		return Promise.all(
+			hrefs.map((href) => {
+				const sheet = document.createElement('link');
+				sheet.rel = 'stylesheet';
+				sheet.href = href;
+				sheets.push(sheet);
+				return new Promise((done) => {
+					sheet.onload = sheet.onerror = done;
+					document.head.appendChild(sheet);
+				});
+			})
+		);
+	};
+
 	const load = async (search: string) => {
+		const params = new URLSearchParams(search);
+		if (opts.lang && !params.has('lang')) {
+			params.set('lang', opts.lang);
+			search = `?${params}`;
+		}
 		const url = opts.page + search;
 		if (url === current) return; // our own swap, arriving back through the store
 		current = url;
+		await show(url);
+	};
 
+	const show = async (url: string, init?: RequestInit) => {
 		opts.onloading?.(true);
-		const result = await hostPage(url);
+		const result = await hostPage(url, init);
+		if (dead) return;
+		if (result.ok) await wear(result.styles);
 		if (dead) return;
 		opts.onloading?.(false);
 
@@ -184,7 +229,50 @@ export function hollow(node: HTMLElement, opts: HollowOptions) {
 		pushState(opts.base + next.search + next.hash, {});
 	};
 
+	// A form took the reader elsewhere (`place.js`): the same claim, replacing the
+	// entry, so Back does not open a folder that is gone.
+	const onAddress = (e: Event) => {
+		const next = new URL((e as CustomEvent<{ url: string }>).detail.url);
+		e.preventDefault();
+		current = opts.page + next.search;
+		replaceState(opts.base + next.search, {});
+	};
+
+	// Two kinds of form never reach Startr Swap in here, and both would carry the
+	// reader out to the bare page. SvelteKit takes every GET form before the event
+	// gets to the document, so a search becomes an address of ours, and the store
+	// loads it. Startr Swap leaves a file upload alone, so it is posted here and
+	// the answer shown.
+	const onSubmit = async (e: SubmitEvent) => {
+		const form = e.target as HTMLFormElement;
+		const url = new URL(form.action, location.href);
+		const search = form.method === 'get' && url.pathname === opts.page;
+		const upload =
+			form.enctype === 'multipart/form-data' && url.pathname.startsWith(opts.page);
+		if (!search && !upload) return;
+		e.preventDefault();
+		const data = new FormData(form, e.submitter);
+		if (search) {
+			e.stopPropagation();
+			current = ''; // the same search again, after an import, is still asked for
+			pushState(`${opts.base}?${new URLSearchParams(data as unknown as Record<string, string>)}`, {});
+			return;
+		}
+		await show(url.href, { method: 'POST', body: data });
+		opts.onaction?.();
+	};
+
+	// A swap that answered from the page's own address only read it. Any other
+	// address is an action's.
+	const onSwapped = (e: Event) => {
+		const { url } = (e as CustomEvent<{ url: string }>).detail;
+		if (new URL(url, location.href).pathname !== opts.page) opts.onaction?.();
+	};
+
 	node.addEventListener('swap:navigate', onNavigate);
+	node.addEventListener('swap:after', onSwapped);
+	node.addEventListener('page:address', onAddress);
+	node.addEventListener('submit', onSubmit);
 
 	// THE STORE IS A SIGNAL, NOT THE ANSWER. Read the real address from
 	// `location`, never from `$page.url`.
@@ -213,6 +301,10 @@ export function hollow(node: HTMLElement, opts: HollowOptions) {
 			dead = true;
 			stop();
 			node.removeEventListener('swap:navigate', onNavigate);
+			node.removeEventListener('swap:after', onSwapped);
+			node.removeEventListener('page:address', onAddress);
+			node.removeEventListener('submit', onSubmit);
+			sheets.forEach((sheet) => sheet.remove());
 		}
 	};
 }
@@ -230,4 +322,4 @@ export function hollow(node: HTMLElement, opts: HollowOptions) {
  */
 export const PAGES_VARS =
 	'--line: color-mix(in srgb, currentColor 18%, transparent);' +
-	'--muted: color-mix(in srgb, currentColor 60%, transparent);';
+	'--muted: color-mix(in srgb, currentColor 65%, transparent);';

@@ -24,7 +24,6 @@
 		isApp,
 		models,
 		selectedFolder,
-		folderCollapseAllTrigger,
 		sharedWithMeChats,
 		sharedByMeChats
 	} from '$lib/stores';
@@ -46,8 +45,7 @@
 	import {
 		createNewFolder,
 		getFolders,
-		updateFolderParentIdById,
-		updateFolderIsExpandedById
+		updateFolderParentIdById
 	} from '$lib/apis/folders';
 	import { getBranding } from '$lib/apis/configs';
 	import { WEBUI_BASE_URL } from '$lib/constants';
@@ -79,6 +77,7 @@
 	let branding: { logo_url?: string; logo_dark_url?: string } = {};
 	let selectedChatId = null;
 	let showPinnedChat = true;
+	let showFolders = true;
 	let pinnedDraggedOver = false;
 
 	let showCreateSpace = false;
@@ -133,6 +132,12 @@
 		}
 	};
 
+	// The whole list goes away and comes back. Each folder keeps its own open or closed.
+	const setShowFolders = (show: boolean) => {
+		showFolders = show;
+		localStorage.setItem('showFolders', String(show));
+	};
+
 	const createFolder = async ({ name, data }) => {
 		if (name === '') {
 			toast.error($i18n.t('Folder name cannot be empty.'));
@@ -174,6 +179,7 @@
 
 		if (res) {
 			// newFolderId = res.id;
+			setShowFolders(true);
 			await initFolders();
 		}
 	};
@@ -351,29 +357,6 @@
 		persistCollapsedDateGroups();
 	};
 
-	// --- Folder fold/unfold ---
-	$: allFoldersCollapsed =
-		Object.keys(folders).length > 0 &&
-		Object.values(folders).every((f: any) => f.is_expanded === false);
-
-	const foldAllFolders = async () => {
-		for (const id of Object.keys(folders)) {
-			folders[id].is_expanded = false;
-			await updateFolderIsExpandedById(localStorage.token, id, false).catch(() => {});
-		}
-		folders = folders;
-		folderCollapseAllTrigger.update((n) => n + 1);
-	};
-
-	const unfoldAllFolders = async () => {
-		for (const id of Object.keys(folders)) {
-			folders[id].is_expanded = true;
-			await updateFolderIsExpandedById(localStorage.token, id, true).catch(() => {});
-		}
-		folders = folders;
-		folderCollapseAllTrigger.update((n) => n + 1);
-	};
-
 	let draggedOver = false;
 
 	const onDragOver = (e) => {
@@ -455,6 +438,7 @@
 
 	onMount(async () => {
 		showPinnedChat = localStorage?.showPinnedChat ? localStorage.showPinnedChat === 'true' : true;
+		showFolders = localStorage?.showFolders !== 'false';
 		showSharedWithMe = localStorage?.showSharedWithMe
 			? localStorage.showSharedWithMe === 'true'
 			: false;
@@ -786,7 +770,7 @@
 			{#if ($models ?? []).length > 0 && ($settings?.pinnedModels ?? []).length > 0}
 				<div style="--mt:0.125rem">
 					{#each $settings.pinnedModels as modelId (modelId)}
-						{@const model = $models.find((model) => model.id === modelId)}
+						{@const model = $models.find((model) => model.id === modelId && !model?.info?.meta?.hidden)}
 						{#if model}
 							<div
 								style="--px:0.4rem; --d:flex; --jc:center; --c:var(--color-gray-800); --dark-c:var(--color-gray-200)"
@@ -1001,23 +985,19 @@
 						<!-- Display toggles: Folders, Fold Dates -->
 						{#if Object.keys(folders).length > 0}
 							<Tooltip
-								content={allFoldersCollapsed ? $i18n.t('Unfold Folders') : $i18n.t('Fold Folders')}
+								content={showFolders ? $i18n.t('Hide Folders') : $i18n.t('Show Folders')}
 							>
 								<button
 									style="--d:flex; --ai:center; --g:0.125rem; --p:0.125rem; --radius:0.2rem; --c:var(--color-gray-400); --dark-c:var(--color-gray-500); --hvr-c:var(--color-gray-600); --hvr-dark-c:var(--color-gray-300); --tn:color 150ms ease"
 									on:click={() => {
-										if (allFoldersCollapsed) {
-											unfoldAllFolders();
-										} else {
-											foldAllFolders();
-										}
+										setShowFolders(!showFolders);
 									}}
 								>
 									<Icon name="folder" className="size-[0.8rem]" strokeWidth="2" />
-									{#if allFoldersCollapsed}
-										<Icon name="chevron-right" className="size-2.5" strokeWidth="2.5" />
-									{:else}
+									{#if showFolders}
 										<Icon name="chevron-down" className="size-2.5" strokeWidth="2.5" />
+									{:else}
+										<Icon name="chevron-right" className="size-2.5" strokeWidth="2.5" />
 									{/if}
 								</button>
 							</Tooltip>
@@ -1185,11 +1165,8 @@
 					</div>
 				{/if}
 
-				{#if folders && !allFoldersCollapsed}
+				{#if showFolders && Object.keys(folders).length > 0}
 					<div style="--pl:0.6rem; --pt:0.4rem; --pb:0.2rem; --size:0.6rem; --c:var(--color-gray-400); --dark-c:var(--color-gray-500); --weight:500; --tt:uppercase; --ls:0.03em">{$i18n.t('Folders')}</div>
-				{/if}
-
-				{#if folders}
 					<Folders
 						{folders}
 						{shiftKey}

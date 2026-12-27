@@ -9,6 +9,7 @@ key, and nothing here is specific to one provider.
 from __future__ import annotations
 
 import copy
+import functools
 import json
 import logging
 
@@ -74,13 +75,34 @@ def connection_key(model: dict) -> str:
     return str(0 if idx is None else idx)
 
 
+def _model_called(request, base_id: str) -> dict | None:
+    """The entry an agent's base id names. Ollama's may leave off the tag, as in
+    get_all_models. A base an admin switched off is only in the provider list."""
+    state = request.app.state
+    served = [*(getattr(state, "MODELS", None) or {}).values(), *(getattr(state, "BASE_MODELS", None) or [])]
+    untagged = [m for m in served if m.get("owned_by") == "ollama" and m["id"].split(":")[0] == base_id]
+    return next(iter([m for m in served if m["id"] == base_id] + untagged), None)
+
+
 def active_for(request, model: dict) -> bool:
     cfg = config(request)
     if not cfg.get("enabled", True):
         return False
-    override = (cfg.get("models") or {}).get(model.get("id"))
-    if override is not None:
-        return bool(override)
+    seen = set()
+    while True:
+        override = (cfg.get("models") or {}).get(model.get("id"))
+        if override is not None:
+            return bool(override)
+        # An agent names its base and no connection: its base's rule decides, and
+        # an agent on an agent is followed to the end. A direct model's dict comes
+        # from the browser, so what it says about a base is not followed.
+        base = None if model.get("direct") else (model.get("info") or {}).get("base_model_id")
+        if not base:
+            break
+        seen.add(model.get("id"))
+        model = _model_called(request, base)
+        if model is None or model.get("id") in seen:
+            return True  # no base to ask, or a loop: keep the filter on
     # An arena picks a model, whose own call is checked; a pipe is code on the box.
     if model.get("owned_by") == "arena" or model.get("pipe"):
         return False
@@ -109,8 +131,43 @@ def mapper_for(request):
     business in a table the whole instance shares.
     """
     if getattr(request.state, "privacy_memory", False):
-        return MemoryMapper(key())
+        # One store for all of a request's calls: a tool round sends the first
+        # call's stand-ins again, and only the store that made them knows them.
+        if getattr(request.state, "privacy_store", None) is None:
+            request.state.privacy_store = MemoryMapper(key())
+        return request.state.privacy_store
     return mapper()
+
+
+def asked(request) -> dict:
+    """The `privacy` field of a caller who sent `require` or `memory` (insist.py)."""
+    return getattr(request.state, "privacy_asked", None) or {}
+
+
+def _known(request, form_data: dict):
+    """The values the caller named. A payload past the door has lost its metadata,
+    so for a caller who sent a newer key they are read off the request."""
+    hints = ((form_data.get("metadata") or {}).get("privacy") or {}).get("known")
+    return hints or asked(request).get("known")
+
+
+def _fails_closed(step):
+    """A step that breaks sends nothing. For a caller who insists it also stops
+    the calls that would follow, and answers without the text that broke it."""
+
+    @functools.wraps(step)
+    def run(request, form_data: dict) -> dict:
+        try:
+            return step(request, form_data)
+        except Exception as error:
+            from sage_is_ai.privacy import insist
+
+            if insist.required(request):
+                log.error("privacy: the filter failed: %s", type(error).__name__)
+                insist.stop(request, "the filter failed")
+            raise
+
+    return run
 
 
 class RecordingMapper:
@@ -147,12 +204,15 @@ def table_for(request) -> dict[str, str]:
     return getattr(request.state, "privacy_table", None) or {}
 
 
+@_fails_closed
 def outbound(request, form_data: dict) -> dict:
     """Pseudonymize every text part of every message, in place."""
     cfg = config(request)
     rules = rules_from_config(cfg)
     db_mapper = RecordingMapper(mapper_for(request))
-    hints = ((form_data.get("metadata") or {}).get("privacy") or {}).get("known")
+    if getattr(request.state, "privacy_memory", False):
+        db_mapper.table.update(table_for(request))  # this request's earlier calls
+    hints = _known(request, form_data)
     counts: dict[str, int] = {}
 
     def rewrite(text: str) -> str:
@@ -173,6 +233,7 @@ def outbound(request, form_data: dict) -> dict:
     return form_data
 
 
+@_fails_closed
 def outbound_system(request, form_data: dict) -> dict:
     """The system messages a model's params add after `outbound` ran, the user's
     name and location filled in: through the same mapper, so the reply still
@@ -181,7 +242,7 @@ def outbound_system(request, form_data: dict) -> dict:
     if db_mapper is None:
         return form_data
     rules = rules_from_config(config(request))
-    hints = ((form_data.get("metadata") or {}).get("privacy") or {}).get("known")
+    hints = _known(request, form_data)
     for message in form_data.get("messages") or []:
         if message.get("role") == "system":
             _rewrite_message(

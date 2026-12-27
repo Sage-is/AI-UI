@@ -70,6 +70,11 @@ class VectorDBBase(ABC):
         vector again. A store that cannot say returns none and the text is embedded."""
         return []
 
+    def count(self, collection_name: str, filter: Dict) -> Optional[int]:
+        """How many rows match: search asks it whether a file is all there. None from a
+        store that cannot tell for sure (some cap a query's rows): it hides nothing."""
+        return None
+
     @abstractmethod
     def get(self, collection_name: str) -> Optional[GetResult]:
         """Retrieve all vectors from a collection."""

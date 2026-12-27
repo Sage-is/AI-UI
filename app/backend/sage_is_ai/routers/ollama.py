@@ -16,13 +16,8 @@ from urllib.parse import urlparse
 import aiohttp
 from aiocache import cached
 import requests
-from urllib.parse import quote
 
 from sage_is_ai.models.users import UserModel
-
-from sage_is_ai.env import (
-    ENABLE_FORWARD_USER_INFO_HEADERS,
-)
 
 from fastapi import (
     Depends,
@@ -32,6 +27,7 @@ from fastapi import (
     UploadFile,
     APIRouter,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, validator
 from starlette.background import BackgroundTask
@@ -47,7 +43,15 @@ from sage_is_ai.utils.payload import (
     apply_model_system_prompt_to_body,
 )
 from sage_is_ai.utils.auth import get_admin_user, get_verified_user
+from sage_is_ai.utils.connection_headers import (
+    checked,
+    connection_config,
+    connection_headers,
+    masked,
+)
+from sage_is_ai.utils.pools import INDEX_POOL, in_pool
 from sage_is_ai.utils.access_control import has_access, is_restricted
+from sage_is_ai.privacy import hooks as privacy_hooks, insist
 
 from sage_is_ai.diagnostics import (
     EndpointUnreachable,
@@ -80,7 +84,7 @@ log.setLevel(SRC_LOG_LEVELS["OLLAMA"])
 ##########################################
 
 
-async def send_get_request(url, key=None, user: UserModel = None):
+async def send_get_request(url, key=None, user: UserModel = None, config=None):
     timeout = aiohttp.ClientTimeout(total=AIOHTTP_CLIENT_TIMEOUT_MODEL_LIST)
     try:
         async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
@@ -88,17 +92,7 @@ async def send_get_request(url, key=None, user: UserModel = None):
                 url,
                 headers={
                     "Content-Type": "application/json",
-                    **({"Authorization": f"Bearer {key}"} if key else {}),
-                    **(
-                        {
-                            "X-Sage-User-Name": quote(user.name, safe=" "),
-                            "X-Sage-User-Id": user.id,
-                            "X-Sage-User-Email": user.email,
-                            "X-Sage-User-Role": user.role,
-                        }
-                        if ENABLE_FORWARD_USER_INFO_HEADERS and user
-                        else {}
-                    ),
+                    **connection_headers(url, config, key=key, user=user),
                 },
                 ssl=AIOHTTP_CLIENT_SESSION_SSL,
             ) as response:
@@ -128,10 +122,8 @@ async def send_post_request(
     url: str,
     payload: Union[str, bytes],
     stream: bool = True,
-    key: Optional[str] = None,
+    headers: Optional[dict] = None,
     content_type: Optional[str] = None,
-    user: UserModel = None,
-    metadata: Optional[dict] = None,
 ):
 
     r = None
@@ -143,25 +135,7 @@ async def send_post_request(
         r = await session.post(
             url,
             data=payload,
-            headers={
-                "Content-Type": "application/json",
-                **({"Authorization": f"Bearer {key}"} if key else {}),
-                **(
-                    {
-                        "X-Sage-User-Name": quote(user.name, safe=" "),
-                        "X-Sage-User-Id": user.id,
-                        "X-Sage-User-Email": user.email,
-                        "X-Sage-User-Role": user.role,
-                        **(
-                            {"X-Sage-Chat-Id": metadata.get("chat_id")}
-                            if metadata and metadata.get("chat_id")
-                            else {}
-                        ),
-                    }
-                    if ENABLE_FORWARD_USER_INFO_HEADERS and user
-                    else {}
-                ),
-            },
+            headers={"Content-Type": "application/json", **(headers or {})},
             ssl=AIOHTTP_CLIENT_SESSION_SSL,
         )
 
@@ -213,6 +187,19 @@ async def send_post_request(
             await cleanup_response(r, session)
 
 
+def headers_for(request: Request, idx: int, user=None, metadata=None):
+    """The headers of one call through the Ollama connection at this place in the list."""
+    config = request.app.state.config
+    url, configs = config.OLLAMA_BASE_URLS[idx], config.OLLAMA_API_CONFIGS
+    return connection_headers(
+        url,
+        connection_config(configs, idx, url),
+        key=get_api_key(idx, url, configs),
+        user=user,
+        metadata=metadata,
+    )
+
+
 def get_api_key(idx, url, configs):
     parsed_url = urlparse(url)
     base_url = f"{parsed_url.scheme}://{parsed_url.netloc}"
@@ -227,6 +214,9 @@ def get_api_key(idx, url, configs):
 #
 ##########################################
 
+# A request made in a thread must end, or a server that never answers keeps the thread.
+THREAD_TIMEOUT = AIOHTTP_CLIENT_TIMEOUT or 300
+
 router = APIRouter()
 
 
@@ -239,14 +229,23 @@ async def get_status():
 class ConnectionVerificationForm(BaseModel):
     url: str
     key: Optional[str] = None
+    config: Optional[dict] = None
 
 
 @router.post("/verify")
 async def verify_connection(
-    form_data: ConnectionVerificationForm, user=Depends(get_admin_user)
+    request: Request,
+    form_data: ConnectionVerificationForm,
+    user=Depends(get_admin_user),
 ):
     url = form_data.url
     key = form_data.key
+    api_config = checked(
+        {"0": form_data.config or {}},
+        [url],
+        request.app.state.config.OLLAMA_API_CONFIGS,
+        request.app.state.config.OLLAMA_BASE_URLS,
+    )["0"]
 
     async with aiohttp.ClientSession(
         trust_env=True,
@@ -255,19 +254,7 @@ async def verify_connection(
         try:
             async with session.get(
                 f"{url}/api/version",
-                headers={
-                    **({"Authorization": f"Bearer {key}"} if key else {}),
-                    **(
-                        {
-                            "X-Sage-User-Name": quote(user.name, safe=" "),
-                            "X-Sage-User-Id": user.id,
-                            "X-Sage-User-Email": user.email,
-                            "X-Sage-User-Role": user.role,
-                        }
-                        if ENABLE_FORWARD_USER_INFO_HEADERS and user
-                        else {}
-                    ),
-                },
+                headers=connection_headers(url, api_config, key=key, user=user),
                 ssl=AIOHTTP_CLIENT_SESSION_SSL,
             ) as r:
                 if r.status != 200:
@@ -302,7 +289,7 @@ async def get_config(request: Request, user=Depends(get_admin_user)):
     return {
         "ENABLE_OLLAMA_API": request.app.state.config.ENABLE_OLLAMA_API,
         "OLLAMA_BASE_URLS": request.app.state.config.OLLAMA_BASE_URLS,
-        "OLLAMA_API_CONFIGS": request.app.state.config.OLLAMA_API_CONFIGS,
+        "OLLAMA_API_CONFIGS": masked(request.app.state.config.OLLAMA_API_CONFIGS),
     }
 
 
@@ -316,6 +303,15 @@ class OllamaConfigForm(BaseModel):
 async def update_config(
     request: Request, form_data: OllamaConfigForm, user=Depends(get_admin_user)
 ):
+    # Only the configs whose connection is in the API URLS
+    keys = list(map(str, range(len(form_data.OLLAMA_BASE_URLS))))
+    api_configs = checked(
+        {k: v for k, v in form_data.OLLAMA_API_CONFIGS.items() if k in keys},
+        form_data.OLLAMA_BASE_URLS,
+        request.app.state.config.OLLAMA_API_CONFIGS,
+        request.app.state.config.OLLAMA_BASE_URLS,
+    )
+
     # Phase 2d — refuse to persist a NEWLY-ADDED unreachable URL.
     currently_persisted = request.app.state.config.OLLAMA_BASE_URLS or []
     try:
@@ -338,15 +334,7 @@ async def update_config(
     request.app.state.config.ENABLE_OLLAMA_API = form_data.ENABLE_OLLAMA_API
 
     request.app.state.config.OLLAMA_BASE_URLS = form_data.OLLAMA_BASE_URLS
-    request.app.state.config.OLLAMA_API_CONFIGS = form_data.OLLAMA_API_CONFIGS
-
-    # Remove the API configs that are not in the API URLS
-    keys = list(map(str, range(len(request.app.state.config.OLLAMA_BASE_URLS))))
-    request.app.state.config.OLLAMA_API_CONFIGS = {
-        key: value
-        for key, value in request.app.state.config.OLLAMA_API_CONFIGS.items()
-        if key in keys
-    }
+    request.app.state.config.OLLAMA_API_CONFIGS = api_configs
 
     # The connection list just changed, so the cached provider models are wrong.
     # Imported here, not at module scope: utils.models imports this router, so a
@@ -358,7 +346,7 @@ async def update_config(
     return {
         "ENABLE_OLLAMA_API": request.app.state.config.ENABLE_OLLAMA_API,
         "OLLAMA_BASE_URLS": request.app.state.config.OLLAMA_BASE_URLS,
-        "OLLAMA_API_CONFIGS": request.app.state.config.OLLAMA_API_CONFIGS,
+        "OLLAMA_API_CONFIGS": masked(request.app.state.config.OLLAMA_API_CONFIGS),
     }
 
 
@@ -401,7 +389,9 @@ async def get_all_models(request: Request, user: UserModel = None):
 
                 if enable:
                     request_tasks.append(
-                        send_get_request(f"{url}/api/tags", key, user=user)
+                        send_get_request(
+                            f"{url}/api/tags", key, user=user, config=api_config
+                        )
                     )
                 else:
                     request_tasks.append(asyncio.ensure_future(asyncio.sleep(0, None)))
@@ -500,26 +490,15 @@ async def get_ollama_tags(
         models = await get_all_models(request, user=user)
     else:
         url = request.app.state.config.OLLAMA_BASE_URLS[url_idx]
-        key = get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS)
 
         r = None
         try:
-            r = requests.request(
+            r = await run_in_threadpool(
+                requests.request,
                 method="GET",
                 url=f"{url}/api/tags",
-                headers={
-                    **({"Authorization": f"Bearer {key}"} if key else {}),
-                    **(
-                        {
-                            "X-Sage-User-Name": quote(user.name, safe=" "),
-                            "X-Sage-User-Id": user.id,
-                            "X-Sage-User-Email": user.email,
-                            "X-Sage-User-Role": user.role,
-                        }
-                        if ENABLE_FORWARD_USER_INFO_HEADERS and user
-                        else {}
-                    ),
-                },
+                timeout=AIOHTTP_CLIENT_TIMEOUT_MODEL_LIST,
+                headers=headers_for(request, url_idx, user),
             )
             r.raise_for_status()
 
@@ -572,7 +551,9 @@ async def get_ollama_loaded_models(request: Request, user=Depends(get_admin_user
 
                 if enable:
                     request_tasks.append(
-                        send_get_request(f"{url}/api/ps", key, user=user)
+                        send_get_request(
+                            f"{url}/api/ps", key, user=user, config=api_config
+                        )
                     )
                 else:
                     request_tasks.append(asyncio.ensure_future(asyncio.sleep(0, None)))
@@ -633,6 +614,7 @@ async def get_ollama_versions(request: Request, url_idx: Optional[int] = None):
                         send_get_request(
                             f"{url}/api/version",
                             key,
+                            config=api_config,
                         )
                     )
 
@@ -658,7 +640,13 @@ async def get_ollama_versions(request: Request, url_idx: Optional[int] = None):
 
             r = None
             try:
-                r = requests.request(method="GET", url=f"{url}/api/version")
+                r = await run_in_threadpool(
+                    requests.request,
+                    method="GET",
+                    url=f"{url}/api/version",
+                    headers=headers_for(request, url_idx),
+                    timeout=AIOHTTP_CLIENT_TIMEOUT_MODEL_LIST,
+                )
                 r.raise_for_status()
 
                 return r.json()
@@ -725,7 +713,6 @@ async def unload_model(
         api_config = request.app.state.config.OLLAMA_API_CONFIGS.get(
             str(idx), request.app.state.config.OLLAMA_API_CONFIGS.get(url, {})
         )
-        key = get_api_key(idx, url, request.app.state.config.OLLAMA_API_CONFIGS)
 
         prefix_id = api_config.get("prefix_id", None)
         if prefix_id and model_name.startswith(f"{prefix_id}."):
@@ -738,8 +725,7 @@ async def unload_model(
                 url=f"{url}/api/generate",
                 payload=json.dumps(payload),
                 stream=False,
-                key=key,
-                user=user,
+                headers=headers_for(request, idx, user),
             )
             results.append({"url_idx": idx, "success": True, "response": res})
         except Exception as e:
@@ -775,8 +761,7 @@ async def pull_model(
     return await send_post_request(
         url=f"{url}/api/pull",
         payload=json.dumps(payload),
-        key=get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS),
-        user=user,
+        headers=headers_for(request, url_idx, user),
     )
 
 
@@ -812,8 +797,7 @@ async def push_model(
     return await send_post_request(
         url=f"{url}/api/push",
         payload=form_data.model_dump_json(exclude_none=True).encode(),
-        key=get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS),
-        user=user,
+        headers=headers_for(request, url_idx, user),
     )
 
 
@@ -839,8 +823,7 @@ async def create_model(
     return await send_post_request(
         url=f"{url}/api/create",
         payload=form_data.model_dump_json(exclude_none=True).encode(),
-        key=get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS),
-        user=user,
+        headers=headers_for(request, url_idx, user),
     )
 
 
@@ -870,26 +853,12 @@ async def copy_model(
             )
 
     url = request.app.state.config.OLLAMA_BASE_URLS[url_idx]
-    key = get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS)
 
     try:
         r = requests.request(
             method="POST",
             url=f"{url}/api/copy",
-            headers={
-                "Content-Type": "application/json",
-                **({"Authorization": f"Bearer {key}"} if key else {}),
-                **(
-                    {
-                        "X-Sage-User-Name": quote(user.name, safe=" "),
-                        "X-Sage-User-Id": user.id,
-                        "X-Sage-User-Email": user.email,
-                        "X-Sage-User-Role": user.role,
-                    }
-                    if ENABLE_FORWARD_USER_INFO_HEADERS and user
-                    else {}
-                ),
-            },
+            headers={"Content-Type": "application/json", **headers_for(request, url_idx, user)},
             data=form_data.model_dump_json(exclude_none=True).encode(),
         )
         r.raise_for_status()
@@ -940,27 +909,13 @@ async def delete_model(
             )
 
     url = request.app.state.config.OLLAMA_BASE_URLS[url_idx]
-    key = get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS)
 
     try:
         r = requests.request(
             method="DELETE",
             url=f"{url}/api/delete",
             data=json.dumps(form_data).encode(),
-            headers={
-                "Content-Type": "application/json",
-                **({"Authorization": f"Bearer {key}"} if key else {}),
-                **(
-                    {
-                        "X-Sage-User-Name": quote(user.name, safe=" "),
-                        "X-Sage-User-Id": user.id,
-                        "X-Sage-User-Email": user.email,
-                        "X-Sage-User-Role": user.role,
-                    }
-                    if ENABLE_FORWARD_USER_INFO_HEADERS and user
-                    else {}
-                ),
-            },
+            headers={"Content-Type": "application/json", **headers_for(request, url_idx, user)},
         )
         r.raise_for_status()
 
@@ -1005,27 +960,15 @@ async def show_model_info(
     url_idx = random.choice(models[model]["urls"])
 
     url = request.app.state.config.OLLAMA_BASE_URLS[url_idx]
-    key = get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS)
 
     try:
-        r = requests.request(
+        r = await run_in_threadpool(
+            requests.request,
             method="POST",
             url=f"{url}/api/show",
-            headers={
-                "Content-Type": "application/json",
-                **({"Authorization": f"Bearer {key}"} if key else {}),
-                **(
-                    {
-                        "X-Sage-User-Name": quote(user.name, safe=" "),
-                        "X-Sage-User-Id": user.id,
-                        "X-Sage-User-Email": user.email,
-                        "X-Sage-User-Role": user.role,
-                    }
-                    if ENABLE_FORWARD_USER_INFO_HEADERS and user
-                    else {}
-                ),
-            },
+            headers={"Content-Type": "application/json", **headers_for(request, url_idx, user)},
             data=json.dumps(form_data).encode(),
+            timeout=THREAD_TIMEOUT,
         )
         r.raise_for_status()
 
@@ -1088,31 +1031,20 @@ async def embed(
         str(url_idx),
         request.app.state.config.OLLAMA_API_CONFIGS.get(url, {}),  # Legacy support
     )
-    key = get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS)
 
     prefix_id = api_config.get("prefix_id", None)
     if prefix_id:
         form_data.model = form_data.model.replace(f"{prefix_id}.", "")
 
     try:
-        r = requests.request(
+        r = await in_pool(
+            INDEX_POOL,
+            requests.request,
             method="POST",
             url=f"{url}/api/embed",
-            headers={
-                "Content-Type": "application/json",
-                **({"Authorization": f"Bearer {key}"} if key else {}),
-                **(
-                    {
-                        "X-Sage-User-Name": quote(user.name, safe=" "),
-                        "X-Sage-User-Id": user.id,
-                        "X-Sage-User-Email": user.email,
-                        "X-Sage-User-Role": user.role,
-                    }
-                    if ENABLE_FORWARD_USER_INFO_HEADERS and user
-                    else {}
-                ),
-            },
+            headers={"Content-Type": "application/json", **headers_for(request, url_idx, user)},
             data=form_data.model_dump_json(exclude_none=True).encode(),
+            timeout=THREAD_TIMEOUT,
         )
         r.raise_for_status()
 
@@ -1175,31 +1107,20 @@ async def embeddings(
         str(url_idx),
         request.app.state.config.OLLAMA_API_CONFIGS.get(url, {}),  # Legacy support
     )
-    key = get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS)
 
     prefix_id = api_config.get("prefix_id", None)
     if prefix_id:
         form_data.model = form_data.model.replace(f"{prefix_id}.", "")
 
     try:
-        r = requests.request(
+        r = await in_pool(
+            INDEX_POOL,
+            requests.request,
             method="POST",
             url=f"{url}/api/embeddings",
-            headers={
-                "Content-Type": "application/json",
-                **({"Authorization": f"Bearer {key}"} if key else {}),
-                **(
-                    {
-                        "X-Sage-User-Name": quote(user.name, safe=" "),
-                        "X-Sage-User-Id": user.id,
-                        "X-Sage-User-Email": user.email,
-                        "X-Sage-User-Role": user.role,
-                    }
-                    if ENABLE_FORWARD_USER_INFO_HEADERS and user
-                    else {}
-                ),
-            },
+            headers={"Content-Type": "application/json", **headers_for(request, url_idx, user)},
             data=form_data.model_dump_json(exclude_none=True).encode(),
+            timeout=THREAD_TIMEOUT,
         )
         r.raise_for_status()
 
@@ -1276,8 +1197,7 @@ async def generate_completion(
     return await send_post_request(
         url=f"{url}/api/generate",
         payload=form_data.model_dump_json(exclude_none=True).encode(),
-        key=get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS),
-        user=user,
+        headers=headers_for(request, url_idx, user),
     )
 
 
@@ -1381,6 +1301,10 @@ async def generate_chat_completion(
 
             payload = apply_model_params_to_body_ollama(params, payload)
             payload = apply_model_system_prompt_to_body(system, payload, metadata, user)
+            # As in routers/openai.py, for a caller who insists on the filter.
+            # Anyone else's system prompt still leaves as written.
+            if insist.required(request):
+                payload = privacy_hooks.outbound_system(request, payload)
 
         # Check if user has access to the model
         if not bypass_filter and is_restricted(user):
@@ -1418,10 +1342,8 @@ async def generate_chat_completion(
         url=f"{url}/api/chat",
         payload=json.dumps(payload),
         stream=form_data.stream,
-        key=get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS),
+        headers=headers_for(request, url_idx, user, metadata),
         content_type="application/x-ndjson",
-        user=user,
-        metadata=metadata,
     )
 
 
@@ -1525,9 +1447,7 @@ async def generate_openai_completion(
         url=f"{url}/v1/completions",
         payload=json.dumps(payload),
         stream=payload.get("stream", False),
-        key=get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS),
-        user=user,
-        metadata=metadata,
+        headers=headers_for(request, url_idx, user, metadata),
     )
 
 
@@ -1607,9 +1527,7 @@ async def generate_openai_chat_completion(
         url=f"{url}/v1/chat/completions",
         payload=json.dumps(payload),
         stream=payload.get("stream", False),
-        key=get_api_key(url_idx, url, request.app.state.config.OLLAMA_API_CONFIGS),
-        user=user,
-        metadata=metadata,
+        headers=headers_for(request, url_idx, user, metadata),
     )
 
 
@@ -1637,7 +1555,13 @@ async def get_openai_models(
     else:
         url = request.app.state.config.OLLAMA_BASE_URLS[url_idx]
         try:
-            r = requests.request(method="GET", url=f"{url}/api/tags")
+            r = await run_in_threadpool(
+                requests.request,
+                method="GET",
+                url=f"{url}/api/tags",
+                headers=headers_for(request, url_idx, user),
+                timeout=AIOHTTP_CLIENT_TIMEOUT_MODEL_LIST,
+            )
             r.raise_for_status()
 
             model_list = r.json()
@@ -1710,7 +1634,7 @@ def parse_huggingface_url(hf_url):
 
 
 async def download_file_stream(
-    ollama_url, file_url, file_path, file_name, chunk_size=1024 * 1024
+    ollama_url, file_url, file_path, file_name, chunk_size=1024 * 1024, ollama_headers=None
 ):
     done = False
 
@@ -1747,7 +1671,9 @@ async def download_file_stream(
 
                     url = f"{ollama_url}/api/blobs/sha256:{hashed}"
                     # TODO: make timeout configurable for large uploads
-                    response = requests.post(url, data=file, timeout=240)
+                    response = requests.post(
+                        url, data=file, headers=ollama_headers, timeout=240
+                    )
 
                     if response.ok:
                         res = {
@@ -1789,7 +1715,13 @@ async def download_model(
         file_path = f"{UPLOAD_DIR}/{file_name}"
 
         return StreamingResponse(
-            download_file_stream(url, form_data.url, file_path, file_name),
+            download_file_stream(
+                url,
+                form_data.url,
+                file_path,
+                file_name,
+                ollama_headers=headers_for(request, url_idx, user),
+            ),
         )
     else:
         return None
@@ -1807,6 +1739,7 @@ async def upload_model(
     if url_idx is None:
         url_idx = 0
     ollama_url = request.app.state.config.OLLAMA_BASE_URLS[url_idx]
+    ollama_headers = headers_for(request, url_idx, user)
 
     filename = os.path.basename(file.filename)
     file_path = os.path.join(UPLOAD_DIR, filename)
@@ -1847,7 +1780,7 @@ async def upload_model(
             with open(file_path, "rb") as f:
                 url = f"{ollama_url}/api/blobs/sha256:{file_hash}"
                 response = requests.post(
-                    url, data=f, timeout=240
+                    url, data=f, headers=ollama_headers, timeout=240
                 )  # TODO: make timeout configurable for large uploads
 
             if response.ok:
@@ -1870,7 +1803,7 @@ async def upload_model(
                 # https://github.com/ollama/ollama/blob/main/docs/api.md#create-a-model
                 create_resp = requests.post(
                     url=f"{ollama_url}/api/create",
-                    headers={"Content-Type": "application/json"},
+                    headers={"Content-Type": "application/json", **ollama_headers},
                     data=json.dumps(create_payload),
                     timeout=240,  # TODO: make timeout configurable for large uploads
                 )

@@ -221,6 +221,11 @@
 		return node;
 	}
 
+	// The host's own word for the button: one short line of text, or nothing.
+	function wordOf(value) {
+		return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+	}
+
 	function draw(block) {
 		var card = element('article');
 		card.setAttribute('data-sage-card', block.id);
@@ -241,7 +246,8 @@
 		}
 		var status = element('p');
 		status.setAttribute('role', 'status');
-		var apply = element('button', 'Apply');
+		var word = wordOf(block.submit_label);
+		var apply = element('button', word || 'Apply');
 		var dismiss = element('button', 'Dismiss');
 		apply.type = dismiss.type = 'button';
 		apply.setAttribute('data-sage-act', 'apply');
@@ -251,7 +257,7 @@
 				// Only a real click by the person. A script-made click does nothing.
 				if (!event.isTrusted || apply.disabled) return;
 				apply.disabled = dismiss.disabled = true;
-				status.textContent = action === 'apply' ? 'Applying…' : 'Dismissing…';
+				status.textContent = action !== 'apply' ? 'Dismissing…' : word ? word + '…' : 'Applying…';
 				post(urls.apply, { proposal: block.id, action: action }).then(function (data) {
 					status.textContent = data.summary || data.state || 'Done.';
 					card.setAttribute('data-state', data.state || '');

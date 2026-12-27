@@ -75,6 +75,8 @@
 			});
 
 			if (res) {
+				// As the server shows them: a secret header's value stays there.
+				OPENAI_API_CONFIGS = res.OPENAI_API_CONFIGS;
 				toast.success($i18n.t('OpenAI Compatible API settings updated'));
 				await models.set(await getModels());
 			}
@@ -95,6 +97,7 @@
 			});
 
 			if (res) {
+				OLLAMA_API_CONFIGS = res.OLLAMA_API_CONFIGS;
 				toast.success($i18n.t('Ollama API settings updated'));
 				await models.set(await getModels());
 			}

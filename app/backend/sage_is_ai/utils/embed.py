@@ -15,6 +15,7 @@ import re
 import secrets
 import time
 from html import escape
+from pathlib import Path
 from urllib.parse import urlsplit
 from collections import defaultdict, deque
 from urllib.parse import urlparse
@@ -29,6 +30,7 @@ CAPABILITIES = {
 }
 
 SITE_PREFIX = "ss_"
+KEY_PREFIX = "sp_"  # a program's key to the Sites API (routers/embed_sites.py)
 TICKET_PREFIX = "st_"
 TRANSCRIPTS = ("host", "aiui", "none")
 ASK_MODES = ("up_front", "at_intent", "at_reward", "never")
@@ -110,7 +112,29 @@ def sign(secret: str, raw: bytes) -> str:
     return "sha256=" + hmac.new(secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
 
 
+# ---- the loader's versions ----
+
+
+def loader_name(raw: bytes) -> str:
+    """A loader's version: its SHA-384, cut short, for the address."""
+    return hashlib.sha384(raw).hexdigest()[:16]
+
+
+def loaders(folder: Path) -> dict[str, bytes]:
+    """Today's loader and every released one (kept in `released/`), by version.
+
+    The version is counted from the bytes, never read from a file's name, so an
+    address can only ever answer with the bytes its snippet's integrity value names.
+    """
+    files = [folder / "loader.js", *(folder / "released").glob("*.js")]
+    return {loader_name(raw): raw for raw in (file.read_bytes() for file in files)}
+
+
 # ---- origins and the frame ----
+
+
+# A host and its port, and nothing that could mean more in the frame's policy: no `*`, space or `;`.
+HOST = re.compile(r"([a-z0-9_.-]+|\[[0-9a-f:.]+\])(:[0-9]{1,5})?")
 
 
 def origin(value: str) -> str | None:
@@ -121,6 +145,8 @@ def origin(value: str) -> str | None:
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return None
     if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment or "@" in parsed.netloc:
+        return None
+    if not HOST.fullmatch(parsed.netloc.lower()):
         return None
     return f"{parsed.scheme}://{parsed.netloc.lower()}"
 

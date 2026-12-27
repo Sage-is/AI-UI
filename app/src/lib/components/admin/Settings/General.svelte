@@ -216,67 +216,11 @@
 						<div style="--d:flex; --w:100%; --jc:space-between; --ai:center">
 							<div style="--size:0.6rem; --pr:0.5rem">
 								<div class="">
-									{$i18n.t('Help')}
-								</div>
-								<div style="--size:0.6rem; --c:var(--color-gray-500)">
-									{$i18n.t('Discover how to use Sage.is AI and seek support from the community.')}
-								</div>
-							</div>
-
-							<a
-								style="--size:0.6rem; --weight:500; --td:underline"
-	class="flex-shrink-0"
-								href="https://docs.sage.is/"
-								target="_blank"
-							>
-								{$i18n.t('Documentation')}
-							</a>
-						</div>
-
-						<div style="--mt:0.2rem">
-							<div style="--d:flex; --g:0.2rem">
-								<a href="https://x.com/Sage_Is_AI" target="_blank">
-									<img
-										alt="X (formerly Twitter) Follow"
-										src="https://img.shields.io/badge/X-Follow-black.svg?style=for-the-badge&logoColor=white"
-									/>
-								</a>
-
-								<a href="http://linkedin.com/company/sage-is-ai" target="_blank">
-									<a href="http://linkedin.com/company/sage-is-ai" target="_blank">
-										<img
-											alt="LinkedIn Follow"
-											src="https://img.shields.io/badge/LinkedIn-Follow-blue.svg?style=for-the-badge&logo=linkedin&logoColor=white"
-										/>
-									</a>
-								</a>
-
-								<a href="https://bsky.app/profile/sage-is-ai.bsky.social" target="_blank">
-									<img
-										alt="Bluesky Follow"
-										src="https://img.shields.io/badge/bluesky-%230A7AFF.svg?style=for-the-badge&logo=bluesky&logoColor=white&label=Follow"
-									/>
-								</a>
-
-								<a href="https://github.com/Sage-is/AI-UI" target="_blank">
-									<img
-										alt="Github Repo"
-										src="https://img.shields.io/badge/github-%23121011.svg?style=for-the-badge&logo=github&logoColor=white&label=Star us on"
-									/>
-								</a>
-							</div>
-						</div>
-					</div>
-
-					<div style="--mb:0.625rem">
-						<div style="--d:flex; --w:100%; --jc:space-between; --ai:center">
-							<div style="--size:0.6rem; --pr:0.5rem">
-								<div class="">
 									{$i18n.t('License')}
 								</div>
 
 								{#if $config?.license_metadata}
-									<a href="https://docs.sage.is/license" target="_blank" style="--c:var(--color-gray-500); --mt:0.125rem">
+									<div style="--c:var(--color-gray-500); --mt:0.125rem">
 										<span style="--tt:capitalize; --c:#000; --dark-c:#fff"
 											>{$config?.license_metadata?.type}
 											license</span
@@ -289,7 +233,7 @@
 										<span style="--weight:500; --c:#000; --dark-c:#fff"
 											>{$config?.license_metadata?.seats ?? 'Unlimited'} users.</span
 										>
-									</a>
+									</div>
 									{#if $config?.license_metadata?.html}
 										<div style="--mt:0.125rem">
 											{@html DOMPurify.sanitize($config?.license_metadata?.html)}
@@ -298,13 +242,11 @@
 								{:else}
 									<a
 										style="--size:0.6rem; --hvr-td:underline"
-										href="https://docs.sage.is/license"
+										href="https://www.gnu.org/licenses/agpl-3.0.html"
 										target="_blank"
 									>
 										<span style="--c:var(--color-gray-500)">
-											{$i18n.t(
-												'Sage.is AI runs on open source. Always will. No lock-in. No tricks. Full AGPL freedom. Enterprise teams please stand with us. Sponsor the future of Honest and Real Open AI.'
-											)}
+											GNU Affero General Public License v3
 										</span>
 									</a>
 								{/if}

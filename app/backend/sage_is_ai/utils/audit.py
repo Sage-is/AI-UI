@@ -50,6 +50,19 @@ class AuditLogEntry:
     response_status_code: Optional[int] = None
 
 
+# The bodies of these routes hold a site's secret, a ticket or a visitor's own words, or a
+# connection's keys and secret headers. Their entries say who called, what and when, and keep
+# no body at any level.
+NO_BODY_PATHS = (
+    "/api/embed/",
+    "/openai/config",
+    "/openai/verify",
+    "/ollama/config",
+    "/ollama/verify",
+    "/api/v1/configs/import",
+)
+
+
 class AuditLevel(str, Enum):
     NONE = "NONE"
     METADATA = "METADATA"
@@ -258,6 +271,8 @@ class AuditLoggingMiddleware:
             response_body = context.response_body.decode("utf-8", errors="replace")
 
             # Redact sensitive information
+            if request.scope["path"].startswith(NO_BODY_PATHS):
+                request_body = response_body = "(not kept)"
             if "password" in request_body:
                 request_body = re.sub(
                     r'"password":\s*"(.*?)"',

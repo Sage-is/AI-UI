@@ -16,6 +16,7 @@ meant to measure that difference.
 from html import escape
 from uuid import uuid4
 from typing import AsyncIterator, Literal
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
@@ -61,7 +62,8 @@ from sage_is_ai.pages.privacy_panel import (
 )
 from sage_is_ai.pages.features_panel import render_features, save_features
 from sage_is_ai.pages.sites_panel import (
-    add_site, delete_site, prove_site, render_site, render_sites, rotate_site, save_site, switch_site,
+    add_key, add_site, change_key, delete_site, end_key, prove_site, render_site, render_sites, rotate_site, save_site,
+    switch_site,
 )
 from sage_is_ai.pages.agent_embed_panel import render_agent_embed, save_agent_embed
 from sage_is_ai.utils.embed import same_origin
@@ -89,17 +91,25 @@ from sage_is_ai.pages.search_audio_panel import (
 )
 from sage_is_ai.pages.diagnostics_panel import render_diagnostics
 from sage_is_ai.pages.sprigs_panel import render_panel, run_action, save_wires
+from sage_is_ai.pages.agent_folders import clean as clean_folder
 from sage_is_ai.pages.agents_panel import (
     AVATAR_CACHE,
     AgentVerb,
+    AgentView,
+    FolderVerb,
+    ModelVerb,
     avatar_bytes,
     export_agents,
     import_agents,
     render_agents,
+    share_agent,
     # Aliased: `sprigs_panel` exports a `run_action` too, and two callables
     # with one name in one module is how the wrong one gets called.
     run_action as run_agent_action,
+    run_folder_action,
+    run_model_action,
 )
+from sage_is_ai.utils.gone_models import Effort
 from sage_is_ai.pages.prompts_panel import (
     PromptVerb,
     export_prompts,
@@ -235,7 +245,7 @@ def _whole_page(
     return HTMLResponse(
         render_page(
             request=request,
-            title=f"{heading} — Sage.is AI",
+            title=heading,
             heading=heading,
             subheading=subheading,
             scripts=scripts,
@@ -346,7 +356,7 @@ async def pages_index(
     return HTMLResponse(
         render_page(
             request=request,
-            title="Pages — Sage.is AI",
+            title="Pages",
             heading=_("Pages"),
             subheading=_("Every page an admin can open here, in one place."),
             body=body,
@@ -468,7 +478,35 @@ async def sites_add(
     request: Request, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
     user=Depends(require_admin_page),
 ) -> HTMLResponse:
-    return _whole_page(request, "admin/sites", await add_site(request, await request.form()))
+    return _whole_page(request, "admin/sites", await add_site(request, await request.form(), user))
+
+
+@router.post("/admin/sites/keys/add", response_class=HTMLResponse)
+async def sites_key_add(
+    request: Request, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
+    user=Depends(require_admin_page),
+) -> HTMLResponse:
+    """A key for a program that sets up sites (routers/embed_sites.py). The answer shows it once."""
+    page = _whole_page(request, "admin/sites", await add_key(request, await request.form(), user))
+    page.headers["Cache-Control"] = "no-store"
+    return page
+
+
+@router.post("/admin/sites/keys/{key_id}/change", response_class=HTMLResponse)
+async def sites_key_change(
+    request: Request, key_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
+    user=Depends(require_admin_page),
+) -> HTMLResponse:
+    """A key's agents and highest daily limit. The key itself stays the same."""
+    return _whole_page(request, "admin/sites", await change_key(request, key_id, await request.form()))
+
+
+@router.post("/admin/sites/keys/{key_id}/end", response_class=HTMLResponse)
+async def sites_key_end(
+    request: Request, key_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
+    user=Depends(require_admin_page),
+) -> HTMLResponse:
+    return _whole_page(request, "admin/sites", await end_key(request, key_id))
 
 
 @router.post("/admin/sites/{site_id}/save", response_class=HTMLResponse)
@@ -476,7 +514,7 @@ async def sites_save(
     request: Request, site_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
     user=Depends(require_admin_page),
 ) -> HTMLResponse:
-    return _whole_page(request, "admin/sites", await save_site(request, site_id, await request.form()))
+    return _whole_page(request, "admin/sites", await save_site(request, site_id, await request.form(), user))
 
 
 @router.post("/admin/sites/{site_id}/rotate", response_class=HTMLResponse)
@@ -484,7 +522,7 @@ async def sites_rotate(
     request: Request, site_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
     user=Depends(require_admin_page),
 ) -> HTMLResponse:
-    return _whole_page(request, "admin/sites", await rotate_site(request, site_id, await request.form()))
+    return _whole_page(request, "admin/sites", await rotate_site(request, site_id, await request.form(), user))
 
 
 @router.post("/admin/sites/{site_id}/switch", response_class=HTMLResponse)
@@ -492,7 +530,7 @@ async def sites_switch(
     request: Request, site_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
     user=Depends(require_admin_page),
 ) -> HTMLResponse:
-    return _whole_page(request, "admin/sites", await switch_site(request, site_id, await request.form()))
+    return _whole_page(request, "admin/sites", await switch_site(request, site_id, await request.form(), user))
 
 
 @router.post("/admin/sites/{site_id}/delete", response_class=HTMLResponse)
@@ -500,7 +538,7 @@ async def sites_delete(
     request: Request, site_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
     user=Depends(require_admin_page),
 ) -> HTMLResponse:
-    return _whole_page(request, "admin/sites", await delete_site(request, site_id, await request.form()))
+    return _whole_page(request, "admin/sites", await delete_site(request, site_id, await request.form(), user))
 
 
 @router.get("/admin/sites/{site_id}/receipts", response_class=HTMLResponse)
@@ -525,7 +563,7 @@ async def sites_prove(
     request: Request, site_id: str, _on: None = Depends(_embed_on), _own: None = Depends(_own_page),
     user=Depends(require_admin_page),
 ) -> HTMLResponse:
-    return _whole_page(request, "admin/sites", await prove_site(request, site_id))
+    return _whole_page(request, "admin/sites", await prove_site(request, site_id, user))
 
 
 @router.get("/admin/agent-embed", response_class=HTMLResponse)
@@ -638,29 +676,83 @@ async def branding_save(
 
 # ── The Agents surface ────────────────────────────────────────────────────────
 #
-@router.get("/workshop/agents", response_class=HTMLResponse)
-async def agents_page(
-    request: Request,
+def _agents_place(
     q: str = "",
     tag: str = "",
+    view: AgentView = "all",
     # `int` so FastAPI rejects `?page=abc` with a 422 before the handler runs;
     # `ge=1` so a negative page cannot index backwards into the list. The panel
     # clamps the upper end, because a stale bookmark past the last page should
     # land on the last page rather than an error.
     page: int = Query(1, ge=1),
+) -> dict:
+    """Where the reader is in the list. The page and its actions both read it, so
+    an action answers with the list it was pressed on.
+
+    `tag` is the open folder. A folder is a place beside the three views, not a
+    filter on them, so it settles the view."""
+    tag = clean_folder(tag)
+    return {"query": q, "tag": tag, "view": "all" if tag else view, "page": page}
+
+
+@router.get("/workshop/agents", response_class=HTMLResponse)
+async def agents_page(
+    request: Request,
+    place: dict = Depends(_agents_place),
     user=Depends(require_agents_reader),
 ) -> HTMLResponse:
     """The agent list, rendered. No script on the page at all.
 
-    Search and the tag filter are a GET form and links, so their state is in the
-    URL: shareable, back-button-correct, and cacheable per query. The Svelte
-    page holds them in component state and ships `marked`, `sortablejs` and
+    Search, the view and the open folder are a GET form and links, so their state
+    is in the URL: shareable, back-button-correct, and cacheable per query. The
+    Svelte page holds them in component state and ships `marked`, `sortablejs` and
     `file-saver` to draw the same list.
     """
     return _whole_page(
         request,
         "workshop/agents",
-        await render_agents(request, user, query=q, tag=tag, page=page),
+        await render_agents(request, user, **place),
+    )
+
+
+# Before the row actions: their address would take "folders" for a verb.
+@router.post("/workshop/agents/folders/{verb}", response_class=HTMLResponse)
+async def agents_folder_action(
+    verb: FolderVerb,
+    request: Request,
+    to: str = Form(""),
+    sure: bool = Form(False),
+    was: str = Form(""),
+    place: dict = Depends(_agents_place),
+    user=Depends(require_agents_reader),
+) -> HTMLResponse:
+    """Rename or delete the open folder, or undo a change of tags. An unsettled one
+    is answered with its question."""
+    return _whole_page(
+        request,
+        "workshop/agents",
+        await run_folder_action(request, user, verb, to=to, sure=sure, was=was, **place),
+    )
+
+
+@router.post("/workshop/agents/models/{verb}", response_class=HTMLResponse)
+async def agents_model_action(
+    verb: ModelVerb,
+    request: Request,
+    to: str = Form(""),
+    effort: Effort = Form(""),
+    sure: bool = Form(False),
+    was: str = Form(""),
+    place: dict = Depends(_agents_place),
+    user=Depends(require_agents_reader),
+) -> HTMLResponse:
+    """For agents whose model is gone: name the replacement, move them now, undo."""
+    return _whole_page(
+        request,
+        "workshop/agents",
+        await run_model_action(
+            request, user, verb, to=to, effort=effort, sure=sure, was=was, **place
+        ),
     )
 
 
@@ -669,8 +761,11 @@ async def agents_action(
     verb: AgentVerb,
     agent_id: str,
     request: Request,
+    # The folder a label or a move names. Left empty, the page asks for one.
+    to: str = Form(""),
+    place: dict = Depends(_agents_place),
     user=Depends(require_agents_reader),
-) -> HTMLResponse:
+) -> Response:
     """One row action, then the whole page back.
 
     `Literal` so FastAPI refuses an unknown verb with a 422 before the handler
@@ -687,10 +782,19 @@ async def agents_action(
     # delete — dropped the reader onto an unstyled page. Shipped that way, and
     # invisible to every gate, because they all assert server state and hook
     # presence and none of them asks whether a document is still a document.
-    return _whole_page(
-        request,
-        "workshop/agents",
-        await run_agent_action(request, user, agent_id, verb),
+    answer = await run_agent_action(request, user, agent_id, verb, to=to, **place)
+    if isinstance(answer, Response):
+        return answer  # a copy opens in the editor
+    return _whole_page(request, "workshop/agents", answer)
+
+
+def _agents_file(agents: list[dict], name: str) -> JSONResponse:
+    """Agents as a download. The name is spelled out: a header holds Latin letters
+    only, and an agent's id may be in any script."""
+    name = quote(name, safe="")
+    return JSONResponse(
+        agents,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"},
     )
 
 
@@ -705,11 +809,17 @@ async def agents_export(
     already holds the data, and building it client-side was the only thing
     `file-saver` did on this surface.
     """
-    name = f"{agent_id or 'agents'}-export.json"
-    return JSONResponse(
-        await export_agents(user, agent_id),
-        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    return _agents_file(
+        await export_agents(user, agent_id), f"{agent_id or 'agents'}-export.json"
     )
+
+
+@router.get("/workshop/agents/share/{agent_id:path}")
+async def agents_share(
+    agent_id: str, user=Depends(require_agents_reader)
+) -> JSONResponse:
+    """The file Share hands over: the part of an agent that may leave this box."""
+    return _agents_file(await share_agent(user, agent_id), f"{agent_id}.json")
 
 
 @router.post("/workshop/agents/import", response_class=HTMLResponse)
@@ -966,7 +1076,7 @@ def _setup_page(
     return HTMLResponse(
         render_page(
             request=request,
-            title=f"{heading} — Sage.is AI",
+            title=heading,
             heading=heading,
             subheading=subheading,
             scripts=scripts,
@@ -1032,7 +1142,7 @@ async def changelog_page(
     return HTMLResponse(
         render_page(
             request=request,
-            title=f"{heading} — Sage.is AI",
+            title=heading,
             heading=heading,
             subheading=subheading,
             scripts=("changelog-pager.js",),
@@ -1058,12 +1168,12 @@ _HOME_PAGE = (
 
 
 @router.get("/home", response_class=HTMLResponse)
-async def home_page(request: Request, user=Depends(require_page_user)) -> HTMLResponse:
+def home_page(request: Request, user=Depends(require_page_user)) -> HTMLResponse:
     heading, subheading = _HOME_PAGE
     return HTMLResponse(
         render_page(
             request=request,
-            title=f"{heading} — Sage.is AI",
+            title=heading,
             heading=heading,
             subheading=subheading,
             # The only script on the page, and it swaps one word. See
@@ -1086,14 +1196,14 @@ _CALENDAR_PAGE = (
 
 
 @router.get("/calendar", response_class=HTMLResponse)
-async def calendar_page(
+def calendar_page(
     request: Request, month: str = "", user=Depends(require_page_user)
 ) -> HTMLResponse:
     heading, subheading = _CALENDAR_PAGE
     return HTMLResponse(
         render_page(
             request=request,
-            title=f"{heading} — Sage.is AI",
+            title=heading,
             heading=heading,
             subheading=subheading,
             body=render_calendar(request, user, month),
@@ -1122,7 +1232,7 @@ async def settings_calendar_page(
     return HTMLResponse(
         render_page(
             request=request,
-            title=f"{heading} — Sage.is AI",
+            title=heading,
             heading=heading,
             subheading=subheading,
             body=render_settings_calendar(request, user),
@@ -1140,7 +1250,7 @@ async def settings_calendar_save(
     return HTMLResponse(
         render_page(
             request=request,
-            title=f"{heading} — Sage.is AI",
+            title=heading,
             heading=heading,
             subheading=subheading,
             body=await save_settings_calendar(request, user, dict(form)),
