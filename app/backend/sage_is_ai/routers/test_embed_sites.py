@@ -19,7 +19,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import OperationalError
 
 from sage_is_ai.internal.db import get_db
 from sage_is_ai.models.sites import By, SiteChanges, SiteKey, SiteKeys, Sites

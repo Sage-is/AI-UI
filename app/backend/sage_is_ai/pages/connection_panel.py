@@ -31,6 +31,7 @@ from fastapi import Request
 
 from sage_is_ai.pages.i18n import lang_query, translator
 from sage_is_ai.pages.templates import render
+from sage_is_ai.utils.connection_headers import masked
 
 __all__ = ["render_connection", "verify_and_save", "PROVIDERS"]
 
@@ -62,6 +63,10 @@ def _state(request: Request, provider: str) -> tuple[str, str]:
 def _has_key(request: Request) -> bool:
     keys = list(getattr(request.app.state.config, "OPENAI_API_KEYS", []) or [])
     return bool(keys and keys[0])
+
+
+def _headers_of(configs: dict) -> dict:
+    return {"headers": (configs.get("0") or {}).get("headers") or []}
 
 
 def render_connection(request: Request, message: str = "") -> str:
@@ -126,10 +131,15 @@ async def verify_and_save(request: Request, user, provider: str, form: dict) -> 
         # Empty means keep. That is what lets the field render blank without
         # making every save wipe the stored key.
         api_key = posted or (keys[0] if keys else "")
+        # Masked, as the admin's own page gets them: a secret header does not follow a
+        # changed address.
+        configs = masked(getattr(cfg, "OPENAI_API_CONFIGS", None))
 
         try:
             await verify_connection(
-                ConnectionVerificationForm(url=url, key=api_key), user
+                request,
+                ConnectionVerificationForm(url=url, key=api_key, config=_headers_of(configs)),
+                user,
             )
         except HTTPException as exc:
             return render_connection(request, f"OpenAI did not verify: {exc.detail}")
@@ -145,7 +155,7 @@ async def verify_and_save(request: Request, user, provider: str, form: dict) -> 
                 ENABLE_OPENAI_API=True,
                 OPENAI_API_BASE_URLS=urls,
                 OPENAI_API_KEYS=keys,
-                OPENAI_API_CONFIGS=dict(getattr(cfg, "OPENAI_API_CONFIGS", {}) or {}),
+                OPENAI_API_CONFIGS=configs,
             ),
             user,
         )
@@ -159,8 +169,11 @@ async def verify_and_save(request: Request, user, provider: str, form: dict) -> 
     )
 
     cfg = request.app.state.config
+    configs = masked(getattr(cfg, "OLLAMA_API_CONFIGS", None))
     try:
-        await verify_connection(ConnectionVerificationForm(url=url), user)
+        await verify_connection(
+            request, ConnectionVerificationForm(url=url, config=_headers_of(configs)), user
+        )
     except HTTPException as exc:
         return render_connection(request, f"Ollama did not verify: {exc.detail}")
     except Exception as exc:  # noqa: BLE001
@@ -173,7 +186,7 @@ async def verify_and_save(request: Request, user, provider: str, form: dict) -> 
         OllamaConfigForm(
             ENABLE_OLLAMA_API=True,
             OLLAMA_BASE_URLS=urls,
-            OLLAMA_API_CONFIGS=dict(getattr(cfg, "OLLAMA_API_CONFIGS", {}) or {}),
+            OLLAMA_API_CONFIGS=configs,
         ),
         user,
     )

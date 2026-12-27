@@ -202,7 +202,7 @@ class PersistentConfig(Generic[T]):
         new_value = get_config_value(self.config_path)
         if new_value is not None:
             self.value = new_value
-            log.info(f"Updated {self.env_name} to new value {self.value}")
+            log.info(f"Updated {self.env_name}")  # never the value: it can be a key
 
     def save(self):
         log.info(f"Saving '{self.env_name}' to the database")
@@ -281,10 +281,10 @@ class AppConfig:
                     # Update the in-memory value if different
                     if self._state[key].value != decoded_value:
                         self._state[key].value = decoded_value
-                        log.info(f"Updated {key} from Redis: {decoded_value}")
+                        log.info(f"Updated {key} from Redis")  # never the value: it can be a key
 
                 except json.JSONDecodeError:
-                    log.error(f"Invalid JSON format in Redis for {key}: {redis_value}")
+                    log.error(f"Invalid JSON format in Redis for {key}")
 
         return self._state[key].value
 

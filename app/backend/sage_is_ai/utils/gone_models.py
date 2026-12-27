@@ -37,6 +37,7 @@ from sage_is_ai.models.models import ModelModel, Models
 from sage_is_ai.models.users import Users
 from sage_is_ai.privacy import hooks as privacy
 from sage_is_ai.routers import ollama, openai
+from sage_is_ai.utils.connection_headers import connection_config
 from sage_is_ai.utils.models import get_all_models
 from sage_is_ai.utils.try_sage_hidden_connections import (
     filter_models_to_allowlist,
@@ -151,7 +152,8 @@ async def _ask(router, url: str, path: str, key, settings: dict, entry: dict) ->
     chosen = {f"{prefix}.{m}" if prefix else m for m in settings.get("model_ids") or []}
     # Azure lists what it sells, not what was deployed here.
     asks = on and not settings.get("azure")
-    listed = _listed(await router.send_get_request(f"{url}{path}", key) if asks else None, prefix)
+    reply = await router.send_get_request(f"{url}{path}", key, config=settings) if asks else None
+    listed = _listed(reply, prefix)
     offered = set(listed)
     if entry.get("_try_sage_hidden_id"):
         marked = [{"id": name, **entry} for name in listed]
@@ -179,19 +181,16 @@ async def look(request: Request) -> list[Connection]:
     a default address for one it may never have used."""
     config = request.app.state.config
 
-    def settings(configs, idx, url):
-        return configs.get(str(idx), configs.get(url, {})) or {}  # by URL: legacy
-
     asks = []
     keys = config.OPENAI_API_KEYS
     for idx, url in enumerate(config.OPENAI_API_BASE_URLS if config.ENABLE_OPENAI_API else ()):
         entry = {"owned_by": "openai", "urlIdx": idx, "connection_type": "external"}
-        own = settings(config.OPENAI_API_CONFIGS, idx, url)
+        own = connection_config(config.OPENAI_API_CONFIGS, idx, url)
         key = keys[idx] if idx < len(keys) else ""
         asks.append(_ask(openai, url, "/models", key, own, entry))
     for idx, url in enumerate(config.OLLAMA_BASE_URLS if config.ENABLE_OLLAMA_API else ()):
         entry = {"owned_by": "ollama", "ollama": {"urls": [idx]}, "connection_type": "local"}
-        own = settings(config.OLLAMA_API_CONFIGS, idx, url)
+        own = connection_config(config.OLLAMA_API_CONFIGS, idx, url)
         asks.append(_ask(ollama, url, "/api/tags", own.get("key"), own, entry))
     for hidden in get_hidden_connections(request.app):
         entry = {"owned_by": "openai", "urlIdx": -1, "connection_type": "external",

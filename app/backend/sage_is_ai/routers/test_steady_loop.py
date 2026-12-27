@@ -67,7 +67,7 @@ class Case(unittest.TestCase):
             ALLOWED_FILE_EXTENSIONS=[], BYPASS_EMBEDDING_AND_RETRIEVAL=False, AI_PARSE_ENABLED=False,
             TTS_ENGINE="openai", TTS_OPENAI_API_BASE_URL="http://tts", JWT_EXPIRES_IN="1h", USER_PERMISSIONS={},
             ENABLE_OLLAMA_API=True, OLLAMA_BASE_URLS=["http://ollama"], OLLAMA_API_CONFIGS={},
-            OPENAI_API_BASE_URLS=["https://api.openai.com/v1"], OPENAI_API_KEYS=["k"],
+            OPENAI_API_BASE_URLS=["https://api.openai.com/v1"], OPENAI_API_KEYS=["k"], OPENAI_API_CONFIGS={},
             IMAGE_SIZE="512x512", IMAGE_STEPS=None, IMAGE_GENERATION_ENGINE="openai", IMAGE_GENERATION_MODEL="",
             IMAGES_OPENAI_API_KEY="", IMAGES_OPENAI_API_BASE_URL="http://images",
         )

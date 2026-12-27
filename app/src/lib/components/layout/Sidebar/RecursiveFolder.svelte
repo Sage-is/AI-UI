@@ -11,7 +11,7 @@
 
 	import { toast } from 'svelte-sonner';
 
-	import { chatId, selectedFolder, folderCollapseAllTrigger } from '$lib/stores';
+	import { chatId, selectedFolder } from '$lib/stores';
 
 	import {
 		deleteFolderById,
@@ -309,6 +309,7 @@
 	};
 
 	const isExpandedUpdateHandler = async () => {
+		folders[folderId].is_expanded = open; // so it is the same after the list was hidden and shown again
 		const res = await updateFolderIsExpandedById(localStorage.token, folderId, open).catch(
 			(error) => {
 				toast.error(`${error}`);
@@ -327,10 +328,6 @@
 	};
 
 	$: isExpandedUpdateDebounceHandler(open);
-
-	$: if ($folderCollapseAllTrigger) {
-		open = folders[folderId]?.is_expanded ?? false;
-	}
 
 	const renameHandler = async () => {
 		console.log('Edit');

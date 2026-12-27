@@ -15,7 +15,7 @@ POST /echo                 returns the JSON body it was sent
                            reasoning first (reasoning_content), streamed or not
 anything else              200 {"ok": true, "path": ...}: so a proxied path that AI-UI
                            should have refused shows up as a 200, never as the provider's 404
-GET  /_requests            every request seen: method, path, authorization, JSON body
+GET  /_requests            every request seen: method, path, authorization, headers, JSON body
 DELETE /_requests          forget them
 
     python3 _mock_provider.py [PORT]      (default 8098)
@@ -123,7 +123,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _record(self, body):
         SEEN.append({"method": self.command, "path": self.path,
-                     "authorization": self.headers.get("Authorization", ""), "body": body})
+                     "authorization": self.headers.get("Authorization", ""),
+                     "headers": dict(self.headers.items()), "body": body})
 
     def do_GET(self):
         if self.path.startswith("/_requests"):

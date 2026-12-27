@@ -25,6 +25,7 @@ from sage_is_ai.diagnostics import endpoint_health
 
 from sage_is_ai.privacy import insist
 from sage_is_ai.utils.auth import get_admin_user
+from sage_is_ai.utils.connection_headers import connection_config, connection_headers
 
 log = logging.getLogger(__name__)
 log.setLevel(SRC_LOG_LEVELS["MAIN"])
@@ -56,6 +57,14 @@ def get_sorted_filters(model_id, models):
     return sorted_filters
 
 
+def _headers(request, idx, metadata=None):
+    """The headers of one call to the pipelines server at this place in the connections."""
+    config = request.app.state.config
+    url, key = config.OPENAI_API_BASE_URLS[idx], config.OPENAI_API_KEYS[idx]
+    api_config = connection_config(config.OPENAI_API_CONFIGS, idx, url)
+    return connection_headers(url, api_config, key=key, metadata=metadata)
+
+
 async def process_pipeline_inlet_filter(request, payload, user, models):
     user = {"id": user.id, "email": user.email, "name": user.name, "role": user.role}
     model_id = payload["model"]
@@ -68,6 +77,7 @@ async def process_pipeline_inlet_filter(request, payload, user, models):
     if sorted_filters:
         insist.stop(request, "a pipeline reads the messages before it")
 
+    metadata = payload.get("metadata")
     async with aiohttp.ClientSession(trust_env=True) as session:
         for filter in sorted_filters:
             urlIdx = filter.get("urlIdx")
@@ -83,7 +93,7 @@ async def process_pipeline_inlet_filter(request, payload, user, models):
             if not key:
                 continue
 
-            headers = {"Authorization": f"Bearer {key}"}
+            headers = _headers(request, urlIdx, metadata)
             request_data = {
                 "user": user,
                 "body": payload,
@@ -131,6 +141,7 @@ async def process_pipeline_outlet_filter(request, payload, user, models):
     if "pipeline" in model:
         sorted_filters = [model] + sorted_filters
 
+    metadata = {"chat_id": payload.get("chat_id")}
     async with aiohttp.ClientSession(trust_env=True) as session:
         for filter in sorted_filters:
             urlIdx = filter.get("urlIdx")
@@ -146,7 +157,7 @@ async def process_pipeline_outlet_filter(request, payload, user, models):
             if not key:
                 continue
 
-            headers = {"Authorization": f"Bearer {key}"}
+            headers = _headers(request, urlIdx, metadata)
             request_data = {
                 "user": user,
                 "body": payload,
@@ -245,13 +256,12 @@ async def upload_pipeline(
             shutil.copyfileobj(file.file, buffer)
 
         url = request.app.state.config.OPENAI_API_BASE_URLS[urlIdx]
-        key = request.app.state.config.OPENAI_API_KEYS[urlIdx]
 
         with open(file_path, "rb") as f:
             files = {"file": f}
             r = requests.post(
                 f"{url}/pipelines/upload",
-                headers={"Authorization": f"Bearer {key}"},
+                headers=_headers(request, urlIdx),
                 files=files,
                 timeout=60,
             )
@@ -299,11 +309,10 @@ async def add_pipeline(
         urlIdx = form_data.urlIdx
 
         url = request.app.state.config.OPENAI_API_BASE_URLS[urlIdx]
-        key = request.app.state.config.OPENAI_API_KEYS[urlIdx]
 
         r = requests.post(
             f"{url}/pipelines/add",
-            headers={"Authorization": f"Bearer {key}"},
+            headers=_headers(request, urlIdx),
             json={"url": form_data.url},
             timeout=10,
         )
@@ -345,11 +354,10 @@ async def delete_pipeline(
         urlIdx = form_data.urlIdx
 
         url = request.app.state.config.OPENAI_API_BASE_URLS[urlIdx]
-        key = request.app.state.config.OPENAI_API_KEYS[urlIdx]
 
         r = requests.delete(
             f"{url}/pipelines/delete",
-            headers={"Authorization": f"Bearer {key}"},
+            headers=_headers(request, urlIdx),
             json={"id": form_data.id},
             timeout=10,
         )
@@ -384,11 +392,10 @@ async def get_pipelines(
     r = None
     try:
         url = request.app.state.config.OPENAI_API_BASE_URLS[urlIdx]
-        key = request.app.state.config.OPENAI_API_KEYS[urlIdx]
 
         r = requests.get(
             f"{url}/pipelines",
-            headers={"Authorization": f"Bearer {key}"},
+            headers=_headers(request, urlIdx),
             timeout=10,
         )
 
@@ -425,11 +432,10 @@ async def get_pipeline_valves(
     r = None
     try:
         url = request.app.state.config.OPENAI_API_BASE_URLS[urlIdx]
-        key = request.app.state.config.OPENAI_API_KEYS[urlIdx]
 
         r = requests.get(
             f"{url}/{pipeline_id}/valves",
-            headers={"Authorization": f"Bearer {key}"},
+            headers=_headers(request, urlIdx),
             timeout=10,
         )
 
@@ -466,11 +472,10 @@ async def get_pipeline_valves_spec(
     r = None
     try:
         url = request.app.state.config.OPENAI_API_BASE_URLS[urlIdx]
-        key = request.app.state.config.OPENAI_API_KEYS[urlIdx]
 
         r = requests.get(
             f"{url}/{pipeline_id}/valves/spec",
-            headers={"Authorization": f"Bearer {key}"},
+            headers=_headers(request, urlIdx),
             timeout=10,
         )
 
@@ -508,11 +513,10 @@ async def update_pipeline_valves(
     r = None
     try:
         url = request.app.state.config.OPENAI_API_BASE_URLS[urlIdx]
-        key = request.app.state.config.OPENAI_API_KEYS[urlIdx]
 
         r = requests.post(
             f"{url}/{pipeline_id}/valves/update",
-            headers={"Authorization": f"Bearer {key}"},
+            headers=_headers(request, urlIdx),
             json={**form_data},
             timeout=10,
         )

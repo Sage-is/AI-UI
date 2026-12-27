@@ -7,7 +7,6 @@ from typing import Optional
 import aiohttp
 from aiocache import cached
 import requests
-from urllib.parse import quote
 
 from fastapi import Depends, HTTPException, Request, APIRouter
 from fastapi.concurrency import run_in_threadpool
@@ -24,7 +23,6 @@ from sage_is_ai.env import (
     AIOHTTP_CLIENT_SESSION_SSL,
     AIOHTTP_CLIENT_TIMEOUT,
     AIOHTTP_CLIENT_TIMEOUT_MODEL_LIST,
-    ENABLE_FORWARD_USER_INFO_HEADERS,
     BYPASS_MODEL_ACCESS_CONTROL,
 )
 from sage_is_ai.models.users import UserModel
@@ -42,6 +40,12 @@ from sage_is_ai.utils.misc import (
 )
 
 from sage_is_ai.utils.auth import get_admin_user, get_verified_user
+from sage_is_ai.utils.connection_headers import (
+    checked,
+    connection_config,
+    connection_headers,
+    masked,
+)
 from sage_is_ai.utils.access_control import has_access, is_restricted
 
 from sage_is_ai.diagnostics import (
@@ -94,13 +98,13 @@ def _resolve_inference_endpoint(request: Request, model: dict) -> tuple[str, str
         return conn["url"], conn["key"], conn.get("config", {}) or {}
 
     idx = model.get("urlIdx", 0)
-    url = request.app.state.config.OPENAI_API_BASE_URLS[idx]
-    key = request.app.state.config.OPENAI_API_KEYS[idx]
-    api_config = request.app.state.config.OPENAI_API_CONFIGS.get(
-        str(idx),
-        request.app.state.config.OPENAI_API_CONFIGS.get(url, {}),  # Legacy support
-    )
-    return url, key, api_config
+    return _public_connection(request, idx)
+
+
+def _public_connection(request: Request, idx: int) -> tuple[str, str, dict]:
+    config = request.app.state.config
+    url = config.OPENAI_API_BASE_URLS[idx]
+    return url, config.OPENAI_API_KEYS[idx], connection_config(config.OPENAI_API_CONFIGS, idx, url)
 
 
 ##########################################
@@ -110,25 +114,13 @@ def _resolve_inference_endpoint(request: Request, model: dict) -> tuple[str, str
 ##########################################
 
 
-async def send_get_request(url, key=None, user: UserModel = None):
+async def send_get_request(url, key=None, user: UserModel = None, config=None):
     timeout = aiohttp.ClientTimeout(total=AIOHTTP_CLIENT_TIMEOUT_MODEL_LIST)
     try:
         async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
             async with session.get(
                 url,
-                headers={
-                    **({"Authorization": f"Bearer {key}"} if key else {}),
-                    **(
-                        {
-                            "X-Sage-User-Name": quote(user.name, safe=" "),
-                            "X-Sage-User-Id": user.id,
-                            "X-Sage-User-Email": user.email,
-                            "X-Sage-User-Role": user.role,
-                        }
-                        if ENABLE_FORWARD_USER_INFO_HEADERS and user
-                        else {}
-                    ),
-                },
+                headers=connection_headers(url, config, key=key, user=user),
                 ssl=AIOHTTP_CLIENT_SESSION_SSL,
             ) as response:
                 payload = await response.json()
@@ -190,7 +182,7 @@ async def get_config(request: Request, user=Depends(get_admin_user)):
         "ENABLE_OPENAI_API": request.app.state.config.ENABLE_OPENAI_API,
         "OPENAI_API_BASE_URLS": request.app.state.config.OPENAI_API_BASE_URLS,
         "OPENAI_API_KEYS": request.app.state.config.OPENAI_API_KEYS,
-        "OPENAI_API_CONFIGS": request.app.state.config.OPENAI_API_CONFIGS,
+        "OPENAI_API_CONFIGS": masked(request.app.state.config.OPENAI_API_CONFIGS),
     }
 
 
@@ -205,6 +197,15 @@ class OpenAIConfigForm(BaseModel):
 async def update_config(
     request: Request, form_data: OpenAIConfigForm, user=Depends(get_admin_user)
 ):
+    # Only the configs whose connection is in the API URLS
+    keys = list(map(str, range(len(form_data.OPENAI_API_BASE_URLS))))
+    api_configs = checked(
+        {k: v for k, v in form_data.OPENAI_API_CONFIGS.items() if k in keys},
+        form_data.OPENAI_API_BASE_URLS,
+        request.app.state.config.OPENAI_API_CONFIGS,
+        request.app.state.config.OPENAI_API_BASE_URLS,
+    )
+
     # Phase 2d — refuse to persist a NEWLY-ADDED unreachable URL.
     # Existing-but-now-broken URLs in the list are not blocking (the
     # operator may be editing an unrelated field). The registry sees both.
@@ -248,15 +249,7 @@ async def update_config(
                 - len(request.app.state.config.OPENAI_API_KEYS)
             )
 
-    request.app.state.config.OPENAI_API_CONFIGS = form_data.OPENAI_API_CONFIGS
-
-    # Remove the API configs that are not in the API URLS
-    keys = list(map(str, range(len(request.app.state.config.OPENAI_API_BASE_URLS))))
-    request.app.state.config.OPENAI_API_CONFIGS = {
-        key: value
-        for key, value in request.app.state.config.OPENAI_API_CONFIGS.items()
-        if key in keys
-    }
+    request.app.state.config.OPENAI_API_CONFIGS = api_configs
 
     # The connection list just changed, so the cached provider models are wrong.
     # Imported here, not at module scope: utils.models imports this router, so a
@@ -269,7 +262,7 @@ async def update_config(
         "ENABLE_OPENAI_API": request.app.state.config.ENABLE_OPENAI_API,
         "OPENAI_API_BASE_URLS": request.app.state.config.OPENAI_API_BASE_URLS,
         "OPENAI_API_KEYS": request.app.state.config.OPENAI_API_KEYS,
-        "OPENAI_API_CONFIGS": request.app.state.config.OPENAI_API_CONFIGS,
+        "OPENAI_API_CONFIGS": masked(request.app.state.config.OPENAI_API_CONFIGS),
     }
 
 
@@ -296,35 +289,17 @@ def _speech(request: Request, body: bytes, user) -> FileResponse:
         if file_path.is_file():
             return FileResponse(file_path)
 
-        url = request.app.state.config.OPENAI_API_BASE_URLS[idx]
+        url, key, api_config = _public_connection(request, idx)
+        headers = connection_headers(url, api_config, user=user)
+        headers["Content-Type"] = "application/json"
+        headers["Authorization"] = f"Bearer {key}"
 
         r = None
         try:
             r = requests.post(
                 url=f"{url}/audio/speech",
                 data=body,
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {request.app.state.config.OPENAI_API_KEYS[idx]}",
-                    **(
-                        {
-                            "HTTP-Referer": "https://sage.is/",
-                            "X-Title": "Sage.is AI",
-                        }
-                        if "openrouter.ai" in url
-                        else {}
-                    ),
-                    **(
-                        {
-                            "X-Sage-User-Name": quote(user.name, safe=" "),
-                            "X-Sage-User-Id": user.id,
-                            "X-Sage-User-Email": user.email,
-                            "X-Sage-User-Role": user.role,
-                        }
-                        if ENABLE_FORWARD_USER_INFO_HEADERS
-                        else {}
-                    ),
-                },
+                headers=headers,
                 stream=True,
                 timeout=60,
             )
@@ -410,6 +385,7 @@ async def get_all_models_responses(request: Request, user: UserModel) -> list:
                             f"{url}/models",
                             request.app.state.config.OPENAI_API_KEYS[idx],
                             user=user,
+                            config=api_config,
                         )
                     )
                 else:
@@ -494,6 +470,7 @@ async def _get_hidden_connection_models(
             f"{conn['url']}/models",
             conn.get("key"),
             user=user,
+            config=conn.get("config"),
         )
         for conn in hidden_connections
     ]
@@ -642,13 +619,7 @@ async def get_models(
     if url_idx is None:
         models = await get_all_models(request, user=user)
     else:
-        url = request.app.state.config.OPENAI_API_BASE_URLS[url_idx]
-        key = request.app.state.config.OPENAI_API_KEYS[url_idx]
-
-        api_config = request.app.state.config.OPENAI_API_CONFIGS.get(
-            str(url_idx),
-            request.app.state.config.OPENAI_API_CONFIGS.get(url, {}),  # Legacy support
-        )
+        url, key, api_config = _public_connection(request, url_idx)
 
         r = None
         async with aiohttp.ClientSession(
@@ -656,19 +627,8 @@ async def get_models(
             timeout=aiohttp.ClientTimeout(total=AIOHTTP_CLIENT_TIMEOUT_MODEL_LIST),
         ) as session:
             try:
-                headers = {
-                    "Content-Type": "application/json",
-                    **(
-                        {
-                            "X-Sage-User-Name": quote(user.name, safe=" "),
-                            "X-Sage-User-Id": user.id,
-                            "X-Sage-User-Email": user.email,
-                            "X-Sage-User-Role": user.role,
-                        }
-                        if ENABLE_FORWARD_USER_INFO_HEADERS
-                        else {}
-                    ),
-                }
+                headers = connection_headers(url, api_config, user=user)
+                headers["Content-Type"] = "application/json"
 
                 if api_config.get("azure", False):
                     models = {
@@ -745,31 +705,27 @@ class ConnectionVerificationForm(BaseModel):
 
 @router.post("/verify")
 async def verify_connection(
-    form_data: ConnectionVerificationForm, user=Depends(get_admin_user)
+    request: Request,
+    form_data: ConnectionVerificationForm,
+    user=Depends(get_admin_user),
 ):
     url = form_data.url
     key = form_data.key
 
-    api_config = form_data.config or {}
+    api_config = checked(
+        {"0": form_data.config or {}},
+        [url],
+        request.app.state.config.OPENAI_API_CONFIGS,
+        request.app.state.config.OPENAI_API_BASE_URLS,
+    )["0"]
 
     async with aiohttp.ClientSession(
         trust_env=True,
         timeout=aiohttp.ClientTimeout(total=AIOHTTP_CLIENT_TIMEOUT_MODEL_LIST),
     ) as session:
         try:
-            headers = {
-                "Content-Type": "application/json",
-                **(
-                    {
-                        "X-Sage-User-Name": quote(user.name, safe=" "),
-                        "X-Sage-User-Id": user.id,
-                        "X-Sage-User-Email": user.email,
-                        "X-Sage-User-Role": user.role,
-                    }
-                    if ENABLE_FORWARD_USER_INFO_HEADERS
-                    else {}
-                ),
-            }
+            headers = connection_headers(url, api_config, user=user)
+            headers["Content-Type"] = "application/json"
 
             if api_config.get("azure", False):
                 headers["api-key"] = key
@@ -1014,32 +970,8 @@ async def generate_chat_completion(
             convert_logit_bias_input_to_json(payload["logit_bias"])
         )
 
-    headers = {
-        "Content-Type": "application/json",
-        **(
-            {
-                "HTTP-Referer": "https://sage.is/",
-                "X-Title": "Sage.is AI",
-            }
-            if "openrouter.ai" in url
-            else {}
-        ),
-        **(
-            {
-                "X-Sage-User-Name": quote(user.name, safe=" "),
-                "X-Sage-User-Id": user.id,
-                "X-Sage-User-Email": user.email,
-                "X-Sage-User-Role": user.role,
-                **(
-                    {"X-Sage-Chat-Id": metadata.get("chat_id")}
-                    if metadata and metadata.get("chat_id")
-                    else {}
-                ),
-            }
-            if ENABLE_FORWARD_USER_INFO_HEADERS
-            else {}
-        ),
-    }
+    headers = connection_headers(url, api_config, user=user, metadata=metadata)
+    headers["Content-Type"] = "application/json"
 
     if api_config.get("azure", False):
         api_version = api_config.get("api_version", "2023-03-15-preview")
@@ -1122,8 +1054,9 @@ async def embeddings(request: Request, form_data: dict, user):
     Returns:
         dict: OpenAI-compatible embeddings response.
     """
-    # Prepare payload/body
-    body = json.dumps(form_data)
+    # Prepare payload/body. The metadata names the chat and the person: it stays here.
+    metadata = form_data.get("metadata")
+    body = json.dumps({k: v for k, v in form_data.items() if k != "metadata"})
     # Find correct backend url/key based on model — handles both
     # admin-managed and try.sage hidden connections through the resolver.
     await get_all_models(request, user=user)
@@ -1134,10 +1067,12 @@ async def embeddings(request: Request, form_data: dict, user):
         # Fall back to the first public connection — preserves the
         # original "idx = 0" behavior when an unrecognized model_id is
         # passed (some upstream callers rely on this).
-        url = request.app.state.config.OPENAI_API_BASE_URLS[0]
-        key = request.app.state.config.OPENAI_API_KEYS[0]
+        url, key, api_config = _public_connection(request, 0)
     else:
-        url, key, _ = _resolve_inference_endpoint(request, model)
+        url, key, api_config = _resolve_inference_endpoint(request, model)
+    headers = connection_headers(url, api_config, user=user, metadata=metadata)
+    headers["Content-Type"] = "application/json"
+    headers["Authorization"] = f"Bearer {key}"
     r = None
     session = None
     streaming = False
@@ -1147,20 +1082,7 @@ async def embeddings(request: Request, form_data: dict, user):
             method="POST",
             url=f"{url}/embeddings",
             data=body,
-            headers={
-                "Authorization": f"Bearer {key}",
-                "Content-Type": "application/json",
-                **(
-                    {
-                        "X-Sage-User-Name": quote(user.name, safe=" "),
-                        "X-Sage-User-Id": user.id,
-                        "X-Sage-User-Email": user.email,
-                        "X-Sage-User-Role": user.role,
-                    }
-                    if ENABLE_FORWARD_USER_INFO_HEADERS and user
-                    else {}
-                ),
-            },
+            headers=headers,
         )
         r.raise_for_status()
         if "text/event-stream" in r.headers.get("Content-Type", ""):
@@ -1214,34 +1136,15 @@ async def proxy(path: str, request: Request, user=Depends(get_verified_user)):
 
     body = await request.body()
 
-    idx = 0
-    url = request.app.state.config.OPENAI_API_BASE_URLS[idx]
-    key = request.app.state.config.OPENAI_API_KEYS[idx]
-    api_config = request.app.state.config.OPENAI_API_CONFIGS.get(
-        str(idx),
-        request.app.state.config.OPENAI_API_CONFIGS.get(
-            request.app.state.config.OPENAI_API_BASE_URLS[idx], {}
-        ),  # Legacy support
-    )
+    url, key, api_config = _public_connection(request, 0)
 
     r = None
     session = None
     streaming = False
 
     try:
-        headers = {
-            "Content-Type": "application/json",
-            **(
-                {
-                    "X-Sage-User-Name": quote(user.name, safe=" "),
-                    "X-Sage-User-Id": user.id,
-                    "X-Sage-User-Email": user.email,
-                    "X-Sage-User-Role": user.role,
-                }
-                if ENABLE_FORWARD_USER_INFO_HEADERS
-                else {}
-            ),
-        }
+        headers = connection_headers(url, api_config, user=user)
+        headers["Content-Type"] = "application/json"
 
         if api_config.get("azure", False):
             api_version = api_config.get("api_version", "2023-03-15-preview")

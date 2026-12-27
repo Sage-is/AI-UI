@@ -2,7 +2,7 @@
 	import { toast } from 'svelte-sonner';
 	import { getContext, onMount } from 'svelte';
 	import Icon from '$lib/components/Icon.svelte';
-	const i18n = getContext('i18n');
+	const i18n: any = getContext('i18n');
 
 	import { settings } from '$lib/stores';
 	import { verifyOpenAIConnection } from '$lib/apis/openai';
@@ -24,7 +24,7 @@
 	export let ollama = false;
 	export let direct = false;
 
-	export let connection = null;
+	export let connection: any = null;
 
 	let url = '';
 	let key = '';
@@ -45,6 +45,13 @@
 	let modelId = '';
 	let modelIds = [];
 
+	// Sent with every call to this connection. The server keeps a secret's value and
+	// sends `kept` in its place, which it knows the value by when the form comes back.
+	type Header = { name: string; value: string; secret?: boolean; kept?: string };
+	let headers: Header[] = [];
+	// A function, not `$:`: init() fills `headers` after a reactive line would have run.
+	const filledHeaders = () => headers.filter((header) => header.name || header.value);
+
 	let loading = false;
 
 	const verifyOllamaHandler = async () => {
@@ -53,7 +60,8 @@
 
 		const res = await verifyOllamaConnection(localStorage.token, {
 			url,
-			key
+			key,
+			config: { headers: filledHeaders() }
 		}).catch((error) => {
 			toast.error(`${error}`);
 		});
@@ -74,7 +82,8 @@
 				key,
 				config: {
 					azure: azure,
-					api_version: apiVersion
+					api_version: apiVersion,
+					headers: filledHeaders()
 				}
 			},
 			direct
@@ -145,6 +154,7 @@
 				prefix_id: prefixId,
 				model_ids: modelIds,
 				connection_type: connectionType,
+				...(filledHeaders().length > 0 ? { headers: filledHeaders() } : {}),
 				...(!ollama && azure ? { azure: true, api_version: apiVersion } : {})
 			}
 		};
@@ -159,6 +169,7 @@
 		prefixId = '';
 		tags = [];
 		modelIds = [];
+		headers = [];
 	};
 
 	const init = () => {
@@ -170,6 +181,7 @@
 			tags = connection.config?.tags ?? [];
 			prefixId = connection.config?.prefix_id ?? '';
 			modelIds = connection.config?.model_ids ?? [];
+			headers = (connection.config?.headers ?? []).map((header: Header) => ({ ...header }));
 
 			if (ollama) {
 				connectionType = connection.config?.connection_type ?? 'local';
@@ -476,6 +488,78 @@
 								</button>
 							</div>
 						</div>
+
+						{#if !direct}
+							<hr style="--bc:var(--color-gray-100); --dark-bc:rgb(78 78 78 / 0.1); --my:0.4rem; --w:100%" />
+
+							<div style="--d:flex; --jc:space-between; --ai:center">
+								<div style="--size:0.75rem; --c:var(--color-gray-500)">{$i18n.t('Headers')}</div>
+								<button
+									type="button"
+									aria-label={$i18n.t('Add a header')}
+									on:click={() => {
+										headers = [...headers, { name: '', value: '', secret: false }];
+									}}
+								>
+									<Icon name="plus" className="size-3.5" strokeWidth="2" />
+								</button>
+							</div>
+
+							{#each headers as header, headerIdx}
+								<div
+									style="--d:grid; --gtc:minmax(0, 1fr) auto; --g:0.2rem 0.5rem; --ai:center; --py:0.3rem"
+								>
+									<input
+										style="--w:100%; --py:0.2rem; --size:0.8rem; --bgc:transparent"
+										type="text"
+										bind:value={header.name}
+										placeholder={$i18n.t('Header name')}
+										aria-label={$i18n.t('Header name')}
+										autocomplete="off"
+									/>
+									<button
+										type="button"
+										style="--js:end"
+										aria-label={$i18n.t('Remove header')}
+										on:click={() => {
+											headers = headers.filter((_, idx) => idx !== headerIdx);
+										}}
+									>
+										<Icon name="minus" strokeWidth="2" className="size-3.5" />
+									</button>
+									{#if header.secret}
+										<SensitiveInput
+											bind:value={header.value}
+											placeholder={header.kept
+												? $i18n.t('A value is kept. Type to replace it')
+												: $i18n.t('Secret value')}
+											required={!header.kept}
+										/>
+									{:else}
+										<input
+											style="--w:100%; --py:0.2rem; --size:0.8rem; --bgc:transparent"
+											type="text"
+											bind:value={header.value}
+											placeholder={$i18n.t('A text, or {conversation}')}
+											aria-label={$i18n.t('Header value')}
+											autocomplete="off"
+										/>
+									{/if}
+									<label
+										style="--d:flex; --ai:center; --g:0.3rem; --size:0.75rem; --c:var(--color-gray-500)"
+									>
+										<input type="checkbox" bind:checked={header.secret} />
+										{$i18n.t('Secret')}
+									</label>
+								</div>
+							{/each}
+
+							<div style="--size:0.75rem; --c:var(--color-gray-500); --py:0.2rem">
+								{$i18n.t(
+									'Sent with every call to this connection. {conversation} becomes one code for each chat, never its id or a name.'
+								)}
+							</div>
+						{/if}
 					</div>
 
 					<div style="--d:flex; --jc:flex-end; --pt:0.6rem; --size:0.8rem; --weight:500; --g:0.4rem">
